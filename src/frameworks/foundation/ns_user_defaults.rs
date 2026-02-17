@@ -190,7 +190,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Only app domain gets affected!
     let dict = env.objc.borrow::<NSUserDefaultsHostObject>(this).app_domain_dict;
     () = msg![env; this willChangeValueForKey:key];
-    () = msg![env; dict setObject:object forKey:key];
+    // While NSMutableDictionary's setObject:forKey: doesn't allow nil values,
+    // NSUserDefaults is supposed to allow them.
+    // That's why we call setValue:forKey instead of setObject:forKey:
+    () = msg![env; dict setValue:object forKey:key];
     msg![env; this didChangeValueForKey:key]
 }
 
