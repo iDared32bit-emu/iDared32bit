@@ -6,7 +6,7 @@
 //! Time things including `CFAbsoluteTime`.
 
 use crate::abi::GuestArg;
-use crate::dyld::{export_c_func, FunctionExports};
+use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::core_foundation::{CFOptionFlags, CFTypeRef};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval};
 use crate::libc::time::timestamp_to_calendar_date;
@@ -323,6 +323,16 @@ fn difference_as_gregorian_units(
     }
     units
 }
+
+pub const CONSTANTS: ConstantExports = &[(
+    "_kCFAbsoluteTimeIntervalSince1970",
+    HostConstant::Custom(|env| {
+        env.mem
+            .alloc_and_write(SECS_FROM_UNIX_TO_APPLE_EPOCHS as CFTimeInterval)
+            .cast_void()
+            .cast_const()
+    }),
+)];
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFAbsoluteTimeGetCurrent()),

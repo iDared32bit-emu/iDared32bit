@@ -3403,6 +3403,11 @@ void *nsthread_status_pthread(void *arg) {
   return NULL;
 }
 
+extern const double kCFAbsoluteTimeIntervalSince1970;
+int test_kCFAbsoluteTimeIntervalSince1970() {
+  return kCFAbsoluteTimeIntervalSince1970 == 978307200.0 ? 0 : -1;
+}
+
 int test_NSThread_isMainThread() {
   if (![[NSThread mainThread] isMainThread])
     return -1;
@@ -10439,6 +10444,7 @@ struct {
     FUNC_DEF(test_NSConditionLock_tryLock_contended),
     FUNC_DEF(test_NSConditionLock_producer_consumer),
     FUNC_DEF(test_NSThread_isMainThread),
+    FUNC_DEF(test_kCFAbsoluteTimeIntervalSince1970),
     FUNC_DEF(test_NSThread_isExecuting_isFinished),
     FUNC_DEF(test_NSThread_exit_pthread_exit),
     FUNC_DEF(test_NSOperationQueue),
