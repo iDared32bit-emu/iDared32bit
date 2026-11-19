@@ -10,6 +10,7 @@ Compatibility:
 - Fixed crashes in some games when starting a battle or logging objects.
 - Fixed a crash when starting some games.
 - Fixed missing music and sound effects in some games.
+- Fixed a crash in some games when a sound finishes.
 
 ## v1.5.3 (2026-11-17)
 
