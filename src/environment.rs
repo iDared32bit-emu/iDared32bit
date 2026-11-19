@@ -467,12 +467,14 @@ impl Environment {
 
         // Games that read memory after freeing it, which works on a device
         // because freeing doesn't clear it. (Critter Crunch crashes when a
-        // critter explodes; Hairball when a level starts.)
+        // critter explodes; Hairball when a level starts; Zombie Crisis 3D
+        // when a sound finishes.)
         const KEEP_FREED_MEMORY: &[&str] = &[
             "com.ea.spore",
             "com.capybaragames.CritterCrunch",
             "com.go.starwave.CritterCrunch",
             "com.yourcompany.Hairball",
+            "com.kongzhong.zombiec",
         ];
         let bundle_id = bundle.bundle_identifier();
         let keep_freed_memory = KEEP_FREED_MEMORY.iter().any(|id| bundle_id.starts_with(id));
