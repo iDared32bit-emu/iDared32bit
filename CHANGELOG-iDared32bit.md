@@ -11,6 +11,8 @@ Compatibility:
 - Fixed a crash when starting some games.
 - Fixed missing music and sound effects in some games.
 - Fixed a crash in some games when a sound finishes.
+- Fixed crashes in some games that read dates or use the iPhone's locale.
+- Toolbars and segmented controls with a custom colour are now drawn in it.
 
 ## v1.5.3 (2026-11-17)
 
