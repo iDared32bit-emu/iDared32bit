@@ -147,9 +147,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)initWithCoder:(id)coder {
     // A named colour, such as groupTableViewBackgroundColor, is that colour
     // if we have it. Otherwise its components (if it has any) are used.
-    let key = get_static_str(env, "UISystemColorName");
+    // Pattern colours have only the name, as UIPatternSelector.
     let mut name = None;
-    if msg![env; coder containsValueForKey:key] {
+    for key in ["UISystemColorName", "UIPatternSelector"] {
+        let key = get_static_str(env, key);
+        if !msg![env; coder containsValueForKey:key] {
+            continue;
+        }
         let name_ns: id = msg![env; coder decodeObjectForKey:key];
         let name_str = to_rust_string(env, name_ns).to_string();
         let class: id = msg![env; this class];
