@@ -1074,6 +1074,11 @@ impl ObjC {
             .expect("Could not get class name!")
     }
 
+    /// Whether the emulator implements this class, rather than the app.
+    pub fn class_is_host(&self, class: Class) -> bool {
+        Self::find_template(self.get_class_name(class)).is_some()
+    }
+
     pub fn get_superclass(&self, class: Class) -> Class {
         let &ClassHostObject { superclass, .. } = self.borrow(class);
         superclass

@@ -230,10 +230,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     this == other
 }
 
-// TODO: Instance description and debugDescription.
-// This is not hard to add, but before adding a fallback implementation of it,
-// we should make sure all the Foundation classes' overrides of it are there,
-// to prevent weird behavior.
+// iOS's default: "<ClassName: 0x1234abcd>".
+- (id)description {
+    let class = ObjC::read_isa(this, &env.mem);
+    let name = env.objc.get_class_name(class).to_string();
+    if env.objc.class_is_host(class) {
+        // Our classes should override this, so make it easy to spot.
+        log!("Warning: {} has no -description of its own", name);
+    }
+    let str = from_rust_string(env, format!("<{}: {:#x}>", name, this.to_bits()));
+    autorelease(env, str)
+}
+
+- (id)debugDescription {
+    msg![env; this description]
+}
+
 // TODO: localized description methods also? (not sure if NSObject has them)
 
 // Helper for NSCopying
