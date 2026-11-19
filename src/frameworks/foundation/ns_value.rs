@@ -326,11 +326,22 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())encodeWithCoder:(id)coder {
     let host_object = env.objc.borrow::<NSNumberHostObject>(this);
-    let (key, val) = match host_object {
-        NSNumberHostObject::Int(i) => ("NS.intval", plist::Value::Integer((*i).into())),
-        NSNumberHostObject::Double(d) => ("NS.dblval", plist::Value::Real(*d)),
-        NSNumberHostObject::Bool(b) => ("NS.boolval", plist::Value::Boolean(*b)),
-        _ => unimplemented!("{:?}", host_object)
+    // Only the keys decode_current_number reads: integers of every size as
+    // NS.intval, floats as NS.dblval (a float fits in a double exactly).
+    let int = |i: i64| ("NS.intval", plist::Value::Integer(i.into()));
+    let (key, val) = match *host_object {
+        NSNumberHostObject::Bool(b) => ("NS.boolval", plist::Value::Boolean(b)),
+        NSNumberHostObject::Char(i) => int(i.into()),
+        NSNumberHostObject::Short(i) => int(i.into()),
+        NSNumberHostObject::UnsignedShort(i) => int(i.into()),
+        NSNumberHostObject::Int(i) => int(i.into()),
+        NSNumberHostObject::UnsignedInt(i) => int(i.into()),
+        NSNumberHostObject::LongLong(i) => int(i),
+        NSNumberHostObject::UnsignedLongLong(i) => {
+            ("NS.intval", plist::Value::Integer(i.into()))
+        }
+        NSNumberHostObject::Float(f) => ("NS.dblval", plist::Value::Real(f.into())),
+        NSNumberHostObject::Double(d) => ("NS.dblval", plist::Value::Real(d)),
     };
 
     let scope = get_value_to_encode_for_current_key(env, coder);
