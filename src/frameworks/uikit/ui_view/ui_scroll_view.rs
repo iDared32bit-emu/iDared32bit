@@ -25,6 +25,10 @@ pub struct UIScrollViewHostObject {
     scroll_enabled: bool,
     content_offset: CGPoint,
     content_size: CGSize,
+    /// A finger is down on the scroll view.
+    tracking: bool,
+    /// That finger has scrolled the content.
+    dragging: bool,
 }
 impl_HostObject_with_superclass!(UIScrollViewHostObject);
 impl Default for UIScrollViewHostObject {
@@ -38,6 +42,8 @@ impl Default for UIScrollViewHostObject {
                 width: 0.0,
                 height: 0.0,
             },
+            tracking: false,
+            dragging: false,
         }
     }
 }
@@ -165,6 +171,33 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+- (bool)isTracking {
+    env.objc.borrow::<UIScrollViewHostObject>(this).tracking
+}
+- (bool)isDragging {
+    env.objc.borrow::<UIScrollViewHostObject>(this).dragging
+}
+// Scrolling stops as soon as the finger lifts (TODO: deceleration).
+- (bool)isDecelerating {
+    false
+}
+
+- (())touchesBegan:(id)touches // NSSet* of UITouch*
+         withEvent:(id)event { // UIEvent*
+    env.objc.borrow_mut::<UIScrollViewHostObject>(this).tracking = true;
+    () = msg_super![env; this touchesBegan:touches withEvent:event];
+}
+- (())touchesEnded:(id)touches // NSSet* of UITouch*
+         withEvent:(id)event { // UIEvent*
+    end_drag(env, this);
+    () = msg_super![env; this touchesEnded:touches withEvent:event];
+}
+- (())touchesCancelled:(id)touches // NSSet* of UITouch*
+             withEvent:(id)event { // UIEvent*
+    end_drag(env, this);
+    () = msg_super![env; this touchesCancelled:touches withEvent:event];
+}
+
 - (())touchesMoved:(id)touches // NSSet* of UITouch*
          withEvent:(id)_event { // UIEvent*
     let scroll_enabled: bool = msg![env; this scrollEnabled];
@@ -202,6 +235,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Trigger rerender only if required.
     log_dbg!("content offset: old {:?}, new {:?}", offset, new_content_offset);
     if new_content_offset != offset {
+        let host = env.objc.borrow_mut::<UIScrollViewHostObject>(this);
+        if !host.dragging {
+            host.dragging = true;
+            tell_delegate(env, this, "scrollViewWillBeginDragging:");
+        }
         () = msg![env; this setContentOffset:new_content_offset];
 
         let delegate: id = msg![env; this delegate];
@@ -218,6 +256,24 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+/// The finger has lifted: a drag ends, without deceleration.
+fn end_drag(env: &mut Environment, this: id) {
+    let host = env.objc.borrow_mut::<UIScrollViewHostObject>(this);
+    host.tracking = false;
+    if !std::mem::take(&mut host.dragging) {
+        return;
+    }
+    let delegate: id = msg![env; this delegate];
+    let sel = env.objc.register_host_selector(
+        "scrollViewDidEndDragging:willDecelerate:".to_string(),
+        &mut env.mem,
+    );
+    let responds: bool = msg![env; delegate respondsToSelector:sel];
+    if responds {
+        () = msg_send(env, (delegate, sel, this, false));
+    }
+}
 
 /// Sends `selector` (taking the scroll view) to the delegate, if it has it.
 fn tell_delegate(env: &mut Environment, this: id, selector: &str) {
