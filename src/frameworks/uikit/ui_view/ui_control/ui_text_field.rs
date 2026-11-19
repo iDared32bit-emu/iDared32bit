@@ -14,9 +14,11 @@ use super::{
 };
 use crate::dyld::{ConstantExports, HostConstant};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect};
-use crate::frameworks::foundation::ns_string::to_rust_string;
 use crate::frameworks::foundation::{ns_string, NSInteger, NSRange, NSUInteger};
 use crate::frameworks::uikit::ui_font::{UITextAlignment, UITextAlignmentLeft};
+use crate::frameworks::uikit::ui_view::ui_toolbar::{
+    draw_text_field_border, UITextBorderStyleLine, UITextBorderStyleNone,
+};
 use crate::frameworks::uikit::ui_view::ui_window::{
     UIKeyboardDidHideNotification, UIKeyboardDidShowNotification, UIKeyboardWillHideNotification,
     UIKeyboardWillShowNotification,
@@ -47,6 +49,9 @@ struct UITextFieldHostObject {
     delegate: id,
     editing: bool,
     text_label: id,
+    /// Shown in grey while there's no text.
+    placeholder_label: id,
+    border_style: NSInteger,
 }
 impl_HostObject_with_superclass!(UITextFieldHostObject);
 impl Default for UITextFieldHostObject {
@@ -56,6 +61,8 @@ impl Default for UITextFieldHostObject {
             delegate: nil,
             editing: false,
             text_label: nil,
+            placeholder_label: nil,
+            border_style: UITextBorderStyleNone,
         }
     }
 }
@@ -93,6 +100,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     host_obj.text_label = text_label;
 
     () = msg![env; this addSubview:text_label];
+    add_placeholder_label(env, this);
 
     this
 }
@@ -108,6 +116,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     host_obj.text_label = text_label;
 
     () = msg![env; this addSubview:text_label];
+    add_placeholder_label(env, this);
 
     this
 }
@@ -115,18 +124,32 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())dealloc {
     let UITextFieldHostObject {
         text_label,
+        placeholder_label,
         ..
     } = std::mem::take(env.objc.borrow_mut(this));
 
     release(env, text_label);
+    release(env, placeholder_label);
     msg_super![env; this dealloc]
 }
 
 - (())layoutSubviews {
-    let text_label = env.objc.borrow_mut::<UITextFieldHostObject>(this).text_label;
-    let bounds: CGRect = msg![env; this bounds];
+    let host = env.objc.borrow::<UITextFieldHostObject>(this);
+    let (text_label, placeholder_label) = (host.text_label, host.placeholder_label);
+    let border_style = host.border_style;
+    // The text sits inside the border.
+    let inset = match border_style {
+        UITextBorderStyleNone => 0.0,
+        UITextBorderStyleLine => 2.0,
+        _ => 8.0,
+    };
+    let mut frame: CGRect = msg![env; this bounds];
+    frame.origin.x += inset;
+    frame.size.width = (frame.size.width - inset * 2.0).max(0.0);
 
-    () = msg![env; text_label setFrame:bounds];
+    () = msg![env; text_label setFrame:frame];
+    () = msg![env; placeholder_label setFrame:frame];
+    draw_text_field_border(env, this, border_style);
 }
 
 - (id)text {
@@ -136,6 +159,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setText:(id)text { // NSString*
     let text_label = env.objc.borrow_mut::<UITextFieldHostObject>(this).text_label;
     () = msg![env; text_label setText:text];
+    update_placeholder(env, this);
 }
 
 - (())setTextColor:(id)color { // UIColor*
@@ -144,13 +168,17 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setTextAlignment:(UITextAlignment)text_alignment {
-    let text_label = env.objc.borrow_mut::<UITextFieldHostObject>(this).text_label;
-    () = msg![env; text_label setTextAlignment:text_alignment];
+    let host = env.objc.borrow::<UITextFieldHostObject>(this);
+    for label in [host.text_label, host.placeholder_label] {
+        () = msg![env; label setTextAlignment:text_alignment];
+    }
 }
 
 - (())setFont:(id)new_font { // UIFont*
-    let text_label = env.objc.borrow_mut::<UITextFieldHostObject>(this).text_label;
-    msg![env; text_label setFont:new_font]
+    let host = env.objc.borrow::<UITextFieldHostObject>(this);
+    for label in [host.text_label, host.placeholder_label] {
+        () = msg![env; label setFont:new_font];
+    }
 }
 
 - (())setMinimumFontSize:(CGFloat)size {
@@ -175,8 +203,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     todo_objc_setter!(this, secure);
 }
 
+- (id)placeholder {
+    let placeholder_label = env.objc.borrow::<UITextFieldHostObject>(this).placeholder_label;
+    msg![env; placeholder_label text]
+}
 - (())setPlaceholder:(id)placeholder { // NSString*
-    todo_objc_setter!(this, to_rust_string(env, placeholder));
+    let placeholder_label = env.objc.borrow::<UITextFieldHostObject>(this).placeholder_label;
+    () = msg![env; placeholder_label setText:placeholder];
+    update_placeholder(env, this);
 }
 
 - (())setPosition:(CGPoint)position {
@@ -209,8 +243,22 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setKeyboardType:(UIKeyboardType)type_ {
     todo_objc_setter!(this, type_);
 }
+- (NSInteger)borderStyle {
+    env.objc.borrow::<UITextFieldHostObject>(this).border_style
+}
 - (())setBorderStyle:(NSInteger)style {
-    todo_objc_setter!(this, style);
+    env.objc.borrow_mut::<UITextFieldHostObject>(this).border_style = style;
+    // A border is drawn as the layer's image; without one, there's none.
+    let layer: id = msg![env; this layer];
+    () = msg![env; layer setContents:nil];
+    if style != UITextBorderStyleNone {
+        let clear: id = msg_class![env; UIColor clearColor];
+        () = msg![env; this setBackgroundColor:clear];
+        let text_label = env.objc.borrow::<UITextFieldHostObject>(this).text_label;
+        () = msg![env; text_label setBackgroundColor:clear];
+        () = msg![env; this setOpaque:false];
+    }
+    () = msg![env; this setNeedsLayout];
 }
 - (())setEnablesReturnKeyAutomatically:(bool)enables {
     todo_objc_setter!(this, enables);
@@ -251,6 +299,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         let empty = ns_string::get_static_str(env, "");
         () = msg![env; text_label setText:empty];
     }
+    update_placeholder(env, this);
 
     let center: id = msg_class![env; NSNotificationCenter defaultCenter];
     let name = ns_string::get_static_str(env, UIKeyboardWillShowNotification);
@@ -318,6 +367,34 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 };
 
+/// The placeholder label, behind the text, in iPhone OS's grey.
+fn add_placeholder_label(env: &mut Environment, this: id) {
+    let label: id = msg_class![env; UILabel new];
+    let clear: id = msg_class![env; UIColor clearColor];
+    () = msg![env; label setBackgroundColor:clear];
+    let grey: id = msg_class![env; UIColor colorWithWhite:(0.7 as CGFloat) alpha:(1.0 as CGFloat)];
+    () = msg![env; label setTextColor:grey];
+    let text_label = env.objc.borrow::<UITextFieldHostObject>(this).text_label;
+    let font: id = msg![env; text_label font];
+    () = msg![env; label setFont:font];
+    () = msg![env; this insertSubview:label belowSubview:text_label];
+    env.objc
+        .borrow_mut::<UITextFieldHostObject>(this)
+        .placeholder_label = label;
+}
+
+/// Shows the placeholder only while there's no text.
+fn update_placeholder(env: &mut Environment, this: id) {
+    let host = env.objc.borrow::<UITextFieldHostObject>(this);
+    let (text_label, placeholder_label) = (host.text_label, host.placeholder_label);
+    let text: id = msg![env; text_label text];
+    let empty = text == nil || {
+        let length: NSUInteger = msg![env; text length];
+        length == 0
+    };
+    () = msg![env; placeholder_label setHidden:(!empty)];
+}
+
 pub fn handle_text(env: &mut Environment, text_field: id, text: String) {
     log_dbg!("Calling handle_text for {:?} with '{}'", text_field, text);
     let txt = ns_string::from_rust_string(env, text);
@@ -365,6 +442,7 @@ pub fn handle_text(env: &mut Environment, text_field: id, text: String) {
         () = msg![env; text_label setText:new_text];
         () = msg![env; text_field setNeedsDisplay];
         release(env, new_text);
+        update_placeholder(env, text_field);
         text_did_change(env, text_field);
     }
     release(env, txt);
@@ -410,6 +488,7 @@ pub fn handle_backspace(env: &mut Environment, text_field: id) {
         // TODO: refactor this to proper update() method
         () = msg![env; text_label setText:new_text];
         () = msg![env; text_field setNeedsDisplay];
+        update_placeholder(env, text_field);
         text_did_change(env, text_field);
     }
 }

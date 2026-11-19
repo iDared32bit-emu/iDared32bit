@@ -411,6 +411,44 @@ pub(super) fn draw_segmented_control(
     set_layer_image(env, view, canvas);
 }
 
+pub(super) const UITextBorderStyleNone: NSInteger = 0;
+pub(super) const UITextBorderStyleLine: NSInteger = 1;
+pub(super) const UITextBorderStyleBezel: NSInteger = 2;
+pub(super) const UITextBorderStyleRoundedRect: NSInteger = 3;
+
+/// A text field's background for its border style, as on iPhone OS 3: white
+/// inside a thin dark line, a bezel (darker at the top), or a rounded rect.
+/// Nothing is drawn for no border.
+pub(super) fn draw_text_field_border(env: &mut Environment, view: id, style: NSInteger) {
+    if style == UITextBorderStyleNone {
+        return;
+    }
+    let Some((width, height, scale)) = size_to_draw(env, view) else {
+        return;
+    };
+    let (radius, top, bottom) = match style {
+        UITextBorderStyleLine => (0.0, [0.3, 0.3, 0.3, 1.0], [0.3, 0.3, 0.3, 1.0]),
+        UITextBorderStyleBezel => (0.0, [0.25, 0.25, 0.25, 1.0], [0.6, 0.6, 0.6, 1.0]),
+        UITextBorderStyleRoundedRect => {
+            (7.0 * scale, [0.55, 0.55, 0.55, 1.0], [0.7, 0.7, 0.7, 1.0])
+        }
+        _ => {
+            log!("TODO: UITextField border style {}", style);
+            return;
+        }
+    };
+    let mut canvas = Canvas::new(width, height);
+    let full = CGRect {
+        origin: CGPoint { x: 0.0, y: 0.0 },
+        size: CGSize {
+            width: width as f32,
+            height: height as f32,
+        },
+    };
+    canvas.rounded_rect(full, radius, Some((scale, top, bottom)), |_| [1.0; 4]);
+    set_layer_image(env, view, canvas);
+}
+
 /// See [draw_segmented_control].
 fn segmented_canvas(
     width: u32,
