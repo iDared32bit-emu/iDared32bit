@@ -8,6 +8,8 @@ Compatibility:
 
 - Fixed crashes in some games that load content from the internet.
 - Fixed crashes in some games when starting a battle or logging objects.
+- Fixed a crash when starting some games.
+- Fixed missing music and sound effects in some games.
 
 ## v1.5.3 (2026-11-17)
 
