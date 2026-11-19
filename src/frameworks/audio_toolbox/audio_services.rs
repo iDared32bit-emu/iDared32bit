@@ -12,13 +12,15 @@ use crate::audio::openal::al_types::*;
 use crate::audio::openal::{OpenAL, OpenALManager};
 
 use super::audio_queue::decode_buffer;
+use crate::abi::{CallFromHost, GuestFunction};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::carbon_core::OSStatus;
 use crate::frameworks::core_audio_types::{fourcc, AudioStreamBasicDescription};
 use crate::frameworks::core_foundation::cf_url::CFURLRef;
 use crate::frameworks::foundation::ns_url::to_rust_path;
-use crate::mem::{GuestUSize, MutPtr, MutVoidPtr};
+use crate::mem::{ConstVoidPtr, GuestUSize, MutPtr, MutVoidPtr};
 use crate::{audio, Environment};
+use std::time::{Duration, Instant};
 
 /// Usually a FourCC.
 type AudioServicesPropertyID = u32;
@@ -33,6 +35,11 @@ const INITIAL_SYSTEM_SOUND_ID: SystemSoundID = 0x1001;
 struct SystemSoundData {
     al_source: ALuint,
     al_buffer: ALuint,
+    /// `AudioServicesSystemSoundCompletionProc` and its client data.
+    completion: Option<(GuestFunction, MutVoidPtr)>,
+    /// When a sound played with a completion finishes. This is worked out
+    /// from its length, so it doesn't depend on an audio device.
+    completion_due: Option<Instant>,
 }
 
 pub struct State {
@@ -115,6 +122,8 @@ fn AudioServicesCreateSystemSoundID(
     let sys_data = SystemSoundData {
         al_source,
         al_buffer,
+        completion: None,
+        completion_due: None,
     };
     state.sounds.insert(state.data_top, sys_data);
     env.mem.write(out_system_sound_id, state.data_top);
@@ -148,13 +157,21 @@ fn AudioServicesPlaySystemSound(env: &mut Environment, sys_sound_id: SystemSound
         let (state, context) =
             State::get_with_context(&mut env.framework_state, &mut env.openal_manager);
 
-        if let Some(SystemSoundData {
-            al_source,
-            al_buffer: _,
-        }) = state.sounds.get(&sys_sound_id)
-        {
+        if let Some(sound) = state.sounds.get_mut(&sys_sound_id) {
+            if sound.completion.is_some() {
+                let [mut size, mut frequency, mut bits, mut channels] = [0; 4];
+                unsafe {
+                    context.GetBufferi(sound.al_buffer, al::AL_SIZE, &mut size);
+                    context.GetBufferi(sound.al_buffer, al::AL_FREQUENCY, &mut frequency);
+                    context.GetBufferi(sound.al_buffer, al::AL_BITS, &mut bits);
+                    context.GetBufferi(sound.al_buffer, al::AL_CHANNELS, &mut channels);
+                }
+                let frames = f64::from(size) / f64::from((bits / 8) * channels).max(1.0);
+                let duration = Duration::from_secs_f64(frames / f64::from(frequency).max(1.0));
+                sound.completion_due = Some(Instant::now() + duration);
+            }
             unsafe {
-                let al_source = *al_source;
+                let al_source = sound.al_source;
                 context.SourcePlay(al_source);
                 assert!(context.GetError() == 0);
                 let mut al_state: i32 = 0;
@@ -186,6 +203,7 @@ fn AudioServicesDisposeSystemSoundID(
     if let Some(SystemSoundData {
         al_source,
         al_buffer,
+        ..
     }) = state.sounds.remove(&sys_sound_id)
     {
         unsafe {
@@ -202,7 +220,60 @@ fn AudioServicesDisposeSystemSoundID(
     }
 }
 
+/// The completion is called on the main run loop (see
+/// [handle_system_sound_completions]). TODO: other run loops and modes, and
+/// completions for kSystemSoundID_Vibrate.
+fn AudioServicesAddSystemSoundCompletion(
+    env: &mut Environment,
+    sys_sound_id: SystemSoundID,
+    _run_loop: ConstVoidPtr,      // CFRunLoopRef
+    _run_loop_mode: ConstVoidPtr, // CFStringRef
+    completion: GuestFunction,
+    client_data: MutVoidPtr,
+) -> OSStatus {
+    let state = &mut env.framework_state.audio_toolbox.audio_services;
+    let Some(sound) = state.sounds.get_mut(&sys_sound_id) else {
+        log!("TODO: completion for system sound {:#x}", sys_sound_id);
+        return kAudioServicesSystemSoundUnspecifiedError;
+    };
+    sound.completion = Some((completion, client_data));
+    0
+}
+
+fn AudioServicesRemoveSystemSoundCompletion(env: &mut Environment, sys_sound_id: SystemSoundID) {
+    let state = &mut env.framework_state.audio_toolbox.audio_services;
+    if let Some(sound) = state.sounds.get_mut(&sys_sound_id) {
+        sound.completion = None;
+        sound.completion_due = None;
+    }
+}
+
+/// For the main run loop: calls the completions of system sounds that have
+/// finished playing. Returns when the next one is due.
+pub fn handle_system_sound_completions(env: &mut Environment) -> Option<Instant> {
+    let state = &mut env.framework_state.audio_toolbox.audio_services;
+    let now = Instant::now();
+    let mut finished = Vec::new();
+    let mut next_due = None;
+    for (&id, sound) in state.sounds.iter_mut() {
+        match sound.completion_due {
+            Some(due) if due <= now => {
+                sound.completion_due = None;
+                finished.push((id, sound.completion.unwrap()));
+            }
+            Some(due) => next_due = Some(next_due.map_or(due, |d: Instant| d.min(due))),
+            None => (),
+        }
+    }
+    for (id, (completion, client_data)) in finished {
+        () = completion.call_from_host(env, (id, client_data));
+    }
+    next_due
+}
+
 pub const FUNCTIONS: FunctionExports = &[
+    export_c_func!(AudioServicesAddSystemSoundCompletion(_, _, _, _, _)),
+    export_c_func!(AudioServicesRemoveSystemSoundCompletion(_)),
     export_c_func!(AudioServicesCreateSystemSoundID(_, _)),
     export_c_func!(AudioServicesGetProperty(_, _, _, _, _)),
     export_c_func!(AudioServicesPlaySystemSound(_)),

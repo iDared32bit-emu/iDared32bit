@@ -12,6 +12,7 @@ use super::{ns_string, ns_timer, NSTimeInterval, NSUInteger};
 use crate::dyld::{ConstantExports, HostConstant};
 use crate::environment::ThreadId;
 use crate::frameworks::audio_toolbox::audio_queue::{handle_audio_queue, AudioQueueRef};
+use crate::frameworks::audio_toolbox::audio_services;
 use crate::frameworks::audio_toolbox::audio_unit::{render_audio_unit, AudioUnit};
 use crate::frameworks::core_animation::ca_transaction;
 use crate::frameworks::core_foundation::cf_run_loop::{
@@ -458,6 +459,8 @@ fn run_run_loop_inner(
         // We want to process those only on the main run loop
         if is_main_run_loop {
             let next_due = uikit::handle_events(env);
+            limit_sleep_time(&mut sleep_until, next_due);
+            let next_due = audio_services::handle_system_sound_completions(env);
             limit_sleep_time(&mut sleep_until, next_due);
 
             uikit::ui_view::layout_if_needed(env);
