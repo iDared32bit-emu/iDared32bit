@@ -14,6 +14,7 @@ Compatibility:
 - Fixed crashes in some games that read dates or use the iPhone's locale.
 - Fixed a crash in some games when saving.
 - Toolbars and segmented controls with a custom colour are now drawn in it.
+- Toolbar buttons with icons are now shown.
 
 ## v1.5.3 (2026-11-17)
 
