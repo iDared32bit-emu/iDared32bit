@@ -392,7 +392,7 @@ fn all_keys_for_object_common(env: &mut Environment, this: id, obj: id) -> id {
 
     let host_obj: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(this));
     host_obj.map.values().flatten().for_each(|&(key, value)| {
-        let equal = msg![env; obj isEqual:value];
+        let equal = msg![env; value isEqual:obj];
         if equal {
             () = msg![env; res addObject:key];
         }
@@ -568,7 +568,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     for i in 0..count {
         let key: id = msg![env; keys objectAtIndex:i];
         let value: id = msg![env; this objectForKey:key];
-        if msg![env; obj isEqual:value] {
+        if msg![env; value isEqual:obj] {
             () = msg![env; res addObject:key];
         }
     }
