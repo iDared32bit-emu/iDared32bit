@@ -6,11 +6,13 @@
 //! `UIBarButtonItem`.
 
 use super::UIBarItemHostObject;
+use crate::frameworks::core_graphics::cg_image::{self, CGImageRef, CGImageRelease};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::{get_static_str, to_rust_string};
 use crate::frameworks::foundation::NSInteger;
 use crate::frameworks::uikit::ui_font::UITextAlignmentCenter;
 use crate::frameworks::uikit::ui_view::ui_control::UIControlEventTouchUpInside;
+use crate::image::Image;
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_send, msg_super, nil, objc_classes,
     release, retain, ClassExports, NSZonePtr, SEL,
@@ -37,6 +39,10 @@ pub struct UIBarButtonItemHostObject {
     pub custom_view: id,
     /// Internal UILabel within custom_view, exposed for sizing queries.
     pub label: id,
+    /// `UIImage*` for an item with an image, and the `UIImageView*` in
+    /// custom_view that shows it.
+    image: id,
+    image_view: id,
     pub width: CGFloat,
 }
 
@@ -52,6 +58,8 @@ impl Default for UIBarButtonItemHostObject {
             system_item: None,
             custom_view: nil,
             label: nil,
+            image: nil,
+            image_view: nil,
             width: 0.0,
         }
     }
@@ -100,6 +108,53 @@ fn make_custom_view(env: &mut crate::Environment, label: id, item: id) -> id {
         .register_host_selector("_touchHLE_sendAction".to_string(), &mut env.mem);
     () = msg![env; control addTarget:item action:action forControlEvents:UIControlEventTouchUpInside];
     control
+}
+
+/// The image iPhone OS draws for a bar item: its shape (alpha) in white.
+fn white_image(env: &mut crate::Environment, image: id) -> id {
+    let cg_image: CGImageRef = msg![env; image CGImage];
+    let source = cg_image::borrow_image(&env.objc, cg_image);
+    let dimensions = source.dimensions();
+    // Premultiplied, so white is the alpha in every channel.
+    let pixels = source.pixels().chunks(4).flat_map(|p| [p[3]; 4]).collect();
+    let white = cg_image::from_image(env, Image::from_pixel_vec(pixels, dimensions));
+    let scale: CGFloat = msg![env; image scale];
+    let res: id = msg_class![env; UIImage imageWithCGImage:white scale:scale orientation:0];
+    CGImageRelease(env, white);
+    res
+}
+
+/// Sizes an image item's view to its image, with 10pt either side.
+fn show_image(env: &mut crate::Environment, this: id, image: id) {
+    let host = env.objc.borrow::<UIBarButtonItemHostObject>(this);
+    let (custom_view, image_view) = (host.custom_view, host.image_view);
+    let size: CGSize = if image == nil {
+        CGSize {
+            width: 0.0,
+            height: 0.0,
+        }
+    } else {
+        msg![env; image size]
+    };
+    let white = if image == nil {
+        nil
+    } else {
+        white_image(env, image)
+    };
+    () = msg![env; image_view setImage:white];
+    let frame = CGRect {
+        origin: CGPoint { x: 10.0, y: 0.0 },
+        size,
+    };
+    () = msg![env; image_view setFrame:frame];
+    let frame = CGRect {
+        origin: CGPoint { x: 0.0, y: 0.0 },
+        size: CGSize {
+            width: size.width + 20.0,
+            height: size.height,
+        },
+    };
+    () = msg![env; custom_view setFrame:frame];
 }
 
 pub const CLASSES: ClassExports = objc_classes! {
@@ -165,6 +220,48 @@ pub const CLASSES: ClassExports = objc_classes! {
     retain(env, custom_view);
 
     msg_super![env; this init]
+}
+
+// TODO: a bordered or Done style has no button background behind it.
+- (id)initWithImage:(id)image // UIImage*
+              style:(UIBarButtonItemStyle)style
+             target:(id)target
+             action:(SEL)action {
+    let custom_view = make_custom_view(env, nil, this);
+    let image_view: id = msg_class![env; UIImageView new];
+    () = msg![env; custom_view addSubview:image_view];
+    release(env, image_view);
+    retain(env, image);
+    {
+        let host = env.objc.borrow_mut::<UIBarButtonItemHostObject>(this);
+        host.style = style;
+        host.target = target;
+        host.action = Some(action);
+        host.custom_view = custom_view;
+        host.image = image;
+        host.image_view = image_view;
+    }
+    show_image(env, this, image);
+    msg_super![env; this init]
+}
+
+- (id)image {
+    env.objc.borrow::<UIBarButtonItemHostObject>(this).image
+}
+
+- (())setImage:(id)image { // UIImage*
+    let host = env.objc.borrow_mut::<UIBarButtonItemHostObject>(this);
+    if host.image_view == nil {
+        log!("TODO: setImage: on a UIBarButtonItem without an image");
+        return;
+    }
+    retain(env, image);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UIBarButtonItemHostObject>(this).image,
+        image,
+    );
+    release(env, old);
+    show_image(env, this, image);
 }
 
 - (id)initWithBarButtonSystemItem:(UIBarButtonSystemItem)system_item
@@ -297,6 +394,10 @@ pub const CLASSES: ClassExports = objc_classes! {
         let key = get_static_str(env, "UISystemItem");
         let item: NSInteger = msg![env; coder decodeIntegerForKey:key];
         msg![env; this initWithBarButtonSystemItem:item target:nil action:action]
+    } else if msg![env; coder containsValueForKey:(get_static_str(env, "UIImage"))] {
+        let key = get_static_str(env, "UIImage");
+        let image: id = msg![env; coder decodeObjectForKey:key];
+        msg![env; this initWithImage:image style:style target:nil action:action]
     } else {
         let key = get_static_str(env, "UITitle");
         let title: id = msg![env; coder decodeObjectForKey:key];
@@ -358,8 +459,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         system_item: _,
         custom_view,
         label,
+        image,
+        image_view: _,
         width: _,
     } = std::mem::take(env.objc.borrow_mut(this));
+    release(env, image);
 
     log_dbg!(
         "dealloc [(UIBarButtonItem*){:?} title {:?}, target {:?}, custom_view {:?}, label {:?}]",
