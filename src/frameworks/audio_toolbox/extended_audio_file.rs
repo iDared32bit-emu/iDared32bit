@@ -5,9 +5,9 @@
  */
 //! `ExtendedAudioFile.h` (Extended Audio File Services)
 //!
-//! Currently implemented as a dummy wrapper around Audio File Services.
+//! Currently implemented as a wrapper around Audio File Services.
 
-// TODO: Audio format conversion
+// TODO: Audio format conversion, beyond changing the sample type of PCM
 
 use super::audio_file::{
     kAudioFileBadPropertySizeError, kAudioFilePropertyDataFormat, kAudioFileReadPermission,
@@ -19,7 +19,8 @@ use super::audio_unit::AudioBufferList;
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::carbon_core::{eofErr, OSStatus};
 use crate::frameworks::core_audio_types::{
-    debug_fourcc, fourcc, kAudioFormatLinearPCM, AudioStreamBasicDescription,
+    debug_fourcc, fourcc, kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM,
+    AudioStreamBasicDescription,
 };
 use crate::frameworks::core_foundation::cf_url::CFURLRef;
 use crate::frameworks::foundation::ns_url::to_rust_path;
@@ -238,8 +239,15 @@ fn ExtAudioFileSetProperty(
     let audio_desc = AudioStreamBasicDescription::from_audio_description(
         other_host_object.audio_file.audio_description(),
     );
-    // TODO: support audio format conversions
-    assert_eq!(audio_desc, client_audio_desc);
+    // TODO: support other audio format conversions
+    if audio_desc != client_audio_desc {
+        assert!(
+            is_sample_type_change(&audio_desc, &client_audio_desc),
+            "Unsupported conversion from {:?} to {:?}",
+            audio_desc,
+            client_audio_desc,
+        );
+    }
 
     0 // success
 }
@@ -268,19 +276,46 @@ fn ExtAudioFileRead(
         host_object.client_data_format.unwrap().channels_per_frame;
 
     let number_frames = env.mem.read(io_number_frames);
-    let bytes_per_frame = host_object.client_data_format.unwrap().bytes_per_frame;
+    let client_format = host_object.client_data_format.unwrap();
+    let guest_audio_file = host_object.guest_audio_file;
+    let current_bytes_read = host_object.current_bytes_read;
+    let file_format = file_data_format(env, guest_audio_file);
+    let convert = file_format != client_format;
+    // Reading is in the file's format, into a temporary buffer if the
+    // samples need converting.
+    let bytes_per_frame = file_format.bytes_per_frame;
     let number_of_bytes = number_frames.checked_mul(bytes_per_frame).unwrap();
+    let buffer = if convert {
+        env.mem.alloc(number_of_bytes)
+    } else {
+        audio_buffer_list.buffers[0].data
+    };
     let number_of_bytes_ptr = env.mem.alloc_and_write(number_of_bytes);
     let res = AudioFileReadBytes(
         env,
-        host_object.guest_audio_file,
+        guest_audio_file,
         false,
-        host_object.current_bytes_read,
+        current_bytes_read,
         number_of_bytes_ptr,
-        audio_buffer_list.buffers[0].data,
+        buffer,
     );
     let number_of_bytes_read = env.mem.read(number_of_bytes_ptr);
     env.mem.free(number_of_bytes_ptr.cast());
+    if convert {
+        let frames_read = number_of_bytes_read / bytes_per_frame;
+        let samples = env
+            .mem
+            .bytes_at(buffer.cast(), frames_read * bytes_per_frame)
+            .to_vec();
+        let converted = convert_samples(&samples, &file_format, &client_format);
+        env.mem
+            .bytes_at_mut(
+                audio_buffer_list.buffers[0].data.cast(),
+                converted.len() as u32,
+            )
+            .copy_from_slice(&converted);
+        env.mem.free(buffer);
+    }
     if res != 0 {
         if res == eofErr {
             env.mem.write(io_number_frames, 0);
@@ -295,11 +330,9 @@ fn ExtAudioFileRead(
         );
         return res;
     }
-    env.mem.write(
-        io_number_frames,
-        number_of_bytes_read.checked_div(bytes_per_frame).unwrap(),
-    );
-    audio_buffer_list.buffers[0].data_byte_size = number_of_bytes_read;
+    let frames_read = number_of_bytes_read.checked_div(bytes_per_frame).unwrap();
+    env.mem.write(io_number_frames, frames_read);
+    audio_buffer_list.buffers[0].data_byte_size = frames_read * client_format.bytes_per_frame;
 
     let host_object = env
         .framework_state
@@ -327,23 +360,8 @@ fn ExtAudioFileSeek(
         .get(&in_ext_audio_file)
         .unwrap();
     let guest_audio_file = host_object.guest_audio_file;
-    // Reading is by byte, and the client format has to match the file's (see
-    // ExtAudioFileSetProperty), so either gives the size of a frame.
-    let bytes_per_frame = match host_object.client_data_format {
-        Some(format) => format.bytes_per_frame,
-        None => {
-            let audio_file = &env
-                .framework_state
-                .audio_toolbox
-                .audio_file
-                .audio_files
-                .get(&guest_audio_file)
-                .unwrap()
-                .audio_file;
-            AudioStreamBasicDescription::from_audio_description(audio_file.audio_description())
-                .bytes_per_frame
-        }
-    };
+    // Reading is by byte, in the file's format.
+    let bytes_per_frame = file_data_format(env, guest_audio_file).bytes_per_frame;
     assert!(
         bytes_per_frame != 0,
         "Can't seek in a compressed audio file"
@@ -389,6 +407,64 @@ fn ExtAudioFileDispose(env: &mut Environment, in_ext_audio_file: ExtAudioFileRef
     0 // success
 }
 
+fn file_data_format(env: &Environment, audio_file: AudioFileID) -> AudioStreamBasicDescription {
+    let audio_file = &env
+        .framework_state
+        .audio_toolbox
+        .audio_file
+        .audio_files
+        .get(&audio_file)
+        .unwrap()
+        .audio_file;
+    AudioStreamBasicDescription::from_audio_description(audio_file.audio_description())
+}
+
+/// Whether two linear PCM formats differ only in their samples' size (8 or
+/// 16 bits) and signedness, which [convert_samples] handles.
+fn is_sample_type_change(
+    from: &AudioStreamBasicDescription,
+    to: &AudioStreamBasicDescription,
+) -> bool {
+    let sample_type = !kAudioFormatFlagIsSignedInteger;
+    [from, to].iter().all(|format| {
+        format.format_id == kAudioFormatLinearPCM
+            && matches!(format.bits_per_channel, 8 | 16)
+            && is_supported_audio_format(format)
+    }) && from.sample_rate == to.sample_rate
+        && from.channels_per_frame == to.channels_per_frame
+        && from.format_flags & sample_type == to.format_flags & sample_type
+}
+
+/// Converts little-endian integer samples (see [is_sample_type_change]).
+fn convert_samples(
+    samples: &[u8],
+    from: &AudioStreamBasicDescription,
+    to: &AudioStreamBasicDescription,
+) -> Vec<u8> {
+    let is_signed = |format: &AudioStreamBasicDescription| {
+        format.format_flags & kAudioFormatFlagIsSignedInteger != 0
+    };
+    let (from_signed, to_signed) = (is_signed(from), is_signed(to));
+    let width = usize::try_from(from.bits_per_channel / 8).unwrap();
+    let mut out = Vec::new();
+    for sample in samples.chunks_exact(width) {
+        // As a signed 16-bit value.
+        let value: i16 = match (width, from_signed) {
+            (1, false) => (i16::from(sample[0]) - 128) << 8,
+            (1, true) => i16::from(sample[0] as i8) << 8,
+            (_, false) => (u16::from_le_bytes([sample[0], sample[1]]) ^ 0x8000) as i16,
+            (_, true) => i16::from_le_bytes([sample[0], sample[1]]),
+        };
+        match (to.bits_per_channel, to_signed) {
+            (8, false) => out.push(((value >> 8) + 128) as u8),
+            (8, true) => out.push((value >> 8) as u8),
+            (_, false) => out.extend_from_slice(&((value as u16) ^ 0x8000).to_le_bytes()),
+            (_, true) => out.extend_from_slice(&value.to_le_bytes()),
+        }
+    }
+    out
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(ExtAudioFileOpenURL(_, _)),
     export_c_func!(ExtAudioFileGetProperty(_, _, _, _)),
@@ -397,3 +473,40 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(ExtAudioFileSeek(_, _)),
     export_c_func!(ExtAudioFileDispose(_)),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frameworks::core_audio_types::kAudioFormatFlagIsPacked;
+
+    fn pcm(bits: u32, signed: bool) -> AudioStreamBasicDescription {
+        AudioStreamBasicDescription {
+            sample_rate: 11025.0,
+            format_id: kAudioFormatLinearPCM,
+            format_flags: kAudioFormatFlagIsPacked
+                | if signed {
+                    kAudioFormatFlagIsSignedInteger
+                } else {
+                    0
+                },
+            bytes_per_packet: bits / 8,
+            frames_per_packet: 1,
+            bytes_per_frame: bits / 8,
+            channels_per_frame: 1,
+            bits_per_channel: bits,
+            _reserved: 0,
+        }
+    }
+
+    #[test]
+    fn unsigned_8_bit_to_signed_16_bit() {
+        let (from, to) = (pcm(8, false), pcm(16, true));
+        assert!(is_sample_type_change(&from, &to));
+        let out = convert_samples(&[0, 128, 255], &from, &to);
+        assert_eq!(out, [0x00, 0x80, 0x00, 0x00, 0x00, 0x7f]);
+        assert_eq!(convert_samples(&out, &to, &from), [0, 128, 255]);
+        let mut stereo = to;
+        stereo.channels_per_frame = 2;
+        assert!(!is_sample_type_change(&from, &stereo));
+    }
+}
