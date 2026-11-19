@@ -135,7 +135,7 @@ fn place_item(env: &mut Environment, this: id, item: id, x: CGFloat, from_right:
     }
     if bordered {
         let bar_style = env.objc.borrow::<UINavigationBarHostObject>(this).bar_style;
-        draw_button(env, view, bar_style, style);
+        draw_button(env, view, bar_style, None, style);
     }
     () = msg![env; this addSubview:view];
     retain(env, view);
@@ -352,7 +352,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())layoutSubviews {
     let bar_style = env.objc.borrow::<UINavigationBarHostObject>(this).bar_style;
-    draw_bar_background(env, this, bar_style, false);
+    draw_bar_background(env, this, bar_style, None, false);
 
     let host = env.objc.borrow_mut::<UINavigationBarHostObject>(this);
     let old_views = std::mem::take(&mut host.item_views);

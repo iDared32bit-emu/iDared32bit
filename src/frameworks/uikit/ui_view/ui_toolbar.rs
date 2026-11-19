@@ -9,6 +9,7 @@ use crate::frameworks::uikit::ui_bar_item::ui_bar_button_item::{
     UIBarButtonItemHostObject, UIBarButtonItemStyleDone, UIBarButtonItemStylePlain,
     UIBarButtonSystemItemFixedSpace, UIBarButtonSystemItemFlexibleSpace,
 };
+use crate::frameworks::uikit::ui_color::get_rgba;
 use crate::frameworks::{
     core_graphics::{cg_image, CGFloat, CGPoint, CGRect, CGSize},
     foundation::{ns_array, NSInteger, NSUInteger},
@@ -32,6 +33,8 @@ pub struct UIToolbarHostObject {
     /// Internal views (UIControl*) corresponding to each item,
     item_views: Vec<id>,
     bar_style: UIBarStyle,
+    /// `UIColor*`, or nil for the bar style's colours.
+    tint_color: id,
 }
 impl_HostObject_with_superclass!(UIToolbarHostObject);
 
@@ -42,6 +45,7 @@ impl Default for UIToolbarHostObject {
             items: Vec::new(),
             item_views: Vec::new(),
             bar_style: UIBarStyleDefault,
+            tint_color: nil,
         }
     }
 }
@@ -88,6 +92,28 @@ const DONE_BUTTON: Gloss = [
 ];
 
 /// Height of a bordered bar button, as on iPhone OS 3.
+/// iPhone OS's default bar tint, of which [DEFAULT_BAR] is the gloss.
+pub(super) const DEFAULT_TINT: [f32; 4] = [0.43, 0.52, 0.63, 1.0];
+
+/// The glossy gradient iPhone OS draws for a tinted bar: the tint, lightened
+/// towards white at the top. [DEFAULT_BAR] is this for [DEFAULT_TINT].
+fn tinted_gloss(tint: [f32; 4]) -> Gloss {
+    let [r, g, b, a] = tint;
+    [0.46, 0.2, 0.13, 0.0].map(|w| [r + (1.0 - r) * w, g + (1.0 - g) * w, b + (1.0 - b) * w, a])
+}
+
+/// `color` darkened by `factor`.
+fn shade(color: [f32; 4], factor: f32) -> [f32; 4] {
+    let [r, g, b, a] = color;
+    [r * factor, g * factor, b * factor, a]
+}
+
+/// A `UIColor*`'s components, for drawing.
+pub(super) fn color_components(env: &Environment, color: id) -> [f32; 4] {
+    let (r, g, b, a) = get_rgba(&env.objc, color);
+    [r, g, b, a]
+}
+
 pub(super) const BUTTON_HEIGHT: CGFloat = 30.0;
 /// Space between the toolbar's edges and its first and last items.
 const EDGE_INSET: CGFloat = 6.0;
@@ -218,11 +244,13 @@ fn background_canvas(
     height: u32,
     scale: f32,
     bar_style: UIBarStyle,
+    tint: Option<[f32; 4]>,
     line_at_top: bool,
 ) -> Canvas {
-    let (gloss, line) = match bar_style {
-        UIBarStyleBlack => (BLACK_BAR, [0.55, 0.55, 0.55, 0.5]),
-        UIBarStyleBlackTranslucent => (BLACK_TRANSLUCENT_BAR, [0.55, 0.55, 0.55, 0.5]),
+    let (gloss, line) = match (tint, bar_style) {
+        (Some(tint), _) => (tinted_gloss(tint), shade(tint, 0.68)),
+        (_, UIBarStyleBlack) => (BLACK_BAR, [0.55, 0.55, 0.55, 0.5]),
+        (_, UIBarStyleBlackTranslucent) => (BLACK_TRANSLUCENT_BAR, [0.55, 0.55, 0.55, 0.5]),
         _ => (DEFAULT_BAR, [0.29, 0.33, 0.4, 1.0]),
     };
     let mut canvas = Canvas::new(width, height);
@@ -255,20 +283,25 @@ fn background_canvas(
 
 /// A bordered (or Done) bar button's background, in pixels: a glossy rounded
 /// rectangle with a thin border, and on the default bar a faint highlight
-/// below it.
+/// below it. On a tinted bar it's a darker shade of the tint (TODO: Done
+/// buttons stay blue there).
 fn button_canvas(
     width: u32,
     height: u32,
     scale: f32,
     bar_style: UIBarStyle,
+    tint: Option<[f32; 4]>,
     item_style: NSInteger,
 ) -> Canvas {
-    let black = bar_style != UIBarStyleDefault;
+    let black = bar_style != UIBarStyleDefault && tint.is_none();
     // On black bars the border is dark at the top and light at the bottom,
     // as on iPhone OS 3, so the button looks set into the bar.
     let (gloss, border_top, border_bottom) = if item_style == UIBarButtonItemStyleDone {
         let border = [0.05, 0.13, 0.37, 1.0];
         (DONE_BUTTON, border, border)
+    } else if let Some(tint) = tint {
+        let border = shade(tint, 0.42);
+        (tinted_gloss(shade(tint, 0.86)), border, border)
     } else if black {
         (BLACK_BUTTON, [0.1, 0.1, 0.09, 1.0], [0.39, 0.39, 0.38, 1.0])
     } else {
@@ -322,12 +355,13 @@ pub(super) fn draw_bar_background(
     env: &mut Environment,
     this: id,
     bar_style: UIBarStyle,
+    tint: Option<[f32; 4]>,
     line_at_top: bool,
 ) {
     let Some((width, height, scale)) = size_to_draw(env, this) else {
         return;
     };
-    let canvas = background_canvas(width, height, scale, bar_style, line_at_top);
+    let canvas = background_canvas(width, height, scale, bar_style, tint, line_at_top);
     set_layer_image(env, this, canvas);
 }
 
@@ -335,12 +369,13 @@ pub(super) fn draw_button(
     env: &mut Environment,
     view: id,
     bar_style: UIBarStyle,
+    tint: Option<[f32; 4]>,
     item_style: NSInteger,
 ) {
     let Some((width, height, scale)) = size_to_draw(env, view) else {
         return;
     };
-    let canvas = button_canvas(width, height, scale, bar_style, item_style);
+    let canvas = button_canvas(width, height, scale, bar_style, tint, item_style);
     set_layer_image(env, view, canvas);
 }
 
@@ -353,13 +388,16 @@ const PLAIN_SEGMENT: Gloss = [
 const SEGMENT_BORDER: [f32; 4] = [0.55, 0.55, 0.55, 1.0];
 const SELECTED_SEGMENT_BORDER: [f32; 4] = [0.16, 0.29, 0.55, 1.0];
 
-/// A plain segmented control, as on iPhone OS 3: a white rounded rectangle
-/// split into `segments` equal parts, with the `selected` one blue.
+/// A segmented control, as on iPhone OS 3: a rounded rectangle split into
+/// `segments` equal parts, with the `selected` one highlighted. Plain ones
+/// are white with the selected segment blue; bar style ones (`bar_tint`) are
+/// a glossy bar of the tint, with the selected segment darker.
 pub(super) fn draw_segmented_control(
     env: &mut Environment,
     view: id,
     segments: usize,
     selected: Option<usize>,
+    bar_tint: Option<[f32; 4]>,
 ) {
     let bounds: CGRect = msg![env; view bounds];
     let scale = draw_scale(env);
@@ -368,6 +406,19 @@ pub(super) fn draw_segmented_control(
     if width == 0 || height == 0 || segments == 0 {
         return;
     }
+    let canvas = segmented_canvas(width, height, scale, segments, selected, bar_tint);
+    set_layer_image(env, view, canvas);
+}
+
+/// See [draw_segmented_control].
+fn segmented_canvas(
+    width: u32,
+    height: u32,
+    scale: f32,
+    segments: usize,
+    selected: Option<usize>,
+    bar_tint: Option<[f32; 4]>,
+) -> Canvas {
     let full = CGRect {
         origin: CGPoint { x: 0.0, y: 0.0 },
         size: CGSize {
@@ -375,21 +426,35 @@ pub(super) fn draw_segmented_control(
             height: height as f32,
         },
     };
-    let radius = 7.0 * scale;
+    let (gloss, border, selected_gloss, selected_border, radius) = match bar_tint {
+        Some(tint) => {
+            let border = shade(tint, 0.5);
+            let selected = tinted_gloss(shade(tint, 0.75));
+            (tinted_gloss(tint), border, selected, border, 5.0 * scale)
+        }
+        None => (
+            PLAIN_SEGMENT,
+            SEGMENT_BORDER,
+            DONE_BUTTON,
+            SELECTED_SEGMENT_BORDER,
+            7.0 * scale,
+        ),
+    };
     let mut canvas = Canvas::new(width, height);
-    let border = Some((scale, SEGMENT_BORDER, SEGMENT_BORDER));
-    canvas.rounded_rect(full, radius, border, |t| gloss_at(&PLAIN_SEGMENT, t));
+    canvas.rounded_rect(full, radius, Some((scale, border, border)), |t| {
+        gloss_at(&gloss, t)
+    });
     let segment_x = |i: usize| (width as usize * i / segments) as u32;
     if let Some(i) = selected {
-        // The whole control in blue, of which only this segment is used, so
-        // the end segments keep the rounded corners.
-        let mut blue = Canvas::new(width, height);
-        let border = Some((scale, SELECTED_SEGMENT_BORDER, SELECTED_SEGMENT_BORDER));
-        blue.rounded_rect(full, radius, border, |t| gloss_at(&DONE_BUTTON, t));
+        // The whole control highlighted, of which only this segment is
+        // used, so the end segments keep the rounded corners.
+        let mut highlight = Canvas::new(width, height);
+        let border = Some((scale, selected_border, selected_border));
+        highlight.rounded_rect(full, radius, border, |t| gloss_at(&selected_gloss, t));
         for y in 0..height {
             for x in segment_x(i)..segment_x(i + 1) {
                 let p = (y * width + x) as usize;
-                canvas.pixels[p] = blue.pixels[p];
+                canvas.pixels[p] = highlight.pixels[p];
             }
         }
     }
@@ -404,9 +469,31 @@ pub(super) fn draw_segmented_control(
                 height: height as f32,
             },
         };
-        canvas.rounded_rect(divider, 0.0, None, |_| SEGMENT_BORDER);
+        canvas.rounded_rect(divider, 0.0, None, |_| border);
     }
-    set_layer_image(env, view, canvas);
+    canvas
+}
+
+/// Redraws a toolbar's background and buttons after its look changes.
+fn redraw(env: &mut Environment, this: id) {
+    // The background is drawn as an image (see draw_background).
+    let clear: id = msg_class![env; UIColor clearColor];
+    () = msg![env; this setBackgroundColor:clear];
+    // Redraw the background and the buttons (not apps' custom views).
+    let host = env.objc.borrow::<UIToolbarHostObject>(this);
+    let (items, views) = (host.items.clone(), host.item_views.clone());
+    let mut to_clear = vec![this];
+    for (item, view) in items.into_iter().zip(views) {
+        let label: id = msg![env; item label];
+        if label != nil {
+            to_clear.push(view);
+        }
+    }
+    for view in to_clear {
+        let layer: id = msg![env; view layer];
+        () = msg![env; layer setContents:nil];
+    }
+    () = msg![env; this layoutSubviews];
 }
 
 pub const CLASSES: ClassExports = objc_classes! {
@@ -443,7 +530,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         items,
         item_views,
         bar_style: _,
+        tint_color,
     } = std::mem::take(env.objc.borrow_mut(this));
+    release(env, tint_color);
 
     for item in items {
         release(env, item);
@@ -516,29 +605,25 @@ pub const CLASSES: ClassExports = objc_classes! {
         _ => unimplemented!("UIBarStyle {}", style),
     };
     env.objc.borrow_mut::<UIToolbarHostObject>(this).bar_style = style;
-
-    // The background is drawn as an image (see draw_background).
-    let clear: id = msg_class![env; UIColor clearColor];
-    () = msg![env; this setBackgroundColor:clear];
-    // Redraw the background and the buttons (not apps' custom views).
-    let host = env.objc.borrow::<UIToolbarHostObject>(this);
-    let (items, views) = (host.items.clone(), host.item_views.clone());
-    let mut to_clear = vec![this];
-    for (item, view) in items.into_iter().zip(views) {
-        let label: id = msg![env; item label];
-        if label != nil {
-            to_clear.push(view);
-        }
-    }
-    for view in to_clear {
-        let layer: id = msg![env; view layer];
-        () = msg![env; layer setContents:nil];
-    }
-    () = msg![env; this layoutSubviews];
+    redraw(env, this);
 }
 
 - (UIBarStyle)barStyle {
     env.objc.borrow::<UIToolbarHostObject>(this).bar_style
+}
+
+- (id)tintColor {
+    env.objc.borrow::<UIToolbarHostObject>(this).tint_color
+}
+
+- (())setTintColor:(id)color { // UIColor*
+    retain(env, color);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UIToolbarHostObject>(this).tint_color,
+        color,
+    );
+    release(env, old);
+    redraw(env, this);
 }
 
 - (())setTranslucent:(bool)translucent {
@@ -561,8 +646,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())layoutSubviews {
-    let bar_style = env.objc.borrow::<UIToolbarHostObject>(this).bar_style;
-    draw_bar_background(env, this, bar_style, true);
+    let host = env.objc.borrow::<UIToolbarHostObject>(this);
+    let (bar_style, tint_color) = (host.bar_style, host.tint_color);
+    let tint = (tint_color != nil).then(|| color_components(env, tint_color));
+    draw_bar_background(env, this, bar_style, tint, true);
     let bounds: CGRect = msg![env; this bounds];
     let host = env.objc.borrow::<UIToolbarHostObject>(this);
     let items = host.items.to_vec();
@@ -659,7 +746,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             () = msg![env; label setFrame:view_bounds];
         }
         if bordered {
-            draw_button(env, item_view, bar_style, item_style);
+            draw_button(env, item_view, bar_style, tint, item_style);
         }
 
         x += w + gap;
@@ -669,3 +756,18 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_tint_gives_default_bar() {
+        let gloss = tinted_gloss(DEFAULT_TINT);
+        for (stop, expected) in gloss.iter().zip(DEFAULT_BAR) {
+            for (a, b) in stop.iter().zip(expected) {
+                assert!((a - b).abs() < 0.02, "{gloss:?}");
+            }
+        }
+    }
+}

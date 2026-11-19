@@ -9,7 +9,9 @@ use super::{send_actions, UIControlEventValueChanged, UIControlHostObject};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::{ns_string, NSInteger, NSUInteger};
 use crate::frameworks::uikit::ui_font::UITextAlignmentCenter;
-use crate::frameworks::uikit::ui_view::ui_toolbar::draw_segmented_control;
+use crate::frameworks::uikit::ui_view::ui_toolbar::{
+    color_components, draw_segmented_control, DEFAULT_TINT,
+};
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_super, nil, objc_classes, release,
     retain, ClassExports, NSZonePtr,
@@ -18,6 +20,7 @@ use crate::Environment;
 
 type UISegmentedControlStyle = NSInteger;
 const UISegmentedControlStylePlain: UISegmentedControlStyle = 0;
+const UISegmentedControlStyleBar: UISegmentedControlStyle = 2;
 
 const UISegmentedControlNoSegment: NSInteger = -1;
 
@@ -31,6 +34,8 @@ pub struct UISegmentedControlHostObject {
     selected: NSInteger,
     momentary: bool,
     style: UISegmentedControlStyle,
+    /// `UIColor*` for the bar style, or nil for its default.
+    tint_color: id,
 }
 impl_HostObject_with_superclass!(UISegmentedControlHostObject);
 
@@ -220,6 +225,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host = env.objc.borrow_mut::<UISegmentedControlHostObject>(this);
     let contents = std::mem::take(&mut host.contents);
     let views = std::mem::take(&mut host.content_views);
+    let tint_color = std::mem::take(&mut host.tint_color);
+    release(env, tint_color);
     for object in contents.into_iter().chain(views) {
         release(env, object);
     }
@@ -255,10 +262,25 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<UISegmentedControlHostObject>(this).style
 }
 - (())setSegmentedControlStyle:(UISegmentedControlStyle)style {
-    if style != UISegmentedControlStylePlain {
+    if style != UISegmentedControlStylePlain && style != UISegmentedControlStyleBar {
         log!("TODO: UISegmentedControl style {} is drawn as the plain style", style);
     }
     env.objc.borrow_mut::<UISegmentedControlHostObject>(this).style = style;
+    () = msg![env; this setNeedsLayout];
+}
+
+// Only the bar style uses it, as on iPhone OS.
+- (id)tintColor {
+    env.objc.borrow::<UISegmentedControlHostObject>(this).tint_color
+}
+- (())setTintColor:(id)color { // UIColor*
+    retain(env, color);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UISegmentedControlHostObject>(this).tint_color,
+        color,
+    );
+    release(env, old);
+    () = msg![env; this setNeedsLayout];
 }
 
 - (id)titleForSegmentAtIndex:(NSUInteger)index {
@@ -308,13 +330,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host = env.objc.borrow::<UISegmentedControlHostObject>(this);
     let views = host.content_views.clone();
     let selected = usize::try_from(host.selected).ok();
+    let (style, tint_color) = (host.style, host.tint_color);
+    let bar_tint = (style == UISegmentedControlStyleBar).then(|| {
+        if tint_color == nil {
+            DEFAULT_TINT
+        } else {
+            color_components(env, tint_color)
+        }
+    });
     let count = views.len();
     for (i, &view) in views.iter().enumerate() {
         let x0 = bounds.size.width * i as CGFloat / count as CGFloat;
         let x1 = bounds.size.width * (i + 1) as CGFloat / count as CGFloat;
         let label_class: id = msg_class![env; UILabel class];
         let frame = if msg![env; view isKindOfClass:label_class] {
-            let color: id = if selected == Some(i) {
+            // The bar style's titles are all white.
+            let color: id = if selected == Some(i) || bar_tint.is_some() {
                 msg_class![env; UIColor whiteColor]
             } else {
                 msg_class![env; UIColor colorWithWhite:(0.3 as CGFloat) alpha:(1.0 as CGFloat)]
@@ -338,7 +369,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         };
         () = msg![env; view setFrame:frame];
     }
-    draw_segmented_control(env, this, count, selected);
+    draw_segmented_control(env, this, count, selected, bar_tint);
 }
 
 - (())touchesBegan:(id)touches // NSSet* of UITouch*
