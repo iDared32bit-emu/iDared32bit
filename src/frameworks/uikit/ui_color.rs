@@ -9,12 +9,12 @@ use super::ui_graphics::UIGraphicsGetCurrentContext;
 use crate::frameworks::core_graphics::cg_color::{CGColorRef, CGColorRelease, CGColorRetain};
 use crate::frameworks::core_graphics::cg_context::CGContextSetRGBFillColor;
 use crate::frameworks::core_graphics::{cg_color, CGFloat};
-use crate::frameworks::foundation::ns_string::get_static_str;
+use crate::frameworks::foundation::ns_string::{get_static_str, to_rust_string};
 use crate::frameworks::foundation::NSInteger;
 use crate::mem::MutPtr;
 use crate::objc::{
-    autorelease, id, msg, msg_class, nil, objc_classes, ClassExports, HostObject, NSZonePtr, ObjC,
-    SEL,
+    autorelease, id, msg, msg_class, msg_send, nil, objc_classes, release, retain, ClassExports,
+    HostObject, NSZonePtr, ObjC, SEL,
 };
 use crate::Environment;
 use std::collections::HashMap;
@@ -111,6 +111,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     get_standard_color(env, _cmd, 0.122, 0.129, 0.141, 1.0)
 }
 
+// TODO: pattern colours. iPhone OS 3 draws this with thin vertical stripes;
+// here it's their base colour.
++ (id)groupTableViewBackgroundColor {
+    log!("TODO: groupTableViewBackgroundColor is drawn without its stripes");
+    get_standard_color(env, _cmd, 0.773, 0.8, 0.831, 1.0)
+}
+
 // TODO: more initializers, set methods, more accessors
 
 - (id)initWithCGColor:(CGColorRef)cg_color {
@@ -138,6 +145,26 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // NSCoding implementation
 - (id)initWithCoder:(id)coder {
+    // A named colour, such as groupTableViewBackgroundColor, is that colour
+    // if we have it. Otherwise its components (if it has any) are used.
+    let key = get_static_str(env, "UISystemColorName");
+    let mut name = None;
+    if msg![env; coder containsValueForKey:key] {
+        let name_ns: id = msg![env; coder decodeObjectForKey:key];
+        let name_str = to_rust_string(env, name_ns).to_string();
+        let class: id = msg![env; this class];
+        let sel = env
+            .objc
+            .lookup_selector(&name_str)
+            .filter(|&sel| msg![env; class respondsToSelector:sel]);
+        if let Some(sel) = sel {
+            let color: id = msg_send(env, (class, sel));
+            release(env, this);
+            return retain(env, color);
+        }
+        name = Some(name_str);
+    }
+
     let key_ns_string = get_static_str(env, "UIAlpha");
     let a: CGFloat = msg![env; coder decodeFloatForKey:key_ns_string];
 
@@ -179,7 +206,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
             msg![env; this initWithWhite:w alpha:a]
         }
-        _ => unimplemented!()
+        _ => match name {
+            Some(name) => unimplemented!("system colour {}", name),
+            None => unimplemented!("UIColor with {} components", count),
+        },
     }
 }
 
