@@ -1502,13 +1502,17 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, res)
 }
 
+// For every string class, mutable or a game's own, as it's written as text.
+- (())encodeWithCoder:(id)coder {
+    let string = to_rust_string(env, this);
+
+    // TODO: use some kind of substitution instead?
+    // See "Making Substitutions During Coding" in the doc https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Archiving/Articles/codingobjects.html
+    set_value_to_encode_for_current_key(env, coder, plist::Value::String(string.to_string()));
+}
+
 @end
 
-// NSMutableString is an abstract class. A subclass must everything
-// NSString provides, plus:
-// - (void)replaceCharactersInRange:(NSRange)range withString:(NSString)string;
-// Note that it inherits from NSString, so we must ensure we override any
-// default methods that would be inappropriate for mutability.
 @implementation NSMutableString: NSString
 
 + (id)allocWithZone:(NSZonePtr)zone {
@@ -1640,15 +1644,6 @@ pub const CLASSES: ClassExports = objc_classes! {
     release(env, this);
     new_str
 }
-- (())encodeWithCoder:(id)coder {
-    let string = to_rust_string(env, this);
-    assert!(string.as_bytes().iter().all(|byte| byte.is_ascii())); // TODO
-
-    // TODO: use some kind of substitution instead?
-    // See "Making Substitutions During Coding" in the doc https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Archiving/Articles/codingobjects.html
-    set_value_to_encode_for_current_key(env, coder, plist::Value::String(string.to_string()));
-}
-
 - (id)initWithData:(id)data // NSData *
           encoding:(NSStringEncoding)encoding {
     if data == nil {
