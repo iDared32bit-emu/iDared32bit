@@ -70,6 +70,9 @@ pub struct UIButtonHostObject {
     /// Values are `UIImage*`
     background_images_for_states: HashMap<UIControlState, id>,
     title_edge_insets: UIEdgeInsets,
+    reverses_title_shadow_when_highlighted: bool,
+    /// Whether the title label's shadow offset is reversed right now.
+    title_shadow_reversed: bool,
 }
 impl_HostObject_with_superclass!(UIButtonHostObject);
 impl Default for UIButtonHostObject {
@@ -86,6 +89,8 @@ impl Default for UIButtonHostObject {
             images_for_states: HashMap::new(),
             background_images_for_states: HashMap::new(),
             title_edge_insets: Default::default(),
+            reverses_title_shadow_when_highlighted: false,
+            title_shadow_reversed: false,
         }
     }
 }
@@ -98,6 +103,18 @@ fn update(env: &mut Environment, this: id) {
     () = msg![env; title_label setTextColor:title_color];
     let shadow_color: id = msg![env; this currentTitleShadowColor];
     () = msg![env; title_label setShadowColor:shadow_color];
+    let highlighted: bool = msg![env; this isHighlighted];
+    let host_obj = env.objc.borrow_mut::<UIButtonHostObject>(this);
+    let reversed = highlighted && host_obj.reverses_title_shadow_when_highlighted;
+    if reversed != host_obj.title_shadow_reversed {
+        host_obj.title_shadow_reversed = reversed;
+        let offset: CGSize = msg![env; title_label shadowOffset];
+        let offset = CGSize {
+            width: -offset.width,
+            height: -offset.height,
+        };
+        () = msg![env; title_label setShadowOffset:offset];
+    }
 
     let image_view: id = msg![env; this imageView];
     let image: id = msg![env; this currentImage];
@@ -270,6 +287,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         images_for_states,
         background_images_for_states,
         title_edge_insets: _,
+        reverses_title_shadow_when_highlighted: _,
+        title_shadow_reversed: _,
     } = std::mem::take(env.objc.borrow_mut(this));
 
     release(env, title_label);
@@ -538,6 +557,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     if let Some(old) = host_obj.title_shadow_colors_for_states.insert(state, color) {
         release(env, old);
     }
+    update(env, this);
+}
+
+- (bool)reversesTitleShadowWhenHighlighted {
+    env.objc
+        .borrow::<UIButtonHostObject>(this)
+        .reverses_title_shadow_when_highlighted
+}
+- (())setReversesTitleShadowWhenHighlighted:(bool)reverses {
+    env.objc
+        .borrow_mut::<UIButtonHostObject>(this)
+        .reverses_title_shadow_when_highlighted = reverses;
     update(env, this);
 }
 
