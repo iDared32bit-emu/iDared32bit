@@ -15,6 +15,7 @@ Compatibility:
 - Fixed a crash in some games when saving.
 - Toolbars and segmented controls with a custom colour are now drawn in it.
 - Toolbar buttons with icons are now shown.
+- Text fields now show their border and placeholder text.
 
 ## v1.5.3 (2026-11-17)
 
