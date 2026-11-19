@@ -5,11 +5,16 @@
  */
 //! `UIButton`.
 
-use super::{UIControlState, UIControlStateNormal};
+use super::{
+    UIControlContentHorizontalAlignment, UIControlContentHorizontalAlignmentLeft,
+    UIControlContentHorizontalAlignmentRight, UIControlState, UIControlStateNormal,
+};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::{from_rust_string, get_static_str, to_rust_string};
 use crate::frameworks::foundation::{NSInteger, NSUInteger};
-use crate::frameworks::uikit::ui_font::UITextAlignmentCenter;
+use crate::frameworks::uikit::ui_font::{
+    UITextAlignment, UITextAlignmentCenter, UITextAlignmentLeft, UITextAlignmentRight,
+};
 use crate::frameworks::uikit::ui_geometry::UIEdgeInsets;
 use crate::objc::{
     autorelease, id, impl_HostObject_with_superclass, msg, msg_class, msg_super, nil, objc_classes,
@@ -319,7 +324,21 @@ pub const CLASSES: ClassExports = objc_classes! {
         size.width.min(bounds.size.width - image_size.width)
     };
     let content_width = if image == nil { title_width } else { image_size.width + title_width };
-    let x = bounds.origin.x + ((bounds.size.width - content_width) / 2.0).round();
+    // TODO: UIControlContentHorizontalAlignmentFill (laid out as centred)
+    let alignment: UIControlContentHorizontalAlignment = msg![env; this contentHorizontalAlignment];
+    let (x, text_alignment) = match alignment {
+        UIControlContentHorizontalAlignmentLeft => (0.0, UITextAlignmentLeft),
+        UIControlContentHorizontalAlignmentRight => {
+            (bounds.size.width - content_width, UITextAlignmentRight)
+        }
+        _ => (((bounds.size.width - content_width) / 2.0).round(), UITextAlignmentCenter),
+    };
+    let x = bounds.origin.x + x;
+    // A title alone has the whole width, so it's aligned within it.
+    let old_alignment: UITextAlignment = msg![env; title_label textAlignment];
+    if old_alignment != text_alignment {
+        () = msg![env; title_label setTextAlignment:text_alignment];
+    }
     let image_frame = CGRect {
         origin: CGPoint {
             x,
