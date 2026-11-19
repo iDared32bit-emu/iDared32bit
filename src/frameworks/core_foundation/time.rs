@@ -182,7 +182,7 @@ fn CFGregorianDateGetAbsoluteTime(
     gregorian_date_to_absolute_time(date)
 }
 
-fn gregorian_date_to_absolute_time(date: CFGregorianDate) -> CFAbsoluteTime {
+pub fn gregorian_date_to_absolute_time(date: CFGregorianDate) -> CFAbsoluteTime {
     let CFGregorianDate {
         year,
         month,
