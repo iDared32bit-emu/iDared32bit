@@ -184,15 +184,21 @@ fn caf_pcm8_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecoded
     None
 }
 
-/// Reads linear PCM in AIFF files as 16-bit. Symphonia isn't used as it
+/// Reads AIFF files, and AIFC files with linear PCM or Apple IMA4, as
+/// 16-bit linear PCM. Symphonia isn't used for AIFF as it
 /// rejects files iOS plays, such as ones whose SSND chunk is shorter than
 /// COMM's frame count says (UConnect's sounds): the frames are read to the
 /// end of the file here instead.
 fn aiff_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecodedToPcm> {
     let u32_at = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    if bytes.get(..4)? != b"FORM" || bytes.get(8..12)? != b"AIFF" {
+    if bytes.get(..4)? != b"FORM" {
         return None;
     }
+    let is_aifc = match bytes.get(8..12)? {
+        b"AIFF" => false,
+        b"AIFC" => true,
+        _ => return None,
+    };
     let (mut comm, mut data_start) = (None, None);
     let mut pos = 12;
     while pos + 8 <= bytes.len() {
@@ -211,7 +217,12 @@ fn aiff_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecodedToPc
                 if channels == 0 || !(1..=32).contains(&bits) {
                     return None;
                 }
-                comm = Some((channels, frames, bits, rate));
+                let compression: [u8; 4] = if is_aifc {
+                    bytes.get(start + 18..start + 22)?.try_into().ok()?
+                } else {
+                    *b"NONE"
+                };
+                comm = Some((channels, frames, bits, rate, compression));
             }
             b"SSND" => data_start = Some(start + 8 + usize::try_from(u32_at(start)?).ok()?),
             _ => (),
@@ -220,17 +231,43 @@ fn aiff_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecodedToPc
         let size = usize::try_from(u32_at(pos + 4)?).ok()?;
         pos = start.checked_add(size)?.checked_add(size & 1)?;
     }
-    let (channels, frames, bits, rate) = comm?;
+    let (channels, frames, bits, rate, compression) = comm?;
     let width = usize::from(bits).div_ceil(8);
     let len = usize::try_from(frames).ok()? * usize::from(channels) * width;
     let samples = bytes.get(data_start?..)?;
-    let samples = &samples[..len.min(samples.len() / width * width)];
-    Some(symphonia_formats::SymphoniaDecodedToPcm {
-        // Samples are signed and big-endian: keep the top 16 bits.
-        bytes: samples
+    let pcm = &samples[..len.min(samples.len() / width * width)];
+    let bytes = match &compression {
+        // Signed and big-endian: keep the top 16 bits.
+        b"NONE" | b"twos" => pcm
             .chunks(width)
             .flat_map(|s| [s.get(1).copied().unwrap_or(0), s[0]])
             .collect(),
+        // Signed and little-endian.
+        b"sowt" => pcm
+            .chunks(width)
+            .flat_map(|s| [if width > 1 { s[width - 2] } else { 0 }, s[width - 1]])
+            .collect(),
+        // 34-byte packets of 64 frames, one per channel in turn. Here the
+        // frame count is a packet count.
+        b"ima4" => {
+            let channels = usize::from(channels);
+            let mut out = Vec::new();
+            let packets = samples.chunks_exact(34 * channels);
+            for group in packets.take(usize::try_from(frames).ok()?) {
+                let decoded: Vec<[i16; 64]> =
+                    group.as_chunks::<34>().0.iter().map(decode_ima4).collect();
+                for i in 0..64 {
+                    for channel in &decoded {
+                        out.extend_from_slice(&channel[i].to_le_bytes());
+                    }
+                }
+            }
+            out
+        }
+        _ => return None,
+    };
+    Some(symphonia_formats::SymphoniaDecodedToPcm {
+        bytes,
         sample_rate: rate.try_into().ok()?,
         channels: channels.into(),
         compressed_format: None,
@@ -532,6 +569,39 @@ mod tests {
         assert_eq!(sniff_file_type(&[0xff, 0xf1, 0x50, 0x80]), Some(*b"adts"));
         assert_eq!(sniff_file_type(b"OggS"), None);
         assert_eq!(sniff_file_type(b""), None);
+    }
+
+    fn aifc(compression: &[u8; 4], channels: u16, frames: u32, data: &[u8]) -> Vec<u8> {
+        let mut comm = channels.to_be_bytes().to_vec();
+        comm.extend_from_slice(&frames.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        // 22050 Hz as an 80-bit extended float.
+        comm.extend_from_slice(&0x400du16.to_be_bytes());
+        comm.extend_from_slice(&(22050u64 << 49).to_be_bytes());
+        comm.extend_from_slice(compression);
+        comm.extend_from_slice(&[0, 0]); // empty name, padded
+        let mut file = b"FORM\0\0\0\0AIFCCOMM".to_vec();
+        file.extend_from_slice(&(comm.len() as u32).to_be_bytes());
+        file.extend_from_slice(&comm);
+        file.extend_from_slice(b"SSND");
+        file.extend_from_slice(&(data.len() as u32 + 8).to_be_bytes());
+        file.extend_from_slice(&[0; 8]);
+        file.extend_from_slice(data);
+        file
+    }
+
+    #[test]
+    fn aifc_is_read_as_16_bit() {
+        let pcm = aiff_to_pcm16(&aifc(b"sowt", 1, 2, &[0x34, 0x12, 0x78, 0x56])).unwrap();
+        assert_eq!(pcm.bytes, [0x34, 0x12, 0x78, 0x56]);
+        assert_eq!(pcm.sample_rate, 22050);
+        let pcm = aiff_to_pcm16(&aifc(b"twos", 1, 2, &[0x12, 0x34, 0x56, 0x78])).unwrap();
+        assert_eq!(pcm.bytes, [0x34, 0x12, 0x78, 0x56]);
+        // Two stereo packets: 128 frames.
+        let pcm = aiff_to_pcm16(&aifc(b"ima4", 2, 2, &[0; 34 * 4])).unwrap();
+        assert_eq!(pcm.bytes.len(), 128 * 2 * 2);
+        assert_eq!(pcm.channels, 2);
+        assert!(aiff_to_pcm16(&aifc(b"alaw", 1, 2, &[0; 2])).is_none());
     }
 
     #[test]
