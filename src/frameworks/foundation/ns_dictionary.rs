@@ -313,22 +313,21 @@ pub fn init_with_objects_and_keys(
 
 /// Helper function to share `initWithDictionary:` implementations
 fn init_with_dictionary_common(env: &mut Environment, this: id, other_dict: id) -> id {
-    // A nil dictionary gives an empty one, as on iOS.
-    if other_dict == nil {
-        *env.objc.borrow_mut(this) = <DictionaryHostObject as Default>::default();
-        return this;
-    }
-    let other_host_object: DictionaryHostObject = std::mem::take(env.objc.borrow_mut(other_dict));
-
+    // Through messages, so a game's own NSDictionary subclass works too. A
+    // nil dictionary has no keys, so it gives an empty one, as on iOS.
     let mut host_object = <DictionaryHostObject as Default>::default();
 
-    for key in other_host_object.iter_keys() {
-        let object = other_host_object.lookup(env, key);
+    let enumerator: id = msg![env; other_dict keyEnumerator];
+    loop {
+        let key: id = msg![env; enumerator nextObject];
+        if key == nil {
+            break;
+        }
+        let object: id = msg![env; other_dict objectForKey:key];
         host_object.insert(env, key, object, /* copy_key: */ true);
     }
 
     *env.objc.borrow_mut(this) = host_object;
-    *env.objc.borrow_mut(other_dict) = other_host_object;
     this
 }
 
