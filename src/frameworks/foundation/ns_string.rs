@@ -1153,7 +1153,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     let left: id = msg![env; this substringToIndex:loc];
     let middle: id = msg![env; this substringWithRange:range];
     let right: id = msg![env; this substringFromIndex:(loc + len)];
-    let new_middle: id = string_by_replacing_occurrences_inner(env, middle, target, replacement, options);
+    let (new_middle, _) =
+        string_by_replacing_occurrences_inner(env, middle, target, replacement, options);
     let res: id = msg![env; left stringByAppendingString:new_middle];
     msg![env; res stringByAppendingString:right]
 }
@@ -1563,6 +1564,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     let res: id = msg![env; left stringByAppendingString:a_string];
     let res: id = msg![env; res stringByAppendingString:right];
     () = msg![env; this setString:res];
+}
+
+- (NSUInteger)replaceOccurrencesOfString:(id)target // NSString*
+                              withString:(id)replacement // NSString*
+                                 options:(NSStringCompareOptions)options
+                                   range:(NSRange)range {
+    let end = range.location + range.length;
+    let left: id = msg![env; this substringToIndex:(range.location)];
+    let middle: id = msg![env; this substringWithRange:range];
+    let right: id = msg![env; this substringFromIndex:end];
+    let (new_middle, count) =
+        string_by_replacing_occurrences_inner(env, middle, target, replacement, options);
+    let res: id = msg![env; left stringByAppendingString:new_middle];
+    let res: id = msg![env; res stringByAppendingString:right];
+    () = msg![env; this setString:res];
+    count
 }
 
 - (())deleteCharactersInRange:(NSRange)range {
@@ -2442,14 +2459,14 @@ pub fn get_bytes_buffer_inner(
 
 /// Helper function used by
 /// `[NSString stringByReplacingOccurrencesOfString:withString:options:range:]`
-/// method.
+/// method. Also returns how many occurrences were replaced.
 fn string_by_replacing_occurrences_inner(
     env: &mut Environment,
     source: id,      // NSString *
     target: id,      // NSString *
     replacement: id, // NSString *
     options: NSStringCompareOptions,
-) -> id {
+) -> (id, NSUInteger) {
     let source = ours(env, source);
     let target = ours(env, target);
     let replacement = ours(env, replacement);
@@ -2469,20 +2486,24 @@ fn string_by_replacing_occurrences_inner(
     // Zero-length target case
     if target_iter.clone().next().is_none() {
         let res = msg![env; source copy];
-        return autorelease(env, res);
+        return (autorelease(env, res), 0);
     }
 
-    let case_insensitive = match options {
-        0 => false, // No options mean literal match
+    // Matching is always literal here, and NSNumericSearch only changes how
+    // numbers compare, not what a search finds.
+    let case_insensitive = match options & !(NSLiteralSearch | NSNumericSearch) {
+        0 => false,
         NSCaseInsensitiveSearch => true,
-        _ => unimplemented!(),
+        _ => unimplemented!("options {:#x}", options),
     };
 
     let mut result: Utf16String = Vec::new();
+    let mut count = 0;
     loop {
         if let Some(new_main_iter) = main_iter.strip_prefix(&target_iter, case_insensitive) {
             // matched target, replace it
             result.extend(replacement_iter.clone());
+            count += 1;
             main_iter = new_main_iter;
         } else {
             // no match, copy as normal
@@ -2498,7 +2519,7 @@ fn string_by_replacing_occurrences_inner(
     // worth the effort, but it's an interesting question.
     let result_ns_string = msg_class![env; _touchHLE_NSString alloc];
     *env.objc.borrow_mut(result_ns_string) = StringHostObject::Utf16(result);
-    autorelease(env, result_ns_string)
+    (autorelease(env, result_ns_string), count)
 }
 
 /// A string in code page 949, or [None] if it has characters that can't be
