@@ -329,6 +329,22 @@ pub fn to_rust_path(env: &mut Environment, url: id) -> Cow<'static, GuestPath> {
     }
 }
 
+/// Like [to_rust_path], but [None] for web URLs: loading one fails, as if
+/// offline, since there's no networking yet.
+pub fn to_rust_path_if_local(env: &mut Environment, url: id) -> Option<Cow<'static, GuestPath>> {
+    let is_file: bool = msg![env; url isFileURL];
+    let scheme: id = msg![env; url scheme];
+    if !is_file && scheme != nil {
+        let url: id = msg![env; url absoluteString];
+        log!(
+            "Can't load {:?}: no network access",
+            to_rust_string(env, url)
+        );
+        return None;
+    }
+    Some(to_rust_path(env, url))
+}
+
 /// Splits a URL into its scheme, authority, path, query and fragment, as in
 /// RFC 3986 appendix B.
 #[allow(clippy::type_complexity)]

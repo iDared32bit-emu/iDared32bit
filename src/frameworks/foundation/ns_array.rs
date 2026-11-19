@@ -157,7 +157,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     if url == nil {
         return nil;
     }
-    let path = ns_url::to_rust_path(env, url);
+    let Some(path) = ns_url::to_rust_path_if_local(env, url) else {
+        return nil;
+    };
     deserialize_plist_from_file(env, &path, /* array_expected: */ true)
 }
 
@@ -381,7 +383,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     if url == nil {
         return nil;
     }
-    let path = ns_url::to_rust_path(env, url);
+    let Some(path) = ns_url::to_rust_path_if_local(env, url) else {
+        return nil;
+    };
     let tmp = deserialize_plist_from_file(env, &path, /* array_expected: */ true);
     if tmp == nil {
         return nil;
