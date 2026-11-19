@@ -161,10 +161,18 @@ fn AudioServicesPlaySystemSound(env: &mut Environment, sys_sound_id: SystemSound
             if sound.completion.is_some() {
                 let [mut size, mut frequency, mut bits, mut channels] = [0; 4];
                 unsafe {
-                    context.GetBufferi(sound.al_buffer, al::AL_SIZE, &mut size);
-                    context.GetBufferi(sound.al_buffer, al::AL_FREQUENCY, &mut frequency);
-                    context.GetBufferi(sound.al_buffer, al::AL_BITS, &mut bits);
-                    context.GetBufferi(sound.al_buffer, al::AL_CHANNELS, &mut channels);
+                    context.GetBufferi(sound.al_buffer, al::AL_SIZE, (&raw mut size).cast_const());
+                    context.GetBufferi(
+                        sound.al_buffer,
+                        al::AL_FREQUENCY,
+                        (&raw mut frequency).cast_const(),
+                    );
+                    context.GetBufferi(sound.al_buffer, al::AL_BITS, (&raw mut bits).cast_const());
+                    context.GetBufferi(
+                        sound.al_buffer,
+                        al::AL_CHANNELS,
+                        (&raw mut channels).cast_const(),
+                    );
                 }
                 let frames = f64::from(size) / f64::from((bits / 8) * channels).max(1.0);
                 let duration = Duration::from_secs_f64(frames / f64::from(frequency).max(1.0));
