@@ -5,6 +5,7 @@
  */
 //! `UIToolbar`.
 
+use crate::frameworks::foundation::ns_string::get_static_str;
 use crate::frameworks::uikit::ui_bar_item::ui_bar_button_item::{
     UIBarButtonItemHostObject, UIBarButtonItemStyleDone, UIBarButtonItemStylePlain,
     UIBarButtonSystemItemFixedSpace, UIBarButtonSystemItemFlexibleSpace,
@@ -521,6 +522,24 @@ pub const CLASSES: ClassExports = objc_classes! {
     let this: id = msg_super![env; this initWithFrame:frame];
     () = msg![env; this setOpaque:false];
     () = msg![env; this setBarStyle:UIBarStyleDefault];
+    this
+}
+
+- (id)initWithCoder:(id)coder {
+    let this: id = msg_super![env; this initWithCoder:coder];
+    () = msg![env; this setOpaque:false];
+    let key = get_static_str(env, "UIBarStyle");
+    let style: UIBarStyle = if msg![env; coder containsValueForKey:key] {
+        msg![env; coder decodeIntegerForKey:key]
+    } else {
+        UIBarStyleDefault
+    };
+    () = msg![env; this setBarStyle:style];
+    let key = get_static_str(env, "UIItems");
+    if msg![env; coder containsValueForKey:key] {
+        let items: id = msg![env; coder decodeObjectForKey:key];
+        () = msg![env; this setItems:items];
+    }
     this
 }
 
