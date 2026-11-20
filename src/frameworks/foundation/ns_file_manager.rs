@@ -8,7 +8,9 @@
 use super::ns_enumerator::{fast_enumeration_helper, NSFastEnumerationState};
 use super::{ns_array, ns_string, NSUInteger};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
-use crate::frameworks::foundation::ns_error::{NSCocoaErrorDomain, NSFileReadNoSuchFileError};
+use crate::frameworks::foundation::ns_error::{
+    NSCocoaErrorDomain, NSFileReadNoSuchFileError, NSFileReadUnknownError,
+};
 use crate::frameworks::foundation::ns_string::get_static_str;
 use crate::fs::{FsError, FsNodeType, GuestPath, GuestPathBuf};
 use crate::mem::{ConstPtr, MutPtr, Ptr};
@@ -392,7 +394,18 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
                           error:(MutPtr<id>)error { // NSError**
     let contents: id = msg![env; this directoryContentsAtPath:path];
     if contents == nil && !error.is_null() {
-        todo!(); // TODO: create an NSError if requested
+        // A file that isn't a folder is an unknown error, as on iOS.
+        let path_str = ns_string::to_rust_string(env, path);
+        let code = if env.fs.exists(GuestPath::new(&path_str)) {
+            NSFileReadUnknownError
+        } else {
+            NSFileReadNoSuchFileError
+        };
+        let domain = get_static_str(env, NSCocoaErrorDomain);
+        let new_error: id = msg_class![env; NSError errorWithDomain:domain
+                                                              code:code
+                                                          userInfo:nil];
+        env.mem.write(error, new_error);
     }
     contents
 }

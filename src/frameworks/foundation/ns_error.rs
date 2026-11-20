@@ -20,6 +20,7 @@ pub(super) const NSLocalizedDescriptionKey: &str = "NSLocalizedDescriptionKey";
 const NSLocalizedFailureReasonErrorKey: &str = "NSLocalizedFailureReasonErrorKey";
 const NSUnderlyingErrorKey: &str = "NSUnderlyingError";
 
+pub const NSFileReadUnknownError: NSInteger = 256;
 pub const NSFileReadNoSuchFileError: NSInteger = 260;
 
 struct ErrorHostObject {
