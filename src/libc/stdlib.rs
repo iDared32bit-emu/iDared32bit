@@ -587,6 +587,28 @@ fn wcstol(
     res
 }
 
+fn wcstod(env: &mut Environment, nptr: ConstPtr<wchar_t>, endptr: MutPtr<MutPtr<wchar_t>>) -> f64 {
+    // TODO: handle errno properly
+    set_errno(env, 0);
+
+    // A non-ASCII character can't be part of a number, so it ends it.
+    let (res, len) = atof_inner_generic(
+        env,
+        |env, s, idx| {
+            let c: wchar_t = env.mem.read(s + idx);
+            Ok(u8::try_from(c).ok().filter(u8::is_ascii).unwrap_or(0))
+        },
+        |_, _, _| (),
+        nptr.cast_mut(),
+        0,
+    )
+    .unwrap_or((0.0, 0));
+    if !endptr.is_null() {
+        env.mem.write(endptr, (nptr + len).cast_mut());
+    }
+    res
+}
+
 fn realpath(
     env: &mut Environment,
     file_name: ConstPtr<u8>,
@@ -840,6 +862,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(strtol(_, _, _)),
     export_c_func!(strtoll(_, _, _)),
     export_c_func!(wcstol(_, _, _)),
+    export_c_func!(wcstod(_, _)),
     export_c_func!(realpath(_, _)),
     export_c_func_aliased!("realpath$DARWIN_EXTSN", realpath(_, _)),
     export_c_func!(mbstowcs(_, _, _)),
