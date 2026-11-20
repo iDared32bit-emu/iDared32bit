@@ -1477,41 +1477,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; this intValue]
 }
 - (i32)intValue {
-    let st = to_rust_string(env, this);
-    let st = st.trim_start();
-    let mut cutoff = st.len();
-    for (i, c) in st.char_indices() {
-        if !c.is_ascii_digit() && c != '+' && c != '-' {
-            cutoff = i;
-            break;
-        }
-    }
-    // TODO: handle over/underflow properly
-    st[..cutoff].parse().unwrap_or(0)
+    // INT_MAX or INT_MIN on overflow.
+    let value = integer_value(&to_rust_string(env, this));
+    value.clamp(i32::MIN.into(), i32::MAX.into()) as i32
 }
 
 - (i64)longLongValue {
-    // Leading whitespace, an optional sign, then digits up to the first
-    // non-digit; LLONG_MAX or LLONG_MIN on overflow, 0 for no digits.
-    let st = to_rust_string(env, this);
-    let st = st.trim_start();
-    let (negative, digits) = match st.as_bytes().first() {
-        Some(b'-') => (true, &st[1..]),
-        Some(b'+') => (false, &st[1..]),
-        _ => (false, st),
-    };
-    let mut value: i64 = 0;
-    for d in digits.bytes().take_while(u8::is_ascii_digit) {
-        let d = i64::from(d - b'0');
-        let next = value.checked_mul(10).and_then(|v| {
-            if negative { v.checked_sub(d) } else { v.checked_add(d) }
-        });
-        let Some(next) = next else {
-            return if negative { i64::MIN } else { i64::MAX };
-        };
-        value = next;
-    }
-    value
+    integer_value(&to_rust_string(env, this))
 }
 
 - (id)lowercaseString {
@@ -2100,6 +2072,34 @@ pub fn register_constant_strings(bin: &MachO, mem: &mut Mem, objc: &mut ObjC) {
 
 /// Shortcut for host code: get an NSString corresponding to a `&'static str`,
 /// which does not have to be released and is never deallocated.
+/// For `intValue` and `longLongValue`: leading whitespace, an optional sign,
+/// then digits up to the first non-digit; LLONG_MAX or LLONG_MIN on
+/// overflow, 0 for no digits.
+fn integer_value(st: &str) -> i64 {
+    let st = st.trim_start();
+    let (negative, digits) = match st.as_bytes().first() {
+        Some(b'-') => (true, &st[1..]),
+        Some(b'+') => (false, &st[1..]),
+        _ => (false, st),
+    };
+    let mut value: i64 = 0;
+    for d in digits.bytes().take_while(u8::is_ascii_digit) {
+        let d = i64::from(d - b'0');
+        let next = value.checked_mul(10).and_then(|v| {
+            if negative {
+                v.checked_sub(d)
+            } else {
+                v.checked_add(d)
+            }
+        });
+        let Some(next) = next else {
+            return if negative { i64::MIN } else { i64::MAX };
+        };
+        value = next;
+    }
+    value
+}
+
 pub fn get_static_str(env: &mut Environment, from: &'static str) -> id {
     if let Some(&existing) = State::get(env).static_str_pool.get(from) {
         existing
@@ -2426,6 +2426,18 @@ mod ns_string_tests {
         let str5: Utf16String = "abcd\na\n".encode_utf16().collect();
         assert!(line_range_helper(&str5, range(6, 1), true, true) == (5, 7, 6));
         assert!(line_range_helper(&str5, range(4, 1), true, true) == (0, 5, 4));
+    }
+
+    #[test]
+    fn integer_value_tests() {
+        assert_eq!(integer_value("  123abc"), 123);
+        assert_eq!(integer_value("-42"), -42);
+        assert_eq!(integer_value("+7"), 7);
+        assert_eq!(integer_value(""), 0);
+        assert_eq!(integer_value("abc"), 0);
+        assert_eq!(integer_value("12-3"), 12);
+        assert_eq!(integer_value("9223372036854775808"), i64::MAX);
+        assert_eq!(integer_value("-99999999999999999999"), i64::MIN);
     }
 }
 
