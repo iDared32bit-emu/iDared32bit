@@ -88,6 +88,43 @@ pub const CLASSES: ClassExports = objc_classes! {
     nil
 }
 
++ (id)bundleWithPath:(id)path { // NSString*
+    if path == nil {
+        return nil;
+    }
+    let path_str = ns_string::to_rust_string(env, path).to_string();
+    if !env.fs.is_dir(GuestPath::new(&path_str)) {
+        log!("Warning: [NSBundle bundleWithPath:{:?}]: no such folder, returning nil", path_str);
+        return nil;
+    }
+    let main_bundle: id = msg![env; this mainBundle];
+    let main_path: id = msg![env; main_bundle bundlePath];
+    let main_path: id = msg![env; main_path stringByStandardizingPath];
+    let standardized: id = msg![env; path stringByStandardizingPath];
+    if msg![env; standardized isEqualToString:main_path] {
+        return main_bundle;
+    }
+    // TODO: executablePath and executableURL are the main bundle's.
+    let bundle_path: id = msg![env; standardized copy];
+    let host_object = NSBundleHostObject {
+        bundle: None,
+        bundle_path,
+        bundle_identifier: nil,
+        bundle_url: None,
+        info_dictionary: None,
+    };
+    let bundle = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
+    // Its identifier, if it has an Info.plist saying so.
+    let info: id = msg![env; bundle infoDictionary];
+    let key = ns_string::get_static_str(env, "CFBundleIdentifier");
+    let identifier: id = msg![env; info objectForKey:key];
+    if identifier != nil {
+        retain(env, identifier);
+        env.objc.borrow_mut::<NSBundleHostObject>(bundle).bundle_identifier = identifier;
+    }
+    autorelease(env, bundle)
+}
+
 + (id)pathForResource:(id)name // NSString*
                ofType:(id)extension // NSString*
           inDirectory:(id)bundle_path { // NSString*
