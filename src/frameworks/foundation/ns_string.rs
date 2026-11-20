@@ -1490,6 +1490,30 @@ pub const CLASSES: ClassExports = objc_classes! {
     st[..cutoff].parse().unwrap_or(0)
 }
 
+- (i64)longLongValue {
+    // Leading whitespace, an optional sign, then digits up to the first
+    // non-digit; LLONG_MAX or LLONG_MIN on overflow, 0 for no digits.
+    let st = to_rust_string(env, this);
+    let st = st.trim_start();
+    let (negative, digits) = match st.as_bytes().first() {
+        Some(b'-') => (true, &st[1..]),
+        Some(b'+') => (false, &st[1..]),
+        _ => (false, st),
+    };
+    let mut value: i64 = 0;
+    for d in digits.bytes().take_while(u8::is_ascii_digit) {
+        let d = i64::from(d - b'0');
+        let next = value.checked_mul(10).and_then(|v| {
+            if negative { v.checked_sub(d) } else { v.checked_add(d) }
+        });
+        let Some(next) = next else {
+            return if negative { i64::MIN } else { i64::MAX };
+        };
+        value = next;
+    }
+    value
+}
+
 - (id)lowercaseString {
     // TODO: check if rust methods are consistent with ObjC one
     let str = to_rust_string(env, this).to_lowercase();
