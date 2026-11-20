@@ -232,6 +232,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     if !is_first {
         return;
     }
+    let mut rotated = false;
 
     // Support auto-rotation. This is currently only for apps that request a
     // non-portrait interface orientation via Info.plist, as we do not yet
@@ -299,6 +300,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
             () = msg![env; view setTransform:transform];
             () = msg![env; vc _touchHLE_setInterfaceOrientation:orientation];
+            rotated = true;
 
             // Re-apply the view's old frame to compensate for the rotation
             // effectively offseting its center position and changing the size.
@@ -313,6 +315,14 @@ pub const CLASSES: ClassExports = objc_classes! {
             let view_frame: CGRect = msg![env; view frame];
             log_dbg!("New view frame after re-applying old view frame: {view_frame:?}");
         }
+    }
+    // Otherwise it's sized to the application frame, as iOS does for the
+    // first view controller's view whatever its frame in the nib (some
+    // iPad-only games keep an iPhone-sized one, which iOS resizes).
+    if !rotated {
+        let screen: id = msg_class![env; UIScreen mainScreen];
+        let frame: CGRect = msg![env; screen applicationFrame];
+        () = msg![env; view setFrame:frame];
     }
 }
 
