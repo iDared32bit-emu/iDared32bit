@@ -5,7 +5,7 @@
  */
 //! The `NSScanner` class.
 
-use crate::frameworks::foundation::ns_string::{from_u16_vec, to_rust_string};
+use crate::frameworks::foundation::ns_string::{from_u16_vec, get_static_str, to_rust_string};
 use crate::frameworks::foundation::{unichar, NSNotFound, NSRange, NSUInteger};
 use crate::mem::MutPtr;
 use crate::objc::{
@@ -59,7 +59,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithString:(id)string { // NSString *
-    assert!(string != nil);
+    // nil scans as an empty string: every scan fails, as on iOS (games
+    // scan a saved value that isn't there yet).
+    let string = if string == nil { get_static_str(env, "") } else { string };
     let string: id = msg![env; string copy]; // Same behaviour as simulator
     let len: NSUInteger = msg![env; string length];
     let default_set = msg_class![env; NSCharacterSet whitespaceAndNewlineCharacterSet];
