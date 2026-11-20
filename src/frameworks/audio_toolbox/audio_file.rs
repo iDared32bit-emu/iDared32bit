@@ -557,7 +557,13 @@ pub fn AudioFileReadPackets(
     let packets_read = bytes_read / packet_size;
     env.mem.write(io_num_packets, packets_read);
 
-    res
+    // Unlike AudioFileReadBytes, reaching the end isn't an error: fewer
+    // (or no) packets are read. Games stop on 0 packets.
+    if res == eofErr {
+        0
+    } else {
+        res
+    }
 }
 
 pub fn AudioFileClose(env: &mut Environment, in_audio_file: AudioFileID) -> OSStatus {
