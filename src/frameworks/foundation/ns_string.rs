@@ -81,6 +81,8 @@ pub const NSMaximumStringLength: NSUInteger = (i32::MAX - 1) as _;
 #[derive(Default)]
 pub struct State {
     static_str_pool: HashMap<&'static str, id>,
+    /// For `__CFStringMakeConstantString`.
+    constant_str_pool: HashMap<String, id>,
 }
 impl State {
     fn get(env: &mut Environment) -> &mut Self {
@@ -2092,6 +2094,25 @@ pub fn from_rust_string(env: &mut Environment, from: String) -> id {
     let host_object: &mut StringHostObject = env.objc.borrow_mut(string);
     *host_object = StringHostObject::Utf8(Cow::Owned(from));
     string
+}
+
+/// The never-freed string `__CFStringMakeConstantString` (`CFSTR()` without
+/// compiler support) gives for a C string, the same one for equal contents.
+pub fn get_constant_str(env: &mut Environment, c_string: ConstPtr<u8>) -> id {
+    let bytes = env.mem.cstr_at(c_string);
+    // Non-UTF-8 bytes are taken as Mac OS Roman, which, as elsewhere here,
+    // is read as Latin-1.
+    let string = match std::str::from_utf8(bytes) {
+        Ok(string) => string.to_owned(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    };
+    if let Some(&existing) = State::get(env).constant_str_pool.get(&string) {
+        return existing;
+    }
+    let new = msg_class![env; _touchHLE_NSString_Static alloc];
+    *env.objc.borrow_mut(new) = StringHostObject::Utf8(Cow::Owned(string.clone()));
+    State::get(env).constant_str_pool.insert(string, new);
+    new
 }
 
 /// Shortcut for host code, roughly equivalent to

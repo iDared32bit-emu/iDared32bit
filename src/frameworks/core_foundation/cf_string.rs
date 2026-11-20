@@ -170,6 +170,10 @@ fn CFStringCreateWithBytes(
     msg![env; ns_string initWithBytes:bytes length:length encoding:encoding]
 }
 
+fn __CFStringMakeConstantString(env: &mut Environment, c_string: ConstPtr<u8>) -> CFStringRef {
+    ns_string::get_constant_str(env, c_string)
+}
+
 fn CFStringCreateWithCString(
     env: &mut Environment,
     allocator: CFAllocatorRef,
@@ -483,6 +487,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFStringCreateMutableCopy(_, _, _)),
     export_c_func!(CFStringCreateWithBytes(_, _, _, _, _)),
     export_c_func!(CFStringCreateWithCString(_, _, _)),
+    export_c_func!(__CFStringMakeConstantString(_)),
     export_c_func!(CFStringCreateWithCStringNoCopy(_, _, _, _)),
     export_c_func!(CFStringCreateWithFormat(_, _, _, _)),
     export_c_func!(CFStringCreateWithFormatAndArguments(_, _, _, _)),
