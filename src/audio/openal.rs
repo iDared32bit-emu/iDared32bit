@@ -706,6 +706,11 @@ pub struct OpenALManager {
     _audio_subsystem: Option<AudioSubsystem>,
 }
 impl OpenALManager {
+    /// The output's sample rate, for `ALC_FREQUENCY`.
+    pub fn device_rate(&self) -> u32 {
+        self.mixer.lock().unwrap().device_rate as u32
+    }
+
     pub fn new(audio_subsystem: Option<AudioSubsystem>) -> Result<Self, String> {
         if OPENALMANAGER_INSTANCE_EXISTS.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("Only one OpenALManager can exist at a time!".to_string());

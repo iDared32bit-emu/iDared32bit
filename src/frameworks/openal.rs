@@ -939,13 +939,46 @@ fn alcGetEnumValue(
     todo!();
 }
 fn alcGetIntegerv(
-    _env: &mut Environment,
-    _device: MutPtr<GuestALCdevice>,
-    _param: ALenum,
-    _size: ALCsizei,
-    _values: MutPtr<ALCint>,
+    env: &mut Environment,
+    device: MutPtr<GuestALCdevice>,
+    param: ALenum,
+    size: ALCsizei,
+    values: MutPtr<ALCint>,
 ) {
-    todo!();
+    const ALC_MAJOR_VERSION: ALenum = 0x1000;
+    const ALC_MINOR_VERSION: ALenum = 0x1001;
+    const ALC_ATTRIBUTES_SIZE: ALenum = 0x1002;
+    const ALC_ALL_ATTRIBUTES: ALenum = 0x1003;
+
+    if values.is_null() || size <= 0 {
+        return; // ALC_INVALID_VALUE
+    }
+    // The attributes a context gets, ending with 0.
+    let frequency: ALCint = env.openal_manager.device_rate().try_into().unwrap();
+    let attributes = [al::ALC_FREQUENCY, frequency, 0];
+    let result: &[ALCint] = match param {
+        // iPhone OS has OpenAL 1.1.
+        ALC_MAJOR_VERSION => &[1],
+        ALC_MINOR_VERSION => &[1],
+        ALC_ATTRIBUTES_SIZE if !device.is_null() => &[attributes.len() as ALCint],
+        ALC_ALL_ATTRIBUTES if !device.is_null() => &attributes,
+        al::ALC_FREQUENCY if !device.is_null() => &[frequency],
+        _ => {
+            log!(
+                "TODO: alcGetIntegerv({:?}, {:#x}, {}): ignored",
+                device,
+                param,
+                size
+            );
+            return;
+        }
+    };
+    if result.len() > size as usize {
+        return; // ALC_INVALID_VALUE
+    }
+    for (i, &value) in result.iter().enumerate() {
+        env.mem.write(values + i as GuestUSize, value);
+    }
 }
 fn alcIsExtensionPresent(
     _env: &mut Environment,
