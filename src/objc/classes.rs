@@ -1292,20 +1292,41 @@ pub(super) fn class_getInstanceMethod(
     name: SEL,
 ) -> MutPtr<method_t> {
     let mut class = cls;
-    let (imp, types) = loop {
+    let (imp, types, host_types) = loop {
         if class == nil {
             return Ptr::null();
         }
         let host_object: &ClassHostObject = env.objc.borrow(class);
-        match host_object.methods.get(&name).map(|method| &method.imp) {
-            Some(IMP::Guest(imp)) => {
+        match host_object.methods.get(&name) {
+            Some(Method {
+                imp: IMP::Guest(imp),
+                ..
+            }) => {
                 let types = host_object.guest_method_signatures.get(&name);
-                break (Some(*imp), types.copied().unwrap_or(Ptr::null()));
+                break (Some(*imp), types.copied().unwrap_or(Ptr::null()), None);
             }
             // Host methods can't be called directly by the app, but sending the
             // message has the same ABI and reaches them.
-            Some(IMP::Host(_)) => break (None, Ptr::null()),
+            Some(Method {
+                imp: IMP::Host(_),
+                types,
+            }) => break (None, Ptr::null(), Some(types.clone())),
             None => class = host_object.superclass,
+        }
+    };
+    let existing = env.objc.method_handles.get(&(class, name)).copied();
+    // Host methods' types are kept as "R:args"; Apple's put self's "@" after
+    // the return type. TODO: argument offsets, and struct types.
+    let types = match (host_types, existing) {
+        (None, _) => types,
+        (Some(_), Some(ptr)) if !env.mem.read(ptr).types.is_null() => env.mem.read(ptr).types,
+        (Some(host_types), _) => {
+            let mut chars = host_types.chars();
+            let ret = chars.next().unwrap_or('v');
+            let encoding = format!("{}@{}", ret, chars.as_str());
+            env.mem
+                .alloc_and_write_cstr(encoding.as_bytes())
+                .cast_const()
         }
     };
     let imp = match imp {
@@ -1321,7 +1342,7 @@ pub(super) fn class_getInstanceMethod(
         imp,
     };
     // Same method, same pointer, but with the current implementation.
-    if let Some(&ptr) = env.objc.method_handles.get(&(class, name)) {
+    if let Some(ptr) = existing {
         env.mem.write(ptr, method);
         return ptr;
     }
@@ -1330,15 +1351,9 @@ pub(super) fn class_getInstanceMethod(
     ptr
 }
 
-/// A `Method`'s implementation, as it is now (it may have been replaced
-/// since [class_getInstanceMethod] gave the handle out).
-pub(super) fn method_getImplementation(
-    env: &mut Environment,
-    method: MutPtr<method_t>,
-) -> GuestIMP {
-    if method.is_null() {
-        return GuestIMP::from_addr_with_thumb_bit(0);
-    }
+/// Updates a `Method` handle from [class_getInstanceMethod], as the method
+/// may have been replaced since it was given out.
+fn refresh_method_handle(env: &mut Environment, method: MutPtr<method_t>) {
     let key = env
         .objc
         .method_handles
@@ -1348,7 +1363,28 @@ pub(super) fn method_getImplementation(
     if let Some((class, name)) = key {
         class_getInstanceMethod(env, class, name);
     }
+}
+
+pub(super) fn method_getImplementation(
+    env: &mut Environment,
+    method: MutPtr<method_t>,
+) -> GuestIMP {
+    if method.is_null() {
+        return GuestIMP::from_addr_with_thumb_bit(0);
+    }
+    refresh_method_handle(env, method);
     env.mem.read(method).imp
+}
+
+pub(super) fn method_getTypeEncoding(
+    env: &mut Environment,
+    method: MutPtr<method_t>,
+) -> ConstPtr<u8> {
+    if method.is_null() {
+        return Ptr::null();
+    }
+    refresh_method_handle(env, method);
+    env.mem.read(method).types
 }
 
 pub(super) fn class_getMethodImplementation(env: &mut Environment, cls: Class, name: SEL) -> IMP {
