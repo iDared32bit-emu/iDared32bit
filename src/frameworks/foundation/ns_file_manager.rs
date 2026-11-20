@@ -9,7 +9,8 @@ use super::ns_enumerator::{fast_enumeration_helper, NSFastEnumerationState};
 use super::{ns_array, ns_string, NSUInteger};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::foundation::ns_error::{
-    NSCocoaErrorDomain, NSFileReadNoSuchFileError, NSFileReadUnknownError,
+    NSCocoaErrorDomain, NSFileNoSuchFileError, NSFileReadNoSuchFileError, NSFileReadUnknownError,
+    NSFileWriteFileExistsError, NSFileWriteUnknownError,
 };
 use crate::frameworks::foundation::ns_string::get_static_str;
 use crate::fs::{FsError, FsNodeType, GuestPath, GuestPathBuf};
@@ -340,12 +341,23 @@ pub const CLASSES: ClassExports = objc_classes! {
             true
         }
         Err(err) => {
-            assert!(error.is_null()); // TODO
             log!(
                 "Warning: createDirectoryAtPath {} failed with {:?}, returning false",
                 path_str,
                 err,
             );
+            if !error.is_null() {
+                let code = match err {
+                    FsError::NonexistentParentDir => NSFileNoSuchFileError,
+                    FsError::AlreadyExist => NSFileWriteFileExistsError,
+                    _ => NSFileWriteUnknownError,
+                };
+                let domain = get_static_str(env, NSCocoaErrorDomain);
+                let new_error: id = msg_class![env; NSError errorWithDomain:domain
+                                                                      code:code
+                                                                  userInfo:nil];
+                env.mem.write(error, new_error);
+            }
             false
         }
     }

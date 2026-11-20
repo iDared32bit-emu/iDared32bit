@@ -20,8 +20,11 @@ pub(super) const NSLocalizedDescriptionKey: &str = "NSLocalizedDescriptionKey";
 const NSLocalizedFailureReasonErrorKey: &str = "NSLocalizedFailureReasonErrorKey";
 const NSUnderlyingErrorKey: &str = "NSUnderlyingError";
 
+pub const NSFileNoSuchFileError: NSInteger = 4;
 pub const NSFileReadUnknownError: NSInteger = 256;
 pub const NSFileReadNoSuchFileError: NSInteger = 260;
+pub const NSFileWriteUnknownError: NSInteger = 512;
+pub const NSFileWriteFileExistsError: NSInteger = 516;
 
 struct ErrorHostObject {
     domain: NSErrorDomain,
