@@ -51,6 +51,24 @@ struct UIColorHostObject {
 }
 impl HostObject for UIColorHostObject {}
 
+/// HSB (hue, saturation and brightness, all 0 to 1) to RGB.
+fn hsb_to_rgb(h: CGFloat, s: CGFloat, v: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+    let (s, v) = (s.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
+    // Six sectors of 60°; a hue of 1 is red again.
+    let h = (h.clamp(0.0, 1.0) * 6.0) % 6.0;
+    let sector = h.floor();
+    let f = h - sector;
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
+    match sector as u8 {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    }
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -76,6 +94,15 @@ pub const CLASSES: ClassExports = objc_classes! {
              alpha:(CGFloat)a {
     let new: id = msg![env; this alloc];
     let new: id = msg![env; new initWithRed:r green:g blue:b alpha:a];
+    autorelease(env, new)
+}
+
++ (id)colorWithHue:(CGFloat)h
+         saturation:(CGFloat)s
+         brightness:(CGFloat)v
+              alpha:(CGFloat)a {
+    let new: id = msg![env; this alloc];
+    let new: id = msg![env; new initWithHue:h saturation:s brightness:v alpha:a];
     autorelease(env, new)
 }
 
@@ -141,6 +168,14 @@ pub const CLASSES: ClassExports = objc_classes! {
             alpha:(CGFloat)a {
     env.objc.borrow_mut::<UIColorHostObject>(this).cg_color = cg_color::from_rgba(env, (r, g, b, a));
     this
+}
+
+- (id)initWithHue:(CGFloat)h
+       saturation:(CGFloat)s
+       brightness:(CGFloat)v
+            alpha:(CGFloat)a {
+    let (r, g, b) = hsb_to_rgb(h, s, v);
+    msg![env; this initWithRed:r green:g blue:b alpha:a]
 }
 
 // NSCoding implementation
@@ -291,4 +326,19 @@ pub const CLASSES: ClassExports = objc_classes! {
 pub fn get_rgba(objc: &ObjC, ui_color: id) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
     let color = objc.borrow::<UIColorHostObject>(ui_color).cg_color;
     cg_color::to_rgba(objc, color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hsb_to_rgb;
+
+    #[test]
+    fn hsb() {
+        assert_eq!(hsb_to_rgb(0.0, 1.0, 1.0), (1.0, 0.0, 0.0));
+        assert_eq!(hsb_to_rgb(1.0, 1.0, 1.0), (1.0, 0.0, 0.0));
+        assert_eq!(hsb_to_rgb(0.5, 1.0, 1.0), (0.0, 1.0, 1.0));
+        assert_eq!(hsb_to_rgb(0.25, 0.0, 0.5), (0.5, 0.5, 0.5));
+        let (r, g, b) = hsb_to_rgb(1.0 / 3.0, 1.0, 1.0);
+        assert!(r.abs() < 1e-6 && (g - 1.0).abs() < 1e-6 && b.abs() < 1e-6);
+    }
 }
