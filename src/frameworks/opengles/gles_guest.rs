@@ -1485,6 +1485,248 @@ unsafe fn restore_fog_state_values(gles: &mut dyn GLES, from_backup: Option<(f32
     }
 }
 
+// GL_OES_vertex_array_object
+// Not every host has vertex array objects, and gles1_on_gl2 keeps some
+// array state itself, so they are done here: binding one saves the client
+// array state into the one bound before and loads the new one's.
+
+/// An array, then its size, type, stride, pointer and buffer binding.
+type VaoArrayEnums = (GLenum, Option<GLenum>, GLenum, GLenum, GLenum, GLenum);
+/// The arrays a vertex array object holds, with their `glGet` enums.
+const VAO_ARRAYS: &[VaoArrayEnums] = &[
+    (
+        gles11::VERTEX_ARRAY,
+        Some(gles11::VERTEX_ARRAY_SIZE),
+        gles11::VERTEX_ARRAY_TYPE,
+        gles11::VERTEX_ARRAY_STRIDE,
+        gles11::VERTEX_ARRAY_POINTER,
+        gles11::VERTEX_ARRAY_BUFFER_BINDING,
+    ),
+    (
+        gles11::NORMAL_ARRAY,
+        None,
+        gles11::NORMAL_ARRAY_TYPE,
+        gles11::NORMAL_ARRAY_STRIDE,
+        gles11::NORMAL_ARRAY_POINTER,
+        gles11::NORMAL_ARRAY_BUFFER_BINDING,
+    ),
+    (
+        gles11::COLOR_ARRAY,
+        Some(gles11::COLOR_ARRAY_SIZE),
+        gles11::COLOR_ARRAY_TYPE,
+        gles11::COLOR_ARRAY_STRIDE,
+        gles11::COLOR_ARRAY_POINTER,
+        gles11::COLOR_ARRAY_BUFFER_BINDING,
+    ),
+    // Once per texture unit.
+    (
+        gles11::TEXTURE_COORD_ARRAY,
+        Some(gles11::TEXTURE_COORD_ARRAY_SIZE),
+        gles11::TEXTURE_COORD_ARRAY_TYPE,
+        gles11::TEXTURE_COORD_ARRAY_STRIDE,
+        gles11::TEXTURE_COORD_ARRAY_POINTER,
+        gles11::TEXTURE_COORD_ARRAY_BUFFER_BINDING,
+    ),
+];
+
+#[derive(Clone)]
+struct VertexArrayState {
+    enabled: bool,
+    size: GLint,
+    type_: GLenum,
+    stride: GLsizei,
+    /// Host pointer, or offset into `buffer`.
+    pointer: *const GLvoid,
+    buffer: GLuint,
+}
+impl Default for VertexArrayState {
+    fn default() -> Self {
+        VertexArrayState {
+            enabled: false,
+            size: 4,
+            type_: gles11::FLOAT,
+            stride: 0,
+            pointer: std::ptr::null(),
+            buffer: 0,
+        }
+    }
+}
+
+/// A vertex array object: the arrays in `VAO_ARRAYS` order (texture
+/// coordinates for each unit last), then the element array buffer.
+#[derive(Clone, Default)]
+struct VertexArrayObject {
+    arrays: Vec<VertexArrayState>,
+    element_buffer: GLuint,
+}
+
+/// One context's vertex array objects.
+#[derive(Default)]
+pub struct VertexArrays {
+    /// `None` for names generated but not yet bound.
+    objects: std::collections::HashMap<GLuint, Option<VertexArrayObject>>,
+    next_name: GLuint,
+    bound: GLuint,
+}
+
+fn current_vertex_arrays(env: &mut Environment) -> &mut VertexArrays {
+    let current_ctx = env
+        .framework_state
+        .opengles
+        .current_ctx_for_thread(env.current_thread)
+        .unwrap();
+    &mut env
+        .objc
+        .borrow_mut::<EAGLContextHostObject>(current_ctx)
+        .vertex_arrays
+}
+
+fn texture_units(gles: &mut dyn GLES) -> GLuint {
+    let mut units = 0;
+    unsafe { gles.GetIntegerv(gles11::MAX_TEXTURE_UNITS, &mut units) };
+    units.try_into().unwrap()
+}
+
+unsafe fn save_vertex_array_object(gles: &mut dyn GLES) -> VertexArrayObject {
+    let mut client_active_texture = 0;
+    gles.GetIntegerv(gles11::CLIENT_ACTIVE_TEXTURE, &mut client_active_texture);
+    let mut arrays = Vec::new();
+    let texture_units = texture_units(gles);
+    let (others, tex_coords) = VAO_ARRAYS.split_at(3);
+    let tex_coords = (0..texture_units).map(|unit| (Some(unit), &tex_coords[0]));
+    for (unit, &(array, size, type_, stride, pointer, buffer)) in
+        others.iter().map(|a| (None, a)).chain(tex_coords)
+    {
+        if let Some(unit) = unit {
+            gles.ClientActiveTexture(gles11::TEXTURE0 + unit);
+        }
+        let get = |gles: &mut dyn GLES, pname| {
+            let mut value = 0;
+            gles.GetIntegerv(pname, &mut value);
+            value
+        };
+        let mut state = VertexArrayState {
+            enabled: gles.IsEnabled(array) != 0,
+            size: size.map_or(3, |size| get(gles, size)),
+            type_: get(gles, type_) as GLenum,
+            stride: get(gles, stride),
+            pointer: std::ptr::null(),
+            buffer: get(gles, buffer) as GLuint,
+        };
+        gles.GetPointerv(pointer, &mut state.pointer);
+        arrays.push(state);
+    }
+    gles.ClientActiveTexture(client_active_texture as GLenum);
+    let mut element_buffer = 0;
+    gles.GetIntegerv(gles11::ELEMENT_ARRAY_BUFFER_BINDING, &mut element_buffer);
+    VertexArrayObject {
+        arrays,
+        element_buffer: element_buffer as GLuint,
+    }
+}
+
+unsafe fn load_vertex_array_object(gles: &mut dyn GLES, vao: &VertexArrayObject) {
+    let mut client_active_texture = 0;
+    gles.GetIntegerv(gles11::CLIENT_ACTIVE_TEXTURE, &mut client_active_texture);
+    let mut array_buffer = 0;
+    gles.GetIntegerv(gles11::ARRAY_BUFFER_BINDING, &mut array_buffer);
+    let texture_units = texture_units(gles);
+    let default = VertexArrayState::default();
+    for i in 0..(3 + texture_units as usize) {
+        let state = vao.arrays.get(i).unwrap_or(&default);
+        let array = VAO_ARRAYS[i.min(3)].0;
+        gles.BindBuffer(gles11::ARRAY_BUFFER, state.buffer);
+        let &VertexArrayState {
+            size,
+            type_,
+            stride,
+            pointer,
+            ..
+        } = state;
+        match array {
+            gles11::VERTEX_ARRAY => gles.VertexPointer(size, type_, stride, pointer),
+            gles11::NORMAL_ARRAY => gles.NormalPointer(type_, stride, pointer),
+            gles11::COLOR_ARRAY => gles.ColorPointer(size, type_, stride, pointer),
+            _ => {
+                gles.ClientActiveTexture(gles11::TEXTURE0 + (i - 3) as GLenum);
+                gles.TexCoordPointer(size, type_, stride, pointer)
+            }
+        }
+        if state.enabled {
+            gles.EnableClientState(array);
+        } else {
+            gles.DisableClientState(array);
+        }
+    }
+    gles.ClientActiveTexture(client_active_texture as GLenum);
+    gles.BindBuffer(gles11::ARRAY_BUFFER, array_buffer as GLuint);
+    gles.BindBuffer(gles11::ELEMENT_ARRAY_BUFFER, vao.element_buffer);
+}
+
+fn glGenVertexArraysOES(env: &mut Environment, n: GLsizei, arrays: MutPtr<GLuint>) {
+    let n: GuestUSize = n.try_into().unwrap();
+    for i in 0..n {
+        let vertex_arrays = current_vertex_arrays(env);
+        vertex_arrays.next_name += 1;
+        let name = vertex_arrays.next_name;
+        vertex_arrays.objects.insert(name, None);
+        env.mem.write(arrays + i, name);
+    }
+}
+
+fn glBindVertexArrayOES(env: &mut Environment, array: GLuint) {
+    let vertex_arrays = current_vertex_arrays(env);
+    let old = vertex_arrays.bound;
+    if old == array {
+        return;
+    }
+    if array != 0 && !vertex_arrays.objects.contains_key(&array) {
+        log!("Warning: glBindVertexArrayOES({}): not generated", array);
+        return; // GL_INVALID_OPERATION on iOS
+    }
+    let new = vertex_arrays
+        .objects
+        .get(&array)
+        .cloned()
+        .flatten()
+        .unwrap_or_default();
+    let saved = with_ctx_and_mem(env, |gles, _mem| unsafe {
+        let saved = save_vertex_array_object(gles);
+        load_vertex_array_object(gles, &new);
+        Some(saved)
+    });
+    let Some(saved) = saved else {
+        return; // no context
+    };
+    let vertex_arrays = current_vertex_arrays(env);
+    // A deleted object's state isn't kept.
+    if old == 0 || vertex_arrays.objects.contains_key(&old) {
+        vertex_arrays.objects.insert(old, Some(saved));
+    }
+    vertex_arrays.objects.insert(array, Some(new));
+    vertex_arrays.bound = array;
+}
+
+fn glDeleteVertexArraysOES(env: &mut Environment, n: GLsizei, arrays: ConstPtr<GLuint>) {
+    let n: GuestUSize = n.try_into().unwrap();
+    for i in 0..n {
+        let array = env.mem.read(arrays + i);
+        if array == 0 {
+            continue;
+        }
+        if current_vertex_arrays(env).bound == array {
+            glBindVertexArrayOES(env, 0);
+        }
+        current_vertex_arrays(env).objects.remove(&array);
+    }
+}
+
+fn glIsVertexArrayOES(env: &mut Environment, array: GLuint) -> GLboolean {
+    let vertex_arrays = current_vertex_arrays(env);
+    // Only once bound, as for other GL objects.
+    matches!(vertex_arrays.objects.get(&array), Some(Some(_))).into()
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     // Generic state manipulation
     export_c_func!(glGetError()),
@@ -1558,6 +1800,10 @@ pub const FUNCTIONS: FunctionExports = &[
     // Buffers
     export_c_func!(glIsBuffer(_)),
     export_c_func!(glGenBuffers(_, _)),
+    export_c_func!(glGenVertexArraysOES(_, _)),
+    export_c_func!(glBindVertexArrayOES(_)),
+    export_c_func!(glDeleteVertexArraysOES(_, _)),
+    export_c_func!(glIsVertexArrayOES(_)),
     export_c_func!(glDeleteBuffers(_, _)),
     export_c_func!(glBindBuffer(_, _)),
     export_c_func!(glBufferData(_, _, _, _)),

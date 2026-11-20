@@ -74,6 +74,8 @@ pub(super) struct EAGLContextHostObject {
     fps_counter: Option<FpsCounter>,
     next_frame_due: Option<Instant>,
     pub mapped_buffers: HashMap<GLuint, (MutPtr<GLvoid>, *mut GLvoid)>,
+    /// `GL_OES_vertex_array_object`, kept here (see `gles_guest`).
+    pub vertex_arrays: super::gles_guest::VertexArrays,
     /// On iOS, the framebuffer object SDL bound as current for this
     /// context's own view right after it was created. There is no true
     /// "default framebuffer" 0 on iOS the way there is on desktop GL: SDL
@@ -101,6 +103,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         fps_counter: None,
         next_frame_due: None,
         mapped_buffers: HashMap::new(),
+        vertex_arrays: Default::default(),
         drawable_framebuffer: 0,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
