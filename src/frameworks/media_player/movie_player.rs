@@ -6,7 +6,7 @@
 //! `MPMoviePlayerController` etc.
 
 use crate::dyld::{ConstantExports, HostConstant};
-use crate::frameworks::foundation::{ns_string, ns_url, NSInteger, NSTimeInterval};
+use crate::frameworks::foundation::{ns_string, ns_url, NSInteger, NSTimeInterval, NSUInteger};
 use crate::frameworks::uikit::ui_device::{
     UIDeviceOrientation, UIDeviceOrientationLandscapeLeft, UIDeviceOrientationLandscapeRight,
     UIDeviceOrientationPortrait, UIDeviceOrientationUnknown,
@@ -80,6 +80,9 @@ type MPMovieControlStyle = NSInteger;
 type MPMovieSourceType = NSInteger;
 const MPMovieSourceTypeUnknown: MPMovieSourceType = 0;
 
+const MPMovieLoadStatePlayable: NSUInteger = 1 << 0;
+const MPMovieLoadStatePlaythroughOK: NSUInteger = 1 << 1;
+
 type MPMoviePlaybackState = NSInteger;
 const MPMoviePlaybackStateStopped: MPMoviePlaybackState = 0;
 const MPMoviePlaybackStatePlaying: MPMoviePlaybackState = 1;
@@ -96,6 +99,9 @@ pub const MPMoviePlayerPlaybackDidFinishNotification: &str =
 /// Apparently an undocumented, private API. Spore Origins uses it.
 pub const MPMoviePlayerContentPreloadDidFinishNotification: &str =
     "MPMoviePlayerContentPreloadDidFinishNotification";
+/// iPhone OS 3.2's replacement for the one above.
+pub const MPMoviePlayerLoadStateDidChangeNotification: &str =
+    "MPMoviePlayerLoadStateDidChangeNotification";
 pub const MPMoviePlayerScalingModeDidChangeNotification: &str =
     "MPMoviePlayerScalingModeDidChangeNotification";
 /// Never posted, since movies don't really play yet.
@@ -113,6 +119,10 @@ pub const CONSTANTS: ConstantExports = &[
     (
         "_MPMoviePlayerContentPreloadDidFinishNotification",
         HostConstant::NSString(MPMoviePlayerContentPreloadDidFinishNotification),
+    ),
+    (
+        "_MPMoviePlayerLoadStateDidChangeNotification",
+        HostConstant::NSString(MPMoviePlayerLoadStateDidChangeNotification),
     ),
     (
         "_MPMoviePlayerScalingModeDidChangeNotification",
@@ -175,9 +185,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     retain(env, url);
     env.objc.borrow_mut::<MPMoviePlayerControllerHostObject>(this).content_url = url;
 
-    // Act as if loading immediately completed (Spore Origins waits for this).
-    State::get(env).pending_notifications.push_back(
+    // Act as if loading immediately completed (Spore Origins waits for this),
+    // as iPhone OS 3.1 and 3.2+ tell it.
+    let pending = &mut State::get(env).pending_notifications;
+    pending.push_back(
         (MPMoviePlayerContentPreloadDidFinishNotification, this, Instant::now())
+    );
+    pending.push_back(
+        (MPMoviePlayerLoadStateDidChangeNotification, this, Instant::now())
     );
 
     this
@@ -272,6 +287,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     let view: id = msg![env; view init];
     env.objc.borrow_mut::<MPMoviePlayerControllerHostObject>(this).background_view = view;
     view
+}
+
+// Loading is faked as done at once (see initWithContentURL:).
+- (NSUInteger)loadState {
+    MPMovieLoadStatePlayable | MPMovieLoadStatePlaythroughOK
 }
 
 - (MPMoviePlaybackState)playbackState {
