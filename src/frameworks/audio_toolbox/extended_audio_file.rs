@@ -381,6 +381,37 @@ fn ExtAudioFileSeek(
     0 // success
 }
 
+fn ExtAudioFileTell(
+    env: &mut Environment,
+    in_ext_audio_file: ExtAudioFileRef,
+    out_frame_offset: MutPtr<i64>,
+) -> OSStatus {
+    return_if_null!(in_ext_audio_file);
+
+    let host_object = State::get(&mut env.framework_state)
+        .extended_audio_files
+        .get(&in_ext_audio_file)
+        .unwrap();
+    let current_bytes_read = host_object.current_bytes_read;
+    let guest_audio_file = host_object.guest_audio_file;
+    // In the file's frames, as for ExtAudioFileSeek.
+    let bytes_per_frame = file_data_format(env, guest_audio_file).bytes_per_frame;
+    assert!(
+        bytes_per_frame != 0,
+        "Can't tell in a compressed audio file"
+    );
+    let frame_offset = current_bytes_read / i64::from(bytes_per_frame);
+    log_dbg!(
+        "ExtAudioFileTell({:?}, {:?}) => {}",
+        in_ext_audio_file,
+        out_frame_offset,
+        frame_offset
+    );
+    env.mem.write(out_frame_offset, frame_offset);
+
+    0 // success
+}
+
 fn ExtAudioFileDispose(env: &mut Environment, in_ext_audio_file: ExtAudioFileRef) -> OSStatus {
     return_if_null!(in_ext_audio_file);
 
@@ -471,6 +502,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(ExtAudioFileSetProperty(_, _, _, _)),
     export_c_func!(ExtAudioFileRead(_, _, _)),
     export_c_func!(ExtAudioFileSeek(_, _)),
+    export_c_func!(ExtAudioFileTell(_, _)),
     export_c_func!(ExtAudioFileDispose(_)),
 ];
 
