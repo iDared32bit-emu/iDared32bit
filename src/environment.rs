@@ -1643,9 +1643,13 @@ impl Environment {
     /// with it but not in a frame the call made (whose return address would
     /// be the return-to-host routine).
     fn is_outside_current_call(&self, regs: &[u32; 16]) -> bool {
-        let Some(&entry_sp) = self.threads[self.current_thread].call_entry_sps.last() else {
+        let call_entry_sps = &self.threads[self.current_thread].call_entry_sps;
+        // There's nothing outside a thread's outermost call to unwind into,
+        // and the main thread's `start` never returns, so it has no frame.
+        if call_entry_sps.len() < 2 {
             return false;
-        };
+        }
+        let &entry_sp = call_entry_sps.last().unwrap();
         let (sp, lr) = (regs[cpu::Cpu::SP], regs[cpu::Cpu::LR]);
         let return_to_host = self.dyld.return_to_host_routine().addr_with_thumb_bit();
         sp > entry_sp || (sp == entry_sp && lr != return_to_host)
