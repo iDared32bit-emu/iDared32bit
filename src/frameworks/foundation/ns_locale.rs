@@ -35,6 +35,137 @@ pub const CONSTANTS: ConstantExports = &[
     ),
 ];
 
+/// English names of common ISO 639-1 language codes, for
+/// `displayNameForKey:value:`. Not Apple's full CLDR data.
+const LANGUAGE_NAMES: &[(&str, &str)] = &[
+    ("ar", "Arabic"),
+    ("bg", "Bulgarian"),
+    ("ca", "Catalan"),
+    ("cs", "Czech"),
+    ("da", "Danish"),
+    ("de", "German"),
+    ("el", "Greek"),
+    ("en", "English"),
+    ("es", "Spanish"),
+    ("et", "Estonian"),
+    ("fa", "Persian"),
+    ("fi", "Finnish"),
+    ("fr", "French"),
+    ("he", "Hebrew"),
+    ("hi", "Hindi"),
+    ("hr", "Croatian"),
+    ("hu", "Hungarian"),
+    ("id", "Indonesian"),
+    ("is", "Icelandic"),
+    ("it", "Italian"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("lt", "Lithuanian"),
+    ("lv", "Latvian"),
+    ("ms", "Malay"),
+    ("nb", "Norwegian Bokmål"),
+    ("nl", "Dutch"),
+    ("no", "Norwegian"),
+    ("pl", "Polish"),
+    ("pt", "Portuguese"),
+    ("ro", "Romanian"),
+    ("ru", "Russian"),
+    ("sk", "Slovak"),
+    ("sl", "Slovenian"),
+    ("sr", "Serbian"),
+    ("sv", "Swedish"),
+    ("th", "Thai"),
+    ("tr", "Turkish"),
+    ("uk", "Ukrainian"),
+    ("vi", "Vietnamese"),
+    ("zh", "Chinese"),
+];
+
+/// English names of common ISO 3166-1 country codes, as above.
+const COUNTRY_NAMES: &[(&str, &str)] = &[
+    ("AE", "United Arab Emirates"),
+    ("AR", "Argentina"),
+    ("AT", "Austria"),
+    ("AU", "Australia"),
+    ("BE", "Belgium"),
+    ("BG", "Bulgaria"),
+    ("BR", "Brazil"),
+    ("CA", "Canada"),
+    ("CH", "Switzerland"),
+    ("CL", "Chile"),
+    ("CN", "China"),
+    ("CO", "Colombia"),
+    ("CZ", "Czech Republic"),
+    ("DE", "Germany"),
+    ("DK", "Denmark"),
+    ("EE", "Estonia"),
+    ("EG", "Egypt"),
+    ("ES", "Spain"),
+    ("FI", "Finland"),
+    ("FR", "France"),
+    ("GB", "United Kingdom"),
+    ("GR", "Greece"),
+    ("HK", "Hong Kong"),
+    ("HR", "Croatia"),
+    ("HU", "Hungary"),
+    ("ID", "Indonesia"),
+    ("IE", "Ireland"),
+    ("IL", "Israel"),
+    ("IN", "India"),
+    ("IS", "Iceland"),
+    ("IT", "Italy"),
+    ("JP", "Japan"),
+    ("KR", "South Korea"),
+    ("LT", "Lithuania"),
+    ("LU", "Luxembourg"),
+    ("LV", "Latvia"),
+    ("MX", "Mexico"),
+    ("MY", "Malaysia"),
+    ("NL", "Netherlands"),
+    ("NO", "Norway"),
+    ("NZ", "New Zealand"),
+    ("PE", "Peru"),
+    ("PH", "Philippines"),
+    ("PL", "Poland"),
+    ("PT", "Portugal"),
+    ("RO", "Romania"),
+    ("RS", "Serbia"),
+    ("RU", "Russia"),
+    ("SA", "Saudi Arabia"),
+    ("SE", "Sweden"),
+    ("SG", "Singapore"),
+    ("SI", "Slovenia"),
+    ("SK", "Slovakia"),
+    ("TH", "Thailand"),
+    ("TR", "Turkey"),
+    ("TW", "Taiwan"),
+    ("UA", "Ukraine"),
+    ("US", "United States"),
+    ("VN", "Vietnam"),
+    ("ZA", "South Africa"),
+];
+
+fn table_name(table: &[(&str, &'static str)], code: &str) -> Option<&'static str> {
+    table
+        .iter()
+        .find(|&&(c, _)| c == code)
+        .map(|&(_, name)| name)
+}
+
+/// iOS's English display name for a locale identifier such as "en_US":
+/// "English (United States)". None if a part isn't in the tables.
+fn locale_display_name(identifier: &str) -> Option<String> {
+    let mut parts = identifier.split(['_', '-']);
+    let language = table_name(LANGUAGE_NAMES, parts.next()?)?;
+    match parts.next() {
+        None => Some(language.to_string()),
+        Some(country) => {
+            let country = table_name(COUNTRY_NAMES, country)?;
+            Some(format!("{language} ({country})"))
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     current_locale: Option<id>,
@@ -231,6 +362,48 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)displayNameForKey:(id)key value:(id)value {
+    if value == nil {
+        return nil;
+    }
+    let &NSLocaleHostObject { language_code, .. } = env.objc.borrow(this);
+    if language_code != nil && ns_string::to_rust_string(env, language_code) != "en" {
+        log_once!("Warning: NSLocale display names are always in English");
+    }
+    let key_str = ns_string::to_rust_string(env, key);
+    let value_str = ns_string::to_rust_string(env, value);
+    let name = match &*key_str {
+        NSLocaleIdentifier | kCFLocaleIdentifier => locale_display_name(&value_str),
+        NSLocaleLanguageCode | kCFLocaleLanguageCode => {
+            table_name(LANGUAGE_NAMES, &value_str).map(str::to_string)
+        }
+        NSLocaleCountryCode | kCFLocaleCountryCode => {
+            table_name(COUNTRY_NAMES, &value_str).map(str::to_string)
+        }
+        _ => unimplemented!("displayNameForKey:{} value:{}", key_str, value_str),
+    };
+    let Some(name) = name else {
+        log!("Warning: no display name for {} {:?}, returning nil", key_str, value_str);
+        return nil;
+    };
+    let name = ns_string::from_rust_string(env, name);
+    autorelease(env, name)
+}
+
 @end
 
 };
+
+#[cfg(test)]
+mod tests {
+    use super::locale_display_name;
+
+    #[test]
+    fn locale_display_names() {
+        let name = locale_display_name("en_US");
+        assert_eq!(name.as_deref(), Some("English (United States)"));
+        assert_eq!(locale_display_name("ja").as_deref(), Some("Japanese"));
+        assert_eq!(locale_display_name("xx_US"), None);
+        assert_eq!(locale_display_name("en_XX"), None);
+    }
+}
