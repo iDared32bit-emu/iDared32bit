@@ -1419,6 +1419,35 @@ fn method_handle_key(env: &Environment, method: MutPtr<method_t>) -> Option<(Cla
         .map(|(&key, _)| key)
 }
 
+pub(super) fn method_setImplementation(
+    env: &mut Environment,
+    method: MutPtr<method_t>,
+    imp: GuestIMP,
+) -> GuestIMP {
+    let Some((class, name)) = method_handle_key(env, method) else {
+        log!(
+            "method_setImplementation({:?}, {:?}): unknown method",
+            method,
+            imp
+        );
+        return GuestIMP::from_addr_with_thumb_bit(0);
+    };
+    // As method_getImplementation gives it (objc_msgSend for ours).
+    let old = method_getImplementation(env, method);
+    let msg_send = env
+        .dyld
+        .create_proc_address(&mut env.mem, &mut env.cpu, "_objc_msgSend")
+        .unwrap();
+    if imp.addr_with_thumb_bit() == msg_send.addr_with_thumb_bit() {
+        // It would send the selector again, forever.
+        log!("Warning: method_setImplementation() with one of our methods' IMPs");
+    }
+    let methods = &mut env.objc.borrow_mut::<ClassHostObject>(class).methods;
+    methods.get_mut(&name).unwrap().imp = IMP::Guest(imp);
+    refresh_method_handle(env, method);
+    old
+}
+
 pub(super) fn method_exchangeImplementations(
     env: &mut Environment,
     m1: MutPtr<method_t>,
