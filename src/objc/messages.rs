@@ -456,6 +456,30 @@ pub(super) fn objc_msgSendSuper2(
     )
 }
 
+/// Variant of [objc_msgSendSuper2] for methods that return a struct via a
+/// pointer, like [objc_msgSend_stret].
+pub(super) fn objc_msgSendSuper2_stret(
+    env: &mut Environment,
+    _stret: MutVoidPtr,
+    super_ptr: ConstPtr<objc_super>,
+    selector: SEL,
+) {
+    let objc_super { receiver, class } = env.mem.read(super_ptr);
+
+    // Rewrite the receiver argument (after the stret pointer) to match the
+    // normal ABI.
+    crate::abi::write_next_arg(&mut 1, env.cpu.regs_mut(), &mut env.mem, receiver);
+
+    objc_msgSend_inner(
+        env,
+        receiver,
+        selector,
+        /* super2: */ Some(class),
+        /* tolerate_type_mismatch: */ false,
+        /* skip_initialize: */ false,
+    )
+}
+
 /// Trait that assists with type-checking of [msg_send]'s arguments.
 ///
 /// - Statically constrains the types of [msg_send]'s arguments so that the
