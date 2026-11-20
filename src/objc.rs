@@ -51,11 +51,11 @@ pub use selectors::{selector, SEL};
 
 use crate::mem::MutPtr;
 use classes::{
-    class_addMethod, class_copyPropertyList, class_getInstanceMethod, class_getInstanceSize,
-    class_getMethodImplementation, class_getProperty, class_getSuperclass, class_replaceMethod,
-    method_exchangeImplementations, method_getImplementation, method_getTypeEncoding,
-    objc_getClass, property_getAttributes, property_getName, ClassHostObject, FakeClass,
-    UnimplementedClass,
+    class_addMethod, class_copyPropertyList, class_getClassMethod, class_getInstanceMethod,
+    class_getInstanceSize, class_getMethodImplementation, class_getProperty, class_getSuperclass,
+    class_replaceMethod, method_exchangeImplementations, method_getImplementation,
+    method_getTypeEncoding, objc_getClass, property_getAttributes, property_getName,
+    ClassHostObject, FakeClass, UnimplementedClass,
 };
 pub(crate) use messages::objc_msgSend;
 use messages::{
@@ -226,6 +226,7 @@ const FUNCTIONS: FunctionExports = &[
     export_c_func!(method_getImplementation(_)),
     export_c_func!(method_getTypeEncoding(_)),
     export_c_func!(class_addMethod(_, _, _, _)),
+    export_c_func!(class_getClassMethod(_, _)),
     export_c_func!(method_exchangeImplementations(_, _)),
     export_c_func!(class_replaceMethod(_, _, _, _)),
     export_c_func!(objc_msgSend(_, _)),

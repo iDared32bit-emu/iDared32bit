@@ -1367,6 +1367,19 @@ pub(super) fn class_getInstanceMethod(
     ptr
 }
 
+/// Class methods are the metaclass's instance methods.
+pub(super) fn class_getClassMethod(
+    env: &mut Environment,
+    cls: Class,
+    name: SEL,
+) -> MutPtr<method_t> {
+    if cls == nil {
+        return Ptr::null();
+    }
+    let metaclass = ObjC::read_isa(cls, &env.mem);
+    class_getInstanceMethod(env, metaclass, name)
+}
+
 /// Updates a `Method` handle from [class_getInstanceMethod], as the method
 /// may have been replaced since it was given out.
 fn refresh_method_handle(env: &mut Environment, method: MutPtr<method_t>) {
