@@ -27,7 +27,7 @@ pub const CONSTANTS: ConstantExports = &[
     ),
     (
         "_NSLocaleLanguageCode",
-        HostConstant::NSString(NSLocaleIdentifier),
+        HostConstant::NSString(NSLocaleLanguageCode),
     ),
     (
         "_NSLocaleIdentifier",
