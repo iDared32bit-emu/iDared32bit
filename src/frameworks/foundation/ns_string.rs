@@ -855,7 +855,13 @@ pub const CLASSES: ClassExports = objc_classes! {
         (num, digits)
     }
 
-    assert_ne!(other, nil);
+    // Apple says nil is undefined, but games do it (e.g. comparing an XML
+    // element name not yet seen): it's ordered as the empty string.
+    if other == nil {
+        let this = ours(env, this);
+        let empty = env.objc.borrow::<StringHostObject>(this).iter_code_units().next().is_none();
+        return if empty { NSOrderedSame } else { NSOrderedDescending };
+    }
 
     let this = ours(env, this);
     let other = ours(env, other);
