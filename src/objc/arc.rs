@@ -66,6 +66,34 @@ fn objc_autoreleasePoolPop(env: &mut Environment, pool: MutVoidPtr) {
     () = msg![env; pool drain];
 }
 
+/// Calls the `.cxx_construct` methods the compiler generates to construct an
+/// object's C++ instance variables, superclass first, as iOS does when the
+/// object is allocated. Allocation only queues them (see `alloc_object`), as
+/// it can't run guest code; `objc_msgSend` runs them once the host method
+/// that allocated returns.
+pub fn call_cxx_constructors(env: &mut Environment) {
+    if env.objc.cxx_construct_pending.is_empty() {
+        return;
+    }
+    let sel = env.objc.lookup_selector(".cxx_construct").unwrap();
+    while let Some(object) = env.objc.cxx_construct_pending.pop() {
+        let mut classes = Vec::new();
+        let mut class = ObjC::read_isa(object, &env.mem);
+        while class != nil {
+            if env.objc.class_has_uninherited_method(class, sel) {
+                classes.push(class);
+            }
+            class = env.objc.get_superclass(class);
+        }
+        for class in classes.into_iter().rev() {
+            let imp = ObjC::class_get_method_guest_function(env, class, sel);
+            let res: id = imp.call_from_host(env, (object, sel));
+            // TODO: iOS frees the object and returns nil if this fails.
+            assert!(res == object);
+        }
+    }
+}
+
 /// Calls the `.cxx_destruct` methods ARC generates to release an object's
 /// instance variables, most-derived class first, as iOS does on dealloc.
 pub fn call_cxx_destructors(env: &mut Environment, object: id) {

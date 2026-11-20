@@ -35,7 +35,7 @@ mod properties;
 mod selectors;
 mod synchronization;
 
-pub use arc::call_cxx_destructors;
+pub use arc::{call_cxx_constructors, call_cxx_destructors};
 pub use classes::{objc_classes, Class, ClassExports, ClassTemplate};
 pub use exceptions::objc_exception_throw;
 pub use messages::{
@@ -172,6 +172,10 @@ pub struct ObjC {
     /// Open old-style `@try` frames per thread, innermost last (see
     /// `exceptions`).
     legacy_try_frames: HashMap<crate::ThreadId, Vec<crate::mem::MutVoidPtr>>,
+
+    /// Objects allocated with C++ instance variables still to be constructed
+    /// (see `call_cxx_constructors`).
+    cxx_construct_pending: Vec<id>,
 }
 
 impl ObjC {
@@ -189,6 +193,7 @@ impl ObjC {
             next_object_serial: 0,
             ehtype_vtable: None,
             legacy_try_frames: HashMap::new(),
+            cxx_construct_pending: Vec::new(),
         }
     }
 }

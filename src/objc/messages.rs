@@ -343,7 +343,12 @@ Type mismatch when sending message {} to {:?}!
                     }
                 }
             }
-            host_imp.call_from_guest(env)
+            host_imp.call_from_guest(env);
+            if !env.objc.cxx_construct_pending.is_empty() && !env.is_unwinding() {
+                let ret = [env.cpu.regs()[0], env.cpu.regs()[1]];
+                super::call_cxx_constructors(env);
+                env.cpu.regs_mut()[0..2].copy_from_slice(&ret);
+            }
         }
         // We can't create a new stack frame, because that would
         // interfere with pass-through of stack arguments.

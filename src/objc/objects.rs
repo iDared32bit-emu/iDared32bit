@@ -194,13 +194,23 @@ impl super::ObjC {
         mem: &mut Mem,
     ) -> id {
         let &ClassHostObject { instance_size, .. } = self.borrow(isa);
-        self.alloc_object_inner(
+        let object = self.alloc_object_inner(
             isa,
             instance_size,
             host_object,
             mem,
             Some(NonZeroU32::new(1).unwrap()),
-        )
+        );
+        if let Some(sel) = self.lookup_selector(".cxx_construct") {
+            let mut class = isa;
+            while class != nil && !self.class_has_uninherited_method(class, sel) {
+                class = self.get_superclass(class);
+            }
+            if class != nil {
+                self.cxx_construct_pending.push(object);
+            }
+        }
+        object
     }
 
     /// Allocate a static-lifetime (guest) object (for example, a class) and
