@@ -17,6 +17,10 @@ pub struct State {
     /// C strings returned by `dladdr()`, which the caller doesn't free, so
     /// that each one is only allocated once.
     dladdr_strings: HashMap<String, ConstPtr<u8>>,
+    /// What `dlerror()` returns next, if anything failed since its last call.
+    error: Option<String>,
+    /// `dlerror()`'s buffer, reused for each message.
+    error_buffer: Option<MutPtr<u8>>,
 }
 
 #[allow(non_camel_case_types)]
@@ -53,16 +57,44 @@ fn dlsym(env: &mut Environment, handle: MutVoidPtr, symbol: ConstPtr<u8>) -> Mut
     );
     // For some reason, the symbols passed to dlsym() don't have the leading _.
     let symbol = format!("_{}", env.mem.cstr_at_utf8(symbol).unwrap());
-    // TODO: error handling. dlsym() should just return NULL in this case, but
-    // currently it's probably more useful to have the emulator crash if there's
-    // no symbol found, since it most likely indicates a missing host function.
     // TODO: Symbol lookup should be scoped to the specific library requested,
     // where appropriate!
-    let addr = env
+    // The app's own binaries come first, as on iOS.
+    if let Some(&addr) = env
+        .bins
+        .iter()
+        .find_map(|bin| bin.exported_symbols.get(&symbol))
+    {
+        return Ptr::from_bits(addr);
+    }
+    match env
         .dyld
         .create_proc_address(&mut env.mem, &mut env.cpu, &symbol)
-        .unwrap_or_else(|_| panic!("dlsym() for unimplemented function {symbol}"));
-    Ptr::from_bits(addr.addr_with_thumb_bit())
+    {
+        Ok(addr) => Ptr::from_bits(addr.addr_with_thumb_bit()),
+        Err(()) => {
+            // Games probe for optional symbols, but this may also be a
+            // missing host function.
+            log!(
+                "Warning: dlsym() found no symbol {}, returning NULL",
+                symbol
+            );
+            env.libc_state.dlfcn.error = Some(format!("dlsym: symbol not found: {symbol}"));
+            Ptr::null()
+        }
+    }
+}
+
+fn dlerror(env: &mut Environment) -> MutPtr<u8> {
+    let Some(error) = env.libc_state.dlfcn.error.take() else {
+        return Ptr::null();
+    };
+    if let Some(old) = env.libc_state.dlfcn.error_buffer.take() {
+        env.mem.free(old.cast());
+    }
+    let buffer = env.mem.alloc_and_write_cstr(error.as_bytes());
+    env.libc_state.dlfcn.error_buffer = Some(buffer);
+    buffer
 }
 
 /// Get a C string for `dladdr()` to return, allocating it the first time.
@@ -136,5 +168,6 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(dlopen(_, _)),
     export_c_func!(dlsym(_, _)),
     export_c_func!(dlclose(_)),
+    export_c_func!(dlerror()),
     export_c_func!(dladdr(_, _)),
 ];
