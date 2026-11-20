@@ -45,6 +45,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     constant_exports: &[
         CONSTANTS,
         cf_allocator::CONSTANTS,
+        cf_array::CONSTANTS,
         cf_bundle::CONSTANTS,
         cf_dictionary::CONSTANTS,
         cf_locale::CONSTANTS,
@@ -89,6 +90,11 @@ use crate::frameworks::foundation::ns_string::to_rust_string;
 use crate::mem::SafeRead;
 use crate::objc::id;
 use crate::{export_c_func, impl_GuestRet_for_large_struct, msg};
+
+#[derive(Default)]
+pub struct State {
+    cf_array: cf_array::State,
+}
 
 pub const kCFNotFound: CFIndex = -1;
 

@@ -11,9 +11,9 @@
 use super::cf_allocator::{kCFAllocatorDefault, CFAllocatorRef};
 use super::{CFIndex, CFRange};
 use crate::abi::{CallFromHost, GuestFunction};
-use crate::dyld::{export_c_func, FunctionExports};
+use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::foundation::NSUInteger;
-use crate::mem::{ConstVoidPtr, MutVoidPtr};
+use crate::mem::{ConstVoidPtr, MutVoidPtr, SafeRead};
 use crate::objc::{id, msg, msg_class, Class};
 use crate::Environment;
 
@@ -21,17 +21,73 @@ use crate::Environment;
 pub type CFArrayRef = super::CFTypeRef;
 pub type CFMutableArrayRef = super::CFTypeRef;
 
+#[repr(C, packed)]
+struct CFArrayCallBacks {
+    version: CFIndex,
+    retain: GuestFunction,
+    release: GuestFunction,
+    copy_desc: GuestFunction,
+    equal: GuestFunction,
+}
+unsafe impl SafeRead for CFArrayCallBacks {}
+
+#[derive(Default)]
+pub struct State {
+    /// Where `kCFTypeArrayCallBacks` is, once a binary links it.
+    type_callbacks: Option<ConstVoidPtr>,
+}
+
+pub const CONSTANTS: ConstantExports = &[(
+    "_kCFTypeArrayCallBacks",
+    HostConstant::Custom(|env| {
+        let common =
+            super::cf_dictionary::create_default_callback_functions(&mut env.mem, &mut env.dyld);
+        let callbacks = CFArrayCallBacks {
+            version: 0,
+            retain: common.retain,
+            release: common.release,
+            copy_desc: common.copy_desc,
+            equal: common.equal,
+        };
+        let ptr = env.mem.alloc_and_write(callbacks).cast_void().cast_const();
+        env.framework_state.core_foundation.cf_array.type_callbacks = Some(ptr);
+        ptr
+    }),
+)];
+
 fn CFArrayCreateMutable(
     env: &mut Environment,
     allocator: CFAllocatorRef,
     capacity: CFIndex,
-    callbacks: ConstVoidPtr, // TODO, should be `const CFArrayCallBacks*`
+    callbacks: ConstVoidPtr, // const CFArrayCallBacks*
 ) -> CFMutableArrayRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
-    assert!(capacity == 0); // TODO: fixed capacity support
-    assert!(callbacks.is_null()); // TODO: support retaining etc
 
-    msg_class![env; _touchHLE_NSMutableArray_non_retaining new]
+    // A non-zero capacity is only a maximum the app promises to keep to, so
+    // there's nothing to do for it.
+    let _ = capacity;
+    if callbacks.is_null() {
+        return msg_class![env; _touchHLE_NSMutableArray_non_retaining new];
+    }
+    // Games copy kCFTypeArrayCallBacks and change it, so look at what it
+    // does with values: NULL retain and release don't keep them, while
+    // kCFTypeArrayCallBacks' retain and release them as objects, as
+    // NSMutableArray does. Equality and descriptions don't matter here.
+    let given: CFArrayCallBacks = env.mem.read(callbacks.cast());
+    let (retain, release) = (given.retain, given.release);
+    if retain.to_ptr().is_null() && release.to_ptr().is_null() {
+        return msg_class![env; _touchHLE_NSMutableArray_non_retaining new];
+    }
+    let type_callbacks = env.framework_state.core_foundation.cf_array.type_callbacks;
+    if let Some(type_callbacks) = type_callbacks {
+        let type_callbacks: CFArrayCallBacks = env.mem.read(type_callbacks.cast());
+        if retain.to_ptr() == type_callbacks.retain.to_ptr()
+            && release.to_ptr() == type_callbacks.release.to_ptr()
+        {
+            return msg_class![env; NSMutableArray new];
+        }
+    }
+    unimplemented!("CFArrayCreateMutable() with custom retain/release callbacks");
 }
 
 fn CFArrayCreateMutableCopy(
