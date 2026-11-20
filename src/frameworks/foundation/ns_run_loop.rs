@@ -117,10 +117,13 @@ pub const CLASSES: ClassExports = objc_classes! {
         ns_string::to_rust_string(env, mode),
     );
 
+    // Already added: nothing to do, as on iOS. (Modes aren't kept apart.)
+    if env.objc.borrow::<NSRunLoopHostObject>(this).timers.contains(&timer) {
+        return;
+    }
     retain(env, timer);
 
     let host_object = env.objc.borrow_mut::<NSRunLoopHostObject>(this);
-    assert!(!host_object.timers.contains(&timer)); // TODO: what do we do here?
     host_object.timers.push(timer);
     ns_timer::set_run_loop(env, timer, this);
 }
