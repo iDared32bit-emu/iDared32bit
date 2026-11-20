@@ -2281,6 +2281,10 @@ pub fn get_battery_status() -> (i32, BatteryState) {
 }
 
 pub fn get_preferred_language_codes(env: &mut Environment) -> Vec<String> {
+    // Headless, there's no window to run SDL's call from.
+    if env.window.is_none() {
+        return Vec::new();
+    }
     env.on_parent_stack_in_coroutine(|_, _| {
         sdl2::locale::get_preferred_locales()
             .map(|loc| loc.lang)
@@ -2289,6 +2293,10 @@ pub fn get_preferred_language_codes(env: &mut Environment) -> Vec<String> {
 }
 
 pub fn get_preferred_country_codes(env: &mut Environment) -> Vec<String> {
+    // Headless, there's no window to run SDL's call from.
+    if env.window.is_none() {
+        return Vec::new();
+    }
     env.on_parent_stack_in_coroutine(|_, _| {
         sdl2::locale::get_preferred_locales()
             .filter_map(|loc| loc.country)
