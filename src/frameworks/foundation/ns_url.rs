@@ -254,11 +254,26 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)absoluteURL {
-    // FIXME: don't assume URL is already absolute
-    let &NSURLHostObject::OtherURL { .. } = env.objc.borrow(this) else {
-        unimplemented!(); // TODO
+    // Other URLs are stored already resolved against their base.
+    let &NSURLHostObject::FileURL { ns_string, ref working_directory, relative } = env.objc.borrow(this) else {
+        return this;
     };
-    this
+    let working_directory = working_directory.as_str().to_string();
+    let path = to_rust_string(env, ns_string);
+    if relative == nil && path.starts_with('/') {
+        return this;
+    }
+    // A relative path is relative to the working directory it was made in.
+    // One relative to a base URL already holds the whole path.
+    let path = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("{}/{}", working_directory, path.trim_start_matches("./"))
+    };
+    let path = from_rust_string(env, path);
+    let url: id = msg_class![env; NSURL fileURLWithPath:path];
+    release(env, path);
+    url
 }
 
 - (bool)getFileSystemRepresentation:(MutPtr<u8>)buffer

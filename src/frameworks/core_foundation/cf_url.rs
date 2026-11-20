@@ -23,7 +23,7 @@ use crate::frameworks::foundation::ns_string::{
 };
 use crate::frameworks::foundation::{ns_url, NSUInteger};
 use crate::mem::{ConstPtr, MutPtr, Ptr};
-use crate::objc::{id, msg, msg_class, nil, release};
+use crate::objc::{id, msg, msg_class, nil, release, retain};
 use crate::Environment;
 use std::fmt::Write;
 
@@ -147,6 +147,11 @@ fn CFURLCreateWithString(
     assert!(base_url.is_null()); // TODO
     let url: id = msg_class![env; NSURL alloc];
     msg![env; url initWithString:url_string]
+}
+
+fn CFURLCopyAbsoluteURL(env: &mut Environment, url: CFURLRef) -> CFURLRef {
+    let absolute: CFURLRef = msg![env; url absoluteURL];
+    retain(env, absolute)
 }
 
 pub fn CFURLCopyPathExtension(env: &mut Environment, url: CFURLRef) -> CFStringRef {
@@ -323,6 +328,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFURLCreateWithBytes(_, _, _, _, _)),
     export_c_func!(CFURLCreateWithFileSystemPath(_, _, _, _)),
     export_c_func!(CFURLCreateWithString(_, _, _)),
+    export_c_func!(CFURLCopyAbsoluteURL(_)),
     export_c_func!(CFURLCopyPathExtension(_)),
     export_c_func!(CFURLCopyFileSystemPath(_, _)),
     export_c_func!(CFURLCreateCopyAppendingPathComponent(_, _, _, _)),
