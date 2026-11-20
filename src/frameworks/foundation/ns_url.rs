@@ -5,7 +5,7 @@
  */
 //! `NSURL`.
 
-use super::ns_string::{from_rust_string, get_static_str, to_rust_string};
+use super::ns_string::{from_rust_string, get_static_str, to_rust_string, NSUTF8StringEncoding};
 use super::NSUInteger;
 use crate::fs::{GuestPath, GuestPathBuf};
 use crate::mem::MutPtr;
@@ -112,7 +112,27 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 
     // FIXME: this should parse the URL
-    assert!(!to_rust_string(env, url).starts_with("file:")); // TODO
+    // file:///path and file://localhost/path are file URLs.
+    let string = to_rust_string(env, url);
+    if let Some(rest) = string.strip_prefix("file://") {
+        let path = rest.strip_prefix("localhost").unwrap_or(rest);
+        if path.starts_with('/') && !path.contains(['?', '#']) {
+            let path = from_rust_string(env, path.to_string());
+            let decoded: id = msg![env; path stringByReplacingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+            release(env, path);
+            if decoded == nil {
+                release(env, this);
+                return nil;
+            }
+            retain(env, decoded);
+            *env.objc.borrow_mut(this) = NSURLHostObject::FileURL {
+                ns_string: decoded,
+                working_directory: env.fs.working_directory().into(),
+                relative: nil,
+            };
+            return this;
+        }
+    }
     let url: id = msg![env; url copy];
     *env.objc.borrow_mut(this) = NSURLHostObject::OtherURL { ns_string: url };
     this
