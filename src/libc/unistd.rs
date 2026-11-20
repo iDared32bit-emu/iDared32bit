@@ -79,42 +79,29 @@ fn access(env: &mut Environment, path: ConstPtr<u8>, mode: i32) -> i32 {
     let binding = env.mem.cstr_at_utf8(path).unwrap();
     let guest_path = GuestPath::new(&binding);
     let (exists, read, write, execute) = env.fs.access(guest_path);
-    // TODO: support ORing
-    match mode {
-        F_OK => {
-            if exists {
-                0
-            } else {
-                set_errno(env, ENOENT);
-                -1
-            }
-        }
-        X_OK => {
-            if execute {
-                0
-            } else {
-                set_errno(env, EACCES);
-                -1
-            }
-        }
-        W_OK => {
-            if write {
-                0
-            } else {
-                set_errno(env, EROFS);
-                -1
-            }
-        }
-        R_OK => {
-            if read {
-                0
-            } else {
-                // TODO: is it the correct error?
-                set_errno(env, EACCES);
-                -1
-            }
-        }
-        _ => unimplemented!("{}", mode),
+    assert_eq!(
+        mode & !(F_OK | R_OK | W_OK | X_OK),
+        0,
+        "access() mode {mode:#x}"
+    );
+    // Existence, then each requested check in turn.
+    let error = if !exists {
+        Some(ENOENT)
+    } else if mode & R_OK != 0 && !read {
+        // TODO: is it the correct error?
+        Some(EACCES)
+    } else if mode & W_OK != 0 && !write {
+        Some(EROFS)
+    } else if mode & X_OK != 0 && !execute {
+        Some(EACCES)
+    } else {
+        None
+    };
+    if let Some(error) = error {
+        set_errno(env, error);
+        -1
+    } else {
+        0
     }
 }
 
