@@ -49,6 +49,16 @@ type UIRemoteNotificationType = NSUInteger;
 type UIStatusBarAnimation = NSInteger;
 type UIStatusBarStyle = NSInteger;
 
+/// Whether one of iPhone OS's own apps opens this URL. Other apps' schemes
+/// don't, as those apps aren't installed.
+fn system_handles_url(url: &str) -> bool {
+    let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
+    matches!(
+        scheme.as_deref(),
+        Some("http" | "https" | "mailto" | "tel" | "sms" | "itms" | "itmss" | "itms-apps"),
+    )
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -195,6 +205,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (bool)canOpenURL:(id)url { // NSURL
+    let ns_string = msg![env; url absoluteString];
+    let url_string = ns_string::to_rust_string(env, ns_string);
+    let can = system_handles_url(&url_string);
+    log_dbg!("canOpenURL:{:?} => {}", url_string, can);
+    can
+}
+
 - (bool)openURL:(id)url { // NSURL
     // Already quitting: Super Monkey Ball keeps opening the URL every frame!
     if env.return_to_app_picker {
@@ -202,13 +220,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     let ns_string = msg![env; url absoluteString];
     let url_string = ns_string::to_rust_string(env, ns_string);
-    // Only iPhone OS's own apps' schemes open (others' apps aren't there).
     // Anything else fails and the game carries on, as on iOS.
-    let scheme = url_string.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
-    if !matches!(
-        scheme.as_deref(),
-        Some("http" | "https" | "mailto" | "tel" | "sms" | "itms" | "itmss" | "itms-apps"),
-    ) {
+    if !system_handles_url(&url_string) {
         log!("App tried to open URL {:?}, which no app handles", url_string);
         return false;
     }
