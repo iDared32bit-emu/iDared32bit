@@ -20,7 +20,6 @@ use crate::libc::string::strdup;
 use crate::mach_o::MachO;
 use crate::mem::{guest_size_of, ConstPtr, ConstVoidPtr, GuestUSize, Mem, MutPtr, Ptr, SafeRead};
 use crate::Environment;
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 
 /// Generic pointer to an Objective-C class or metaclass.
@@ -1245,6 +1244,37 @@ pub(super) fn property_getAttributes(
     env.mem.read(property).attributes
 }
 
+/// Adds a method, unless the class itself already has one of that name (one
+/// it inherits doesn't count: this overrides it).
+pub(super) fn class_addMethod(
+    env: &mut Environment,
+    cls: Class,
+    name: SEL,
+    imp: IMP,
+    types: ConstPtr<u8>,
+) -> bool {
+    if env
+        .objc
+        .borrow::<ClassHostObject>(cls)
+        .methods
+        .contains_key(&name)
+    {
+        return false;
+    }
+    log_dbg!(
+        "class_addMethod: {:?} for method {}",
+        imp,
+        name.as_str(&env.mem)
+    );
+    // TODO: avoid unnecessary copy of types
+    let types_copy = strdup(env, types).cast_const();
+    let types = env.mem.cstr_at_utf8(types).unwrap().to_owned();
+    let host_object = env.objc.borrow_mut::<ClassHostObject>(cls);
+    host_object.methods.insert(name, Method { types, imp });
+    host_object.guest_method_signatures.insert(name, types_copy);
+    true
+}
+
 pub(super) fn class_replaceMethod(
     env: &mut Environment,
     cls: Class,
@@ -1252,26 +1282,10 @@ pub(super) fn class_replaceMethod(
     imp: IMP,
     types: ConstPtr<u8>,
 ) -> IMP {
-    // TODO: avoid unnecessary copy of types
-    let types_copy = strdup(env, types).cast_const();
-    let &mut ClassHostObject {
-        ref mut methods,
-        ref mut guest_method_signatures,
-        ..
-    } = env.objc.borrow_mut(cls);
-    if let Entry::Vacant(e) = methods.entry(name) {
-        // TODO: use `class_addMethod` once implemented
-        log_dbg!(
-            "class_replaceMethod: adding new implementation {:?} for method {}",
-            imp,
-            name.as_str(&env.mem)
-        );
-        let types = env.mem.cstr_at_utf8(types).unwrap().to_owned();
-        e.insert(Method { types, imp });
-        guest_method_signatures.insert(name, types_copy);
+    if class_addMethod(env, cls, name, imp.clone(), types) {
         return IMP::guest_null();
     }
-    env.mem.free(types_copy.cast().cast_mut());
+    let ClassHostObject { methods, .. } = env.objc.borrow_mut(cls);
     // TODO: use `method_setImplementation` once implemented
     // Note: encoding types are ignored
     let method = methods.get_mut(&name).unwrap();
