@@ -247,6 +247,24 @@ pub fn pthread_create(
     0 // success
 }
 
+/// Darwin's `pthread_create` for a thread that only starts once given to
+/// `thread_resume`.
+fn pthread_create_suspended_np(
+    env: &mut Environment,
+    thread: MutPtr<pthread_t>,
+    attr: ConstPtr<pthread_attr_t>,
+    start_routine: GuestFunction, // (*void)(void *)
+    user_data: MutVoidPtr,
+) -> i32 {
+    let res = pthread_create(env, thread, attr, start_routine, user_data);
+    if res == 0 {
+        let pthread = env.mem.read(thread);
+        let thread_id = State::get(env).threads[&pthread].thread_id;
+        env.suspend_thread(thread_id);
+    }
+    res
+}
+
 fn pthread_equal(env: &mut Environment, thread1: pthread_t, thread2: pthread_t) -> i32 {
     if State::get(env).threads.get(&thread1).unwrap().thread_id
         == State::get(env).threads.get(&thread2).unwrap().thread_id
@@ -460,6 +478,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_attr_setschedparam(_, _)),
     export_c_func!(pthread_attr_destroy(_)),
     export_c_func!(pthread_create(_, _, _, _)),
+    export_c_func!(pthread_create_suspended_np(_, _, _, _)),
     export_c_func!(pthread_equal(_, _)),
     export_c_func!(pthread_self()),
     export_c_func!(pthread_join(_, _)),
