@@ -1332,6 +1332,8 @@ pub(super) fn class_getInstanceMethod(
     // Host methods' types are kept as "R:args"; Apple's put self's "@" after
     // the return type. TODO: argument offsets, and struct types.
     let types = match (host_types, existing) {
+        // A host method's selector given a guest IMP keeps its types.
+        (None, Some(ptr)) if types.is_null() => env.mem.read(ptr).types,
         (None, _) => types,
         (Some(_), Some(ptr)) if !env.mem.read(ptr).types.is_null() => env.mem.read(ptr).types,
         (Some(host_types), _) => {
@@ -1368,13 +1370,7 @@ pub(super) fn class_getInstanceMethod(
 /// Updates a `Method` handle from [class_getInstanceMethod], as the method
 /// may have been replaced since it was given out.
 fn refresh_method_handle(env: &mut Environment, method: MutPtr<method_t>) {
-    let key = env
-        .objc
-        .method_handles
-        .iter()
-        .find(|&(_, &handle)| handle == method)
-        .map(|(&key, _)| key);
-    if let Some((class, name)) = key {
+    if let Some((class, name)) = method_handle_key(env, method) {
         class_getInstanceMethod(env, class, name);
     }
 }
@@ -1399,6 +1395,40 @@ pub(super) fn method_getTypeEncoding(
     }
     refresh_method_handle(env, method);
     env.mem.read(method).types
+}
+
+/// The class and selector of a `Method` from [class_getInstanceMethod].
+fn method_handle_key(env: &Environment, method: MutPtr<method_t>) -> Option<(Class, SEL)> {
+    env.objc
+        .method_handles
+        .iter()
+        .find(|&(_, &handle)| handle == method)
+        .map(|(&key, _)| key)
+}
+
+pub(super) fn method_exchangeImplementations(
+    env: &mut Environment,
+    m1: MutPtr<method_t>,
+    m2: MutPtr<method_t>,
+) {
+    let (Some(key1), Some(key2)) = (method_handle_key(env, m1), method_handle_key(env, m2)) else {
+        log!(
+            "method_exchangeImplementations({:?}, {:?}): unknown",
+            m1,
+            m2
+        );
+        return;
+    };
+    // Only the implementations move: types stay with their selectors.
+    let imp1 = env.objc.borrow::<ClassHostObject>(key1.0).methods[&key1.1]
+        .imp
+        .clone();
+    let methods = &mut env.objc.borrow_mut::<ClassHostObject>(key2.0).methods;
+    let imp2 = std::mem::replace(&mut methods.get_mut(&key2.1).unwrap().imp, imp1);
+    let methods = &mut env.objc.borrow_mut::<ClassHostObject>(key1.0).methods;
+    methods.get_mut(&key1.1).unwrap().imp = imp2;
+    refresh_method_handle(env, m1);
+    refresh_method_handle(env, m2);
 }
 
 pub(super) fn class_getMethodImplementation(env: &mut Environment, cls: Class, name: SEL) -> IMP {
