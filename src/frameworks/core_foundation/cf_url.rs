@@ -115,11 +115,13 @@ fn CFURLCreateWithBytes(
                                              length:length
                                            encoding:encoding];
 
-    assert!(!to_rust_string(env, string).contains("://")); // TODO
-
-    // Assume file URL case here
+    // A full URL, else (as before) taken to be a file path.
     let url: id = msg_class![env; NSURL alloc];
-    let res = msg![env; url initFileURLWithPath:string];
+    let res = if to_rust_string(env, string).contains("://") {
+        msg![env; url initWithString:string]
+    } else {
+        msg![env; url initFileURLWithPath:string]
+    };
     release(env, string);
     res
 }
