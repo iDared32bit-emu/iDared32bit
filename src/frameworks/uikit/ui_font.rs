@@ -12,7 +12,8 @@ use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::{get_static_str, to_rust_string};
 use crate::frameworks::foundation::NSInteger;
 use crate::objc::{
-    autorelease, id, msg, msg_class, nil, objc_classes, ClassExports, HostObject, NSZonePtr,
+    autorelease, id, msg, msg_class, nil, objc_classes, retain, Class, ClassExports, HostObject,
+    NSZonePtr,
 };
 use crate::Environment;
 use std::collections::HashMap;
@@ -27,6 +28,9 @@ pub(super) struct State {
     /// The names of the fonts the app bundles, in `fonts` as
     /// [FontKind::App], or [None] if they're not loaded yet.
     app_font_names: Option<Vec<Vec<String>>>,
+    /// Fonts made so far, kept for good, as UIKit does: games keep fonts
+    /// from `fontWithName:size:` and the like without retaining them.
+    cache: HashMap<(Class, FontKind, u32), id>,
 }
 impl State {
     fn get_font_by_kind(&mut self, font_kind: FontKind) -> &Font {
@@ -107,6 +111,22 @@ pub const UITextAlignmentLeft: UITextAlignment = 0;
 pub const UITextAlignmentCenter: UITextAlignment = 1;
 pub const UITextAlignmentRight: UITextAlignment = 2;
 
+/// The one font object for this font and size, made the first time.
+fn cached_font(env: &mut Environment, class: Class, kind: FontKind, size: CGFloat) -> id {
+    let key = (class, kind, size.to_bits());
+    let font = match env.framework_state.uikit.ui_font.cache.get(&key) {
+        Some(&font) => font,
+        None => {
+            let host_object = Box::new(UIFontHostObject { size, kind });
+            let font = env.objc.alloc_object(class, host_object, &mut env.mem);
+            env.framework_state.uikit.ui_font.cache.insert(key, font);
+            font
+        }
+    };
+    retain(env, font);
+    autorelease(env, font)
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -128,37 +148,18 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 + (id)systemFontOfSize:(CGFloat)size {
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansRegular,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_font(env, this, FontKind::SansRegular, size)
 }
 + (id)boldSystemFontOfSize:(CGFloat)size {
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansBold,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_font(env, this, FontKind::SansBold, size)
 }
 + (id)italicSystemFontOfSize:(CGFloat)size {
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansItalic,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_font(env, this, FontKind::SansItalic, size)
 }
 + (id)fontWithName:(id)fontName // NSString*
             size:(CGFloat)fontSize {
-    let host_object = UIFontHostObject {
-        kind: font_kind(env, fontName),
-        size: fontSize,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    let kind = font_kind(env, fontName);
+    cached_font(env, this, kind, fontSize)
 }
 
 // For nibs, which have fonts as objects.
@@ -181,10 +182,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)fontWithSize:(CGFloat)size {
     let kind = env.objc.borrow::<UIFontHostObject>(this).kind;
-    let host_object = UIFontHostObject { size, kind };
     let class = msg![env; this class];
-    let new = env.objc.alloc_object(class, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_font(env, class, kind, size)
 }
 
 - (CGFloat)pointSize {
