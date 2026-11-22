@@ -6,7 +6,7 @@
 //! `NSFileManager` etc.
 
 use super::ns_enumerator::{fast_enumeration_helper, NSFastEnumerationState};
-use super::{ns_array, ns_string, NSUInteger};
+use super::{ns_array, ns_string, NSInteger, NSUInteger};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::foundation::ns_error::{
     NSCocoaErrorDomain, NSFileNoSuchFileError, NSFileReadNoSuchFileError, NSFileReadUnknownError,
@@ -521,8 +521,6 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
 
 - (id)attributesOfItemAtPath:(id)path // NSString *
                        error:(MutPtr<id>)error { // NSError **
-    assert!(error.is_null()); // TODO
-
     // TODO: other attributes
     log_once!("Warning: NSFileManager attributesOfItemAtPath:error: returns only NSFileType, NSFileModificationDate and NSFileSize attributes!");
 
@@ -531,7 +529,11 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
     log_dbg!("[(NSFileManager *){:?} attributesOfItemAtPath:{} error:{:?}]", this, path, error);
     let guest_path = GuestPath::new(&path);
 
-    file_attributes_common(env, guest_path)
+    let attributes = file_attributes_common(env, guest_path);
+    if attributes == nil {
+        set_file_error(env, error, NSFileReadNoSuchFileError);
+    }
+    attributes
 }
 
 // Deprecated in iPhone OS 2.0.
@@ -660,6 +662,18 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
 
 /// Helper function for `fileAttributesAtPath:traverseLink:` and
 /// `attributesOfItemAtPath:error:`
+/// Gives the caller an NSError in the Cocoa domain, if it asked for one.
+fn set_file_error(env: &mut Environment, error: MutPtr<id>, code: NSInteger) {
+    if error.is_null() {
+        return;
+    }
+    let domain = get_static_str(env, NSCocoaErrorDomain);
+    let new_error: id = msg_class![env; NSError errorWithDomain:domain
+                                                          code:code
+                                                      userInfo:nil];
+    env.mem.write(error, new_error);
+}
+
 fn file_attributes_common(env: &mut Environment, guest_path: &GuestPath) -> id {
     if !env.fs.exists(guest_path) {
         log!(
