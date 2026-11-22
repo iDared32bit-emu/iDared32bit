@@ -488,12 +488,18 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
     let data = match env.fs.read(GuestPath::new(src.as_ref())) {
         Ok(d) => d,
         Err(_) => {
-            assert!(error.is_null()); // TODO
+            // TODO: copy folders, as iOS does
+            let code = if env.fs.exists(GuestPath::new(src.as_ref())) {
+                NSFileReadUnknownError
+            } else {
+                NSFileReadNoSuchFileError
+            };
+            set_file_error(env, error, code);
             return false;
         }
     };
     if env.fs.write(GuestPath::new(dst.as_ref()), &data).is_err() {
-        assert!(error.is_null()); // TODO
+        set_file_error(env, error, NSFileWriteUnknownError);
         return false;
     }
     true
