@@ -1091,6 +1091,27 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, res)
 }
 
+- (id)stringByPaddingToLength:(NSUInteger)new_length
+                   withString:(id)pad_string // NSString*
+              startingAtIndex:(NSUInteger)pad_index {
+    let mut res_utf16: Utf16String = Vec::with_capacity(new_length as usize);
+    for_each_code_unit(env, this, |idx, c| {
+        if idx < new_length {
+            res_utf16.push(c);
+        }
+    });
+    let mut pad_utf16: Utf16String = Vec::new();
+    for_each_code_unit(env, pad_string, |_, c| pad_utf16.push(c));
+    // iOS raises an NSRangeException for this.
+    assert!((pad_index as usize) < pad_utf16.len());
+    let missing = new_length as usize - res_utf16.len();
+    res_utf16.extend(pad_utf16.iter().cycle().skip(pad_index as usize).take(missing));
+
+    let res = msg_class![env; _touchHLE_NSString alloc];
+    *env.objc.borrow_mut(res) = StringHostObject::Utf16(res_utf16);
+    autorelease(env, res)
+}
+
 - (id)substringFromIndex:(NSUInteger)from {
     let mut res_utf16: Utf16String = Vec::with_capacity(from as usize);
 
