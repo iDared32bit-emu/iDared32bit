@@ -94,12 +94,18 @@ pub fn call_cxx_constructors(env: &mut Environment) {
     }
 }
 
-/// Calls the `.cxx_destruct` methods ARC generates to release an object's
-/// instance variables, most-derived class first, as iOS does on dealloc.
+/// Calls the `.cxx_destruct` methods the compiler generates to destroy an
+/// object's C++ instance variables (and ARC's to release its others),
+/// most-derived class first, as iOS does on dealloc. `objc_msgSend` calls this
+/// when a `dealloc` first reaches one of our classes' methods, as each of them
+/// can end the object, not only NSObject's.
 pub fn call_cxx_destructors(env: &mut Environment, object: id) {
     let Some(sel) = env.objc.lookup_selector(".cxx_destruct") else {
         return;
     };
+    if !env.objc.cxx_destructed.insert(object) {
+        return;
+    }
     let mut class = ObjC::read_isa(object, &env.mem);
     while class != nil {
         if env.objc.class_has_uninherited_method(class, sel) {

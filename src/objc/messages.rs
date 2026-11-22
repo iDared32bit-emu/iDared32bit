@@ -343,6 +343,14 @@ Type mismatch when sending message {} to {:?}!
                     }
                 }
             }
+            if env.objc.lookup_selector(".cxx_destruct").is_some()
+                && env.objc.lookup_selector("dealloc") == Some(selector)
+            {
+                // They run guest code, so keep the arguments for `dealloc`.
+                let args: [u32; 4] = env.cpu.regs()[0..4].try_into().unwrap();
+                super::call_cxx_destructors(env, receiver);
+                env.cpu.regs_mut()[0..4].copy_from_slice(&args);
+            }
             host_imp.call_from_guest(env);
             if !env.objc.cxx_construct_pending.is_empty() && !env.is_unwinding() {
                 let ret = [env.cpu.regs()[0], env.cpu.regs()[1]];

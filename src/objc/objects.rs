@@ -372,6 +372,7 @@ impl super::ObjC {
             refcount,
             ..
         } = self.objects.remove(&object).unwrap();
+        self.cxx_destructed.remove(&object);
 
         if let Some(refcount) = refcount {
             // This is a serious bug if it ever happens in host code.

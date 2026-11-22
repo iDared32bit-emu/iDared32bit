@@ -176,6 +176,10 @@ pub struct ObjC {
     /// Objects allocated with C++ instance variables still to be constructed
     /// (see `call_cxx_constructors`).
     cxx_construct_pending: Vec<id>,
+
+    /// Objects whose C++ instance variables were destroyed, as their
+    /// `dealloc` reached our code (see `call_cxx_destructors`).
+    cxx_destructed: std::collections::HashSet<id>,
 }
 
 impl ObjC {
@@ -194,6 +198,7 @@ impl ObjC {
             ehtype_vtable: None,
             legacy_try_frames: HashMap::new(),
             cxx_construct_pending: Vec::new(),
+            cxx_destructed: Default::default(),
         }
     }
 }
