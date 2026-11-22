@@ -1949,6 +1949,20 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+- (id)initWithContentsOfFile:(id)path // NSString*
+                    encoding:(NSStringEncoding)encoding
+                       error:(MutPtr<id>)error { // NSError**
+    let string: id = msg_class![env; _touchHLE_NSString alloc];
+    let string: id = msg![env; string initWithContentsOfFile:path encoding:encoding error:error];
+    if string == nil {
+        release(env, this);
+        return nil;
+    }
+    () = msg![env; this setString:string];
+    release(env, string);
+    this
+}
+
 - (id)initWithFormat:(id)format, // NSString*
                      ...args {
     init_with_format_inner(env, this, format, args.start())
