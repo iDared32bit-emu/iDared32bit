@@ -8,7 +8,6 @@
 use super::ui_event;
 use crate::frameworks::core_graphics::{CGPoint, CGRect};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval, NSUInteger};
-use crate::mem::MutVoidPtr;
 use crate::objc::{
     autorelease, id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,
     NSZonePtr,
@@ -136,7 +135,7 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         msg![env; process_info systemUptime]
     };
 
-    let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let touches: id = msg_class![env; NSMutableSet set];
 
     for (finger_id, coords) in map {
         let current_touches = &mut env.framework_state.uikit.ui_touch.current_touches;
@@ -183,7 +182,7 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         retain(env, new_touch);
     }
 
-    let all_touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let all_touches: id = msg_class![env; NSMutableSet set];
     for &touch in env
         .framework_state
         .uikit
@@ -295,7 +294,7 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         // Only create the set after the isMultipleTouchEnabled checks so we
         // won't end up with an empty set.
         if let Entry::Vacant(e) = view_touches.entry(view) {
-            let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+            let touches: id = msg_class![env; NSMutableSet set];
             e.insert(touches);
         }
         let touches: id = *view_touches.get(&view).unwrap();
@@ -331,7 +330,7 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         msg![env; process_info systemUptime]
     };
 
-    let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let touches: id = msg_class![env; NSMutableSet set];
 
     // view to set of touches for this view
     let mut view_touches: HashMap<id, id> = HashMap::new();
@@ -374,14 +373,14 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         let _: () = msg![env; touches addObject:touch];
 
         if let Entry::Vacant(e) = view_touches.entry(view) {
-            let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+            let touches: id = msg_class![env; NSMutableSet set];
             e.insert(touches);
         }
         let touches: id = *view_touches.get(&view).unwrap();
         let _: () = msg![env; touches addObject:touch];
     }
 
-    let all_touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let all_touches: id = msg_class![env; NSMutableSet set];
     for &touch in env
         .framework_state
         .uikit
@@ -417,11 +416,11 @@ fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         msg![env; process_info systemUptime]
     };
 
-    let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let touches: id = msg_class![env; NSMutableSet set];
 
     // We need to construct all touches set _BEFORE_ removing touches!
     // (as removed one are reported as the part of the event)
-    let all_touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+    let all_touches: id = msg_class![env; NSMutableSet set];
     for &touch in env
         .framework_state
         .uikit
@@ -469,7 +468,7 @@ fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         let _: () = msg![env; touches addObject:touch];
 
         if let Entry::Vacant(e) = view_touches.entry(view) {
-            let touches: id = msg_class![env; NSMutableSet allocWithZone:(MutVoidPtr::null())];
+            let touches: id = msg_class![env; NSMutableSet set];
             e.insert(touches);
         }
         let touches: id = *view_touches.get(&view).unwrap();
