@@ -423,6 +423,9 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
 }
 
 - (bool)isReadableFileAtPath:(id)path { // NSString*
+    if path == nil {
+        return false;
+    }
     let (_, readable, _, _) = {
         let path = ns_string::to_rust_string(env, path); // TODO: avoid copy
         env.fs.access(GuestPath::new(&path))
