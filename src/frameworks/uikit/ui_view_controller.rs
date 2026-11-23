@@ -186,6 +186,17 @@ pub const CLASSES: ClassExports = objc_classes! {
         set_view_controller(env, new_view, this);
     }
     retain(env, new_view);
+    // The new view takes the old one's place on screen, as on iPhone OS
+    // (games swap pages this way without adding them themselves).
+    let superview: id = if old_view != nil && new_view != nil && new_view != old_view {
+        msg![env; old_view superview]
+    } else {
+        nil
+    };
+    if superview != nil {
+        () = msg![env; superview insertSubview:new_view belowSubview:old_view];
+        () = msg![env; old_view removeFromSuperview];
+    }
     release(env, old_view);
 }
 - (id)view {
