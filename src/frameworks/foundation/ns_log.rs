@@ -4,7 +4,7 @@ use super::ns_string;
 use crate::abi::{DotDotDot, VaList};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::stdio::printf::printf_inner;
-use crate::objc::id;
+use crate::objc::{id, nil};
 use crate::Environment;
 
 fn NSLog(
@@ -21,7 +21,12 @@ fn NSLogv(
     arg: VaList,
 ) {
     // TODO: avoid copy
-    let format_string = ns_string::to_rust_string(env, format);
+    // As on iOS, a nil format logs "(null)".
+    let format_string = if format == nil {
+        "(null)".into()
+    } else {
+        ns_string::to_rust_string(env, format)
+    };
 
     log_dbg!("NSLog({:?} ({:?}), ...)", format, format_string);
 
