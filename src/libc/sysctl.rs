@@ -7,9 +7,11 @@
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::libc::errno::{set_errno, ENOENT};
+use crate::libc::errno::{set_errno, ENOENT, ENOMEM};
+use crate::libc::unistd::{getpid, getppid};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, MutVoidPtr, PAGE_SIZE};
 use crate::window::DeviceFamily;
 use crate::Environment;
@@ -27,8 +29,17 @@ const KERN_HOSTNAME: i32 = 10;
 const KERN_PROC: i32 = 14;
 const KERN_OSVERSION: i32 = 65;
 
+/// `MAXCOMLEN`, the longest `p_comm`.
+const MAXCOMLEN: usize = 16;
+
 // KERN_PROC
 const KERN_PROC_ALL: i32 = 0;
+const KERN_PROC_PID: i32 = 1;
+
+/// `sizeof(struct kinfo_proc)` on 32-bit iOS.
+const KINFO_PROC_SIZE: GuestUSize = 492;
+/// `SRUN`, for `p_stat`.
+const SRUN: u8 = 2;
 
 // CTL_HW
 const HW_MACHINE: i32 = 1;
@@ -191,6 +202,9 @@ fn sysctl(
                 log!("TODO: sysctl() for 'kern.proc.all', returning -1");
                 return -1;
             }
+            if (name0, name1, name2) == (CTL_KERN, KERN_PROC, KERN_PROC_PID) {
+                return kern_proc_pid(env, name3, oldp, oldlenp);
+            }
             sysctl_generic(
                 env,
                 |_| {
@@ -212,6 +226,55 @@ fn sysctl(
         }
         _ => unimplemented!("sysctl() for name length {name_len} is unimplemented!"),
     }
+}
+
+/// `kern.proc.pid.<pid>`: a `struct kinfo_proc` for our own process, which
+/// isn't being debugged (no `P_TRACED` in `p_flag`). Other processes don't
+/// exist, so nothing is written, as on iOS.
+fn kern_proc_pid(
+    env: &mut Environment,
+    pid: i32,
+    oldp: MutVoidPtr,
+    oldlenp: MutPtr<GuestUSize>,
+) -> i32 {
+    if pid != getpid(env) {
+        log!("sysctl() for 'kern.proc.pid.{pid}': no such process");
+        env.mem.write(oldlenp, 0);
+        return 0;
+    }
+    if oldp.is_null() {
+        env.mem.write(oldlenp, KINFO_PROC_SIZE);
+        return 0;
+    }
+    if env.mem.read(oldlenp) < KINFO_PROC_SIZE {
+        set_errno(env, ENOMEM);
+        return -1;
+    }
+    let start = SystemTime::now() - env.startup_time.elapsed();
+    let start = start.duration_since(UNIX_EPOCH).unwrap();
+    let executable = env.bundle.executable_path();
+    let comm = executable.as_str().rsplit('/').next().unwrap().as_bytes();
+    let comm = &comm[..comm.len().min(MAXCOMLEN)];
+
+    let mut info = [0u8; KINFO_PROC_SIZE as usize];
+    let mut put = |offset: usize, bytes: &[u8]| {
+        info[offset..offset + bytes.len()].copy_from_slice(bytes);
+    };
+    // kp_proc (struct extern_proc)
+    put(0, &(start.as_secs() as i32).to_le_bytes()); // p_starttime
+    put(4, &(start.subsec_micros() as i32).to_le_bytes());
+    put(20, &[SRUN]); // p_stat
+    put(24, &pid.to_le_bytes()); // p_pid
+    put(163, comm); // p_comm
+                    // kp_eproc (struct eproc), at 196
+    put(196 + 220, &getppid(env).to_le_bytes()); // e_ppid
+    put(196 + 224, &pid.to_le_bytes()); // e_pgid
+
+    env.mem
+        .bytes_at_mut(oldp.cast(), KINFO_PROC_SIZE)
+        .copy_from_slice(&info);
+    env.mem.write(oldlenp, KINFO_PROC_SIZE);
+    0
 }
 
 fn sysctlbyname(

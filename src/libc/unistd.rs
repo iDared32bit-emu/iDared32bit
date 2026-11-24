@@ -58,7 +58,7 @@ pub fn getpid(_env: &mut Environment) -> pid_t {
     // PID 0 would be init, which is a bit unrealistic, so let's go with 1.
     1
 }
-fn getppid(_env: &mut Environment) -> pid_t {
+pub fn getppid(_env: &mut Environment) -> pid_t {
     // Included just for completeness. Surely no app ever calls this.
     0
 }
