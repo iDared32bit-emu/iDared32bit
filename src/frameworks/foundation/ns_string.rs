@@ -1039,10 +1039,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         NSUTF8StringEncoding => {
             string.as_bytes().to_vec()
         },
-        // Plain UTF-16 is the device's byte order, with no byte order mark.
+        // Plain UTF-16 and UTF-32 are the device's byte order, with no byte
+        // order mark.
         NSUTF16StringEncoding | NSUTF16LittleEndianStringEncoding => string.encode_utf16().flat_map(u16::to_le_bytes).collect(),
         NSUTF16BigEndianStringEncoding => string.encode_utf16().flat_map(u16::to_be_bytes).collect(),
-        NSUTF32LittleEndianStringEncoding => string.chars().flat_map(|c| (c as u32).to_le_bytes()).collect(),
+        NSUTF32StringEncoding | NSUTF32LittleEndianStringEncoding => string.chars().flat_map(|c| (c as u32).to_le_bytes()).collect(),
         NSUTF32BigEndianStringEncoding => string.chars().flat_map(|c| (c as u32).to_be_bytes()).collect(),
         NSDOSKoreanStringEncoding => match encode_korean(&string) {
             Some(bytes) => bytes,
@@ -1053,7 +1054,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let null_size: GuestUSize = match encoding {
         NSUTF8StringEncoding | NSASCIIStringEncoding | NSMacOSRomanStringEncoding | NSISOLatin1StringEncoding | NSDOSKoreanStringEncoding => 1,
         NSUTF16StringEncoding | NSUTF16LittleEndianStringEncoding | NSUTF16BigEndianStringEncoding => 2,
-        NSUTF32LittleEndianStringEncoding | NSUTF32BigEndianStringEncoding => 4,
+        NSUTF32StringEncoding | NSUTF32LittleEndianStringEncoding | NSUTF32BigEndianStringEncoding => 4,
         _ => unimplemented!()
     };
     let bytes_size = bytes.len() as GuestUSize;
