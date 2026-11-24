@@ -1887,6 +1887,25 @@ impl Window {
         }
     }
 
+    /// Where a point on the app's screen (in its unrotated points) is in the
+    /// window, in the window's points: the inverse of how touches are mapped.
+    pub fn app_point_to_window(&self, (in_x, in_y): (f32, f32)) -> (f32, f32) {
+        let (in_w, in_h) = self.size_unrotated_unscaled();
+        let x = in_x / in_w as f32 - 0.5;
+        let y = in_y / in_h as f32 - 0.5;
+        let [x, y] = self.rotation_matrix().transform([x, y]);
+        let (vx, vy, vw, vh) = self.viewport();
+        let pixels_per_point = if !self.fullscreen && !Self::rotatable_fullscreen() {
+            1.0
+        } else {
+            self.pixels_per_point()
+        };
+        (
+            ((x + 0.5) * vw as f32 + vx as f32) / pixels_per_point,
+            ((y + 0.5) * vh as f32 + vy as f32) / pixels_per_point,
+        )
+    }
+
     /// Special offset to add to y co-ordinates, only when drawing to screen.
     pub fn viewport_y_offset(&self) -> u32 {
         #[cfg(target_os = "macos")]
