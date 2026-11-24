@@ -19,6 +19,37 @@ pub struct State {
     /// Temporary static storage for the return value of `gmtime` or
     /// `localtime`. The standard allows calls to either to overwrite it.
     gmtime_tmp: Option<MutPtr<tm>>,
+    /// Time zone abbreviations for `tm_zone`, which must stay valid.
+    zone_names: std::collections::HashMap<String, ConstPtr<u8>>,
+}
+
+/// The device's local time at a moment (seconds since the epoch): its offset
+/// from UTC in seconds, whether it's daylight saving time, and the zone's
+/// abbreviation, from the time zone set on the device.
+#[cfg(unix)]
+pub fn host_local_time(timestamp: i64) -> (i32, bool, String) {
+    extern "C" {
+        fn tzset();
+    }
+    static TZSET: std::sync::Once = std::sync::Once::new();
+    TZSET.call_once(|| unsafe { tzset() });
+    let timestamp = timestamp as libc::time_t;
+    let mut host_tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&timestamp, &mut host_tm) }.is_null() {
+        return (0, false, "GMT".to_string());
+    }
+    let name = if host_tm.tm_zone.is_null() {
+        "GMT".to_string()
+    } else {
+        let name = unsafe { std::ffi::CStr::from_ptr(host_tm.tm_zone) };
+        name.to_string_lossy().into_owned()
+    };
+    (host_tm.tm_gmtoff as i32, host_tm.tm_isdst > 0, name)
+}
+/// TODO: Windows' local time zone.
+#[cfg(not(unix))]
+pub fn host_local_time(_timestamp: i64) -> (i32, bool, String) {
+    (0, false, "GMT".to_string())
 }
 
 // time.h (C)
@@ -57,9 +88,8 @@ fn time(env: &mut Environment, out: MutPtr<time_t>) -> time_t {
     time
 }
 
-fn tzset(_env: &mut Environment) {
-    log!("TODO: tzset()");
-}
+// The device's time zone is read when it's first needed.
+fn tzset(_env: &mut Environment) {}
 
 #[allow(non_camel_case_types)]
 #[repr(C, packed)]
@@ -426,20 +456,43 @@ fn gmtime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<tm> {
 }
 
 fn localtime_r(env: &mut Environment, timestamp: ConstPtr<time_t>, res: MutPtr<tm>) -> MutPtr<tm> {
-    // TODO: don't assume local time is UTC?
-    gmtime_r(env, timestamp, res)
+    let timestamp = env.mem.read(timestamp);
+    let (offset, is_dst, name) = host_local_time(timestamp.into());
+    let mut calendar_date = timestamp_to_calendar_date(timestamp.saturating_add(offset));
+    calendar_date.tm_isdst = is_dst.into();
+    calendar_date.tm_gmtoff = offset;
+    calendar_date.tm_zone = zone_name(env, name);
+    env.mem.write(res, calendar_date);
+    res
 }
 fn localtime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<tm> {
-    // TODO: don't assume local time is UTC?
     // This doesn't have to be a unique temporary, gmtime and localtime are
     // allowed to share it.
-    gmtime(env, timestamp)
+    let tmp = *env
+        .libc_state
+        .time
+        .gmtime_tmp
+        .get_or_insert_with(|| env.mem.alloc(guest_size_of::<tm>()).cast());
+    localtime_r(env, timestamp, tmp)
+}
+
+/// A guest copy of a time zone abbreviation, made once.
+fn zone_name(env: &mut Environment, name: String) -> ConstPtr<u8> {
+    if let Some(&ptr) = env.libc_state.time.zone_names.get(&name) {
+        return ptr;
+    }
+    let ptr = env.mem.alloc_and_write_cstr(name.as_bytes()).cast_const();
+    env.libc_state.time.zone_names.insert(name, ptr);
+    ptr
 }
 
 fn mktime(env: &mut Environment, tm: MutPtr<tm>) -> time_t {
-    // TODO: respect the current timezone setting
     let tm_value = env.mem.read(tm);
-    let res = calendar_date_to_timestamp(tm_value);
+    // The date is local time: take the offset at that moment, checked again
+    // in case the guess crossed a daylight saving change.
+    let local = calendar_date_to_timestamp(tm_value);
+    let guess = local.saturating_sub(host_local_time(local.into()).0);
+    let res = local.saturating_sub(host_local_time(guess.into()).0);
     log_dbg!("mktime({:?}) => {}", tm_value, res);
     res
 }
@@ -484,11 +537,13 @@ fn gettimeofday(
     set_errno(env, 0);
 
     if !timezone_ptr.is_null() {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let (offset, is_dst, _) = host_local_time(now.unwrap().as_secs() as i64);
         env.mem.write(
             timezone_ptr,
             timezone {
-                tz_minuteswest: 0,
-                tz_dsttime: 0,
+                tz_minuteswest: -offset / 60,
+                tz_dsttime: is_dst.into(),
             },
         );
     }
@@ -742,10 +797,14 @@ pub fn strftime(
                 res.extend_from_slice(formatted_seconds.as_bytes());
             }
             b'Z' => {
-                assert!(time_val.tm_zone.is_null()); // TODO
-
-                // TODO: return the current timezone
-                res.extend_from_slice(b"GMT");
+                // From localtime, else the zone now.
+                if !time_val.tm_zone.is_null() {
+                    res.extend_from_slice(env.mem.cstr_at(time_val.tm_zone));
+                } else {
+                    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+                    let name = host_local_time(now.unwrap().as_secs() as i64).2;
+                    res.extend_from_slice(name.as_bytes());
+                }
             }
             b'#' => {
                 // macOS seems to skip that completly

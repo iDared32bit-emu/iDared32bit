@@ -33,14 +33,16 @@ fn ftime(env: &mut Environment, tb: MutPtr<timeb>) -> i32 {
     let time64 = epoch_duration.as_secs();
     let time = time64 as time_t;
     let millitm: u16 = (epoch_duration.as_millis() % 1000) as u16;
+    let (offset, is_dst, _) = crate::libc::time::host_local_time(time64 as i64);
 
     env.mem.write(
         tb,
         timeb {
             time,
             millitm,
-            timezone: 0, // TODO
-            dstflag: 0,  // TODO
+            // Minutes west of UTC.
+            timezone: (-offset / 60) as i16,
+            dstflag: is_dst.into(),
         },
     );
     0 // Success (always)
