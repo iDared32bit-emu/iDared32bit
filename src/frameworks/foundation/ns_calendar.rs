@@ -444,16 +444,22 @@ pub const CLASSES: ClassExports = objc_classes! {
 /// zone.
 fn local_time(env: &mut Environment, calendar: id, date: id) -> NSTimeInterval {
     let time_zone = env.objc.borrow::<NSCalendarHostObject>(calendar).time_zone;
-    let offset: NSInteger = msg![env; time_zone secondsFromGMT];
+    let offset: NSInteger = msg![env; time_zone secondsFromGMTForDate:date];
     let interval: NSTimeInterval = msg![env; date timeIntervalSinceReferenceDate];
     interval + offset as NSTimeInterval
 }
 
 /// The inverse of [local_time]: an autoreleased `NSDate`.
 fn new_date(env: &mut Environment, calendar: id, local: NSTimeInterval) -> id {
+    // The offset at that local time, checked again in case the guess
+    // crossed a daylight saving change, as for mktime().
     let time_zone = env.objc.borrow::<NSCalendarHostObject>(calendar).time_zone;
-    let offset: NSInteger = msg![env; time_zone secondsFromGMT];
-    let interval = local - offset as NSTimeInterval;
+    let mut interval = local;
+    for _ in 0..2 {
+        let guess: id = msg_class![env; NSDate dateWithTimeIntervalSinceReferenceDate:interval];
+        let offset: NSInteger = msg![env; time_zone secondsFromGMTForDate:guess];
+        interval = local - offset as NSTimeInterval;
+    }
     msg_class![env; NSDate dateWithTimeIntervalSinceReferenceDate:interval]
 }
 

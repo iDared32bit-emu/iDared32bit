@@ -46,6 +46,28 @@ pub fn host_local_time(timestamp: i64) -> (i32, bool, String) {
     };
     (host_tm.tm_gmtoff as i32, host_tm.tm_isdst > 0, name)
 }
+/// The device's time zone's name (e.g. "America/Denver"), if known: from
+/// `TZ`, else from the zoneinfo file `/etc/localtime` links to.
+pub fn host_time_zone_name() -> Option<String> {
+    if let Ok(name) = std::env::var("TZ") {
+        let name = name.trim_start_matches(':');
+        if !name.is_empty() && !name.starts_with('/') {
+            return Some(name.to_string());
+        }
+    }
+    let mut path = std::path::PathBuf::from("/etc/localtime");
+    for _ in 0..8 {
+        let target = std::fs::read_link(&path).ok()?;
+        let target = path.parent().unwrap().join(target);
+        let target_str = target.to_string_lossy();
+        if let Some((_, name)) = target_str.split_once("zoneinfo/") {
+            return Some(name.to_string());
+        }
+        path = target;
+    }
+    None
+}
+
 /// TODO: Windows' local time zone.
 #[cfg(not(unix))]
 pub fn host_local_time(_timestamp: i64) -> (i32, bool, String) {
