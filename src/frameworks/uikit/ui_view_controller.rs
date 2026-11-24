@@ -61,6 +61,12 @@ struct UIViewControllerHostObject {
     view_did_load_pending: bool,
     /// What the window rotated it to, if it did.
     interface_orientation: Option<UIInterfaceOrientation>,
+    /// `NSString*`, a copy.
+    title: id,
+    /// `UINavigationItem*`, made when first asked for. Retained.
+    navigation_item: id,
+    /// The navigation controller this one is on the stack of. Weak.
+    navigation_controller: id,
 }
 impl HostObject for UIViewControllerHostObject {}
 
@@ -115,8 +121,12 @@ pub const CLASSES: ClassExports = objc_classes! {
         modal_view_controller,
         edit_button_item,
         tab_bar_item,
+        title,
+        navigation_item,
         ..
     } = env.objc.borrow(this);
+    release(env, title);
+    release(env, navigation_item);
     release(env, modal_view_controller);
     release(env, edit_button_item);
     release(env, tab_bar_item);
@@ -232,8 +242,37 @@ pub const CLASSES: ClassExports = objc_classes! {
     log_dbg!("[(UIViewController*){:?} viewDidDisappear:{}]", this, animated);
 }
 
+- (id)title {
+    env.objc.borrow::<UIViewControllerHostObject>(this).title
+}
+// Its navigation item's title follows it, as on iOS.
 - (())setTitle:(id)title { // NSString *
-    todo_objc_setter!(this, to_rust_string(env, title));
+    let title: id = msg![env; title copy];
+    let host_object = env.objc.borrow_mut::<UIViewControllerHostObject>(this);
+    let old = std::mem::replace(&mut host_object.title, title);
+    let navigation_item = host_object.navigation_item;
+    release(env, old);
+    if navigation_item != nil {
+        () = msg![env; navigation_item setTitle:title];
+    }
+}
+
+- (id)navigationItem {
+    let item = env.objc.borrow::<UIViewControllerHostObject>(this).navigation_item;
+    if item != nil {
+        return item;
+    }
+    let title = env.objc.borrow::<UIViewControllerHostObject>(this).title;
+    let item: id = msg_class![env; UINavigationItem alloc];
+    let item: id = msg![env; item initWithTitle:title];
+    env.objc.borrow_mut::<UIViewControllerHostObject>(this).navigation_item = item;
+    item
+}
+- (id)navigationController {
+    env.objc.borrow::<UIViewControllerHostObject>(this).navigation_controller
+}
+- (())_touchHLE_setNavigationController:(id)controller {
+    env.objc.borrow_mut::<UIViewControllerHostObject>(this).navigation_controller = controller;
 }
 - (bool)isEditing {
     env.objc.borrow::<UIViewControllerHostObject>(this).editing
