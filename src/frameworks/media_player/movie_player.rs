@@ -29,7 +29,8 @@ use std::time::{Duration, Instant};
 /// for these, or 0 for the game's own), passing touches on to the game and
 /// looping if asked; `finished` says whether it has ended (or was closed by
 /// the user, or stopped); `stop` closes it; `time` and `seek` get and set
-/// the time; `set_paused` pauses or resumes it; `frame` shows it in the game's view instead of full screen:
+/// the time; `set_paused` pauses or resumes it; `frame` shows it in the
+/// game's view instead of full screen:
 /// that view's top-left, top-right and bottom-left corners in the window's
 /// points, or hidden.
 #[derive(Clone, Copy)]
