@@ -169,6 +169,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setIndicatorStyle:(UIScrollViewIndicatorStyle)style {
     todo_objc_setter!(this, style);
 }
+- (())flashScrollIndicators {
+    log!("TODO: [(UIScrollView*){:?} flashScrollIndicators] (no indicators drawn)", this);
+}
 
 // Scroll views clip by default. Nibs say for themselves.
 - (id)initWithFrame:(CGRect)frame {
