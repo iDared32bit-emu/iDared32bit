@@ -189,6 +189,47 @@ pub const CONSTANTS: ConstantExports = &[
         "_kCAFilterTrilinear",
         HostConstant::NSString(kCAFilterTrilinear),
     ),
+    ("_kCAGravityCenter", HostConstant::NSString("center")),
+    ("_kCAGravityTop", HostConstant::NSString("top")),
+    ("_kCAGravityBottom", HostConstant::NSString("bottom")),
+    ("_kCAGravityLeft", HostConstant::NSString("left")),
+    ("_kCAGravityRight", HostConstant::NSString("right")),
+    ("_kCAGravityTopLeft", HostConstant::NSString("topLeft")),
+    ("_kCAGravityTopRight", HostConstant::NSString("topRight")),
+    (
+        "_kCAGravityBottomLeft",
+        HostConstant::NSString("bottomLeft"),
+    ),
+    (
+        "_kCAGravityBottomRight",
+        HostConstant::NSString("bottomRight"),
+    ),
+    ("_kCAGravityResize", HostConstant::NSString("resize")),
+    (
+        "_kCAGravityResizeAspect",
+        HostConstant::NSString("resizeAspect"),
+    ),
+    (
+        "_kCAGravityResizeAspectFill",
+        HostConstant::NSString("resizeAspectFill"),
+    ),
+];
+
+/// `kCAGravity…` names. iOS's layers aren't flipped, but the names assume
+/// y goes up, so "top" puts contents at the bottom of the screen, as on iOS.
+const GRAVITY_NAMES: [(&str, ContentsGravity); 12] = [
+    ("center", ContentsGravity::Center),
+    ("top", ContentsGravity::Bottom),
+    ("bottom", ContentsGravity::Top),
+    ("left", ContentsGravity::Left),
+    ("right", ContentsGravity::Right),
+    ("topLeft", ContentsGravity::BottomLeft),
+    ("topRight", ContentsGravity::BottomRight),
+    ("bottomLeft", ContentsGravity::TopLeft),
+    ("bottomRight", ContentsGravity::TopRight),
+    ("resize", ContentsGravity::Resize),
+    ("resizeAspect", ContentsGravity::ResizeAspect),
+    ("resizeAspectFill", ContentsGravity::ResizeAspectFill),
 ];
 
 pub const CLASSES: ClassExports = objc_classes! {
@@ -649,6 +690,20 @@ pub const CLASSES: ClassExports = objc_classes! {
     let old_contents = std::mem::replace(&mut host_obj.contents, new_contents);
     retain(env, new_contents);
     release(env, old_contents);
+}
+
+- (id)contentsGravity {
+    let gravity = env.objc.borrow::<CALayerHostObject>(this).contents_gravity;
+    let &(name, _) = GRAVITY_NAMES.iter().find(|&&(_, g)| g == gravity).unwrap();
+    get_static_str(env, name)
+}
+- (())setContentsGravity:(id)name { // NSString*
+    let name = to_rust_string(env, name);
+    let Some(&(_, gravity)) = GRAVITY_NAMES.iter().find(|&&(n, _)| n == name) else {
+        log!("Unknown contents gravity {:?}, ignored", name);
+        return;
+    };
+    set_contents_gravity(env, this, gravity);
 }
 
 - (CGRect)contentsRect {
