@@ -7,6 +7,9 @@
 
 use super::ns_string::{from_rust_string, get_static_str, to_rust_string, NSUTF8StringEncoding};
 use super::NSUInteger;
+use crate::frameworks::core_foundation::cf_allocator::kCFAllocatorDefault;
+use crate::frameworks::core_foundation::cf_string::kCFStringEncodingUTF8;
+use crate::frameworks::core_foundation::cf_url::CFURLCreateStringByAddingPercentEscapes;
 use crate::fs::{GuestPath, GuestPathBuf};
 use crate::mem::MutPtr;
 use crate::objc::{
@@ -136,6 +139,35 @@ pub const CLASSES: ClassExports = objc_classes! {
     let url: id = msg![env; url copy];
     *env.objc.borrow_mut(this) = NSURLHostObject::OtherURL { ns_string: url };
     this
+}
+
+// The path is escaped as a path, so `?` and `#` in it are escaped too.
+- (id)initWithScheme:(id)scheme // NSString*
+                host:(id)host // NSString*
+                path:(id)path { // NSString*
+    let to_escape = get_static_str(env, "?");
+    let path = CFURLCreateStringByAddingPercentEscapes(
+        env,
+        kCFAllocatorDefault,
+        path,
+        nil,
+        to_escape,
+        kCFStringEncodingUTF8,
+    );
+    let path_str = to_rust_string(env, path);
+    let slash = if path_str.starts_with('/') { "" } else { "/" };
+    let string = format!(
+        "{}://{}{}{}",
+        to_rust_string(env, scheme),
+        to_rust_string(env, host),
+        slash,
+        path_str,
+    );
+    release(env, path);
+    let string = from_rust_string(env, string);
+    let res: id = msg![env; this initWithString:string];
+    release(env, string);
+    res
 }
 
 - (id)initWithString:(id)url // NSString*
