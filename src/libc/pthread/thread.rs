@@ -70,7 +70,12 @@ struct ThreadHostObject {
     thread_id: ThreadId,
     joined_by: Option<ThreadId>,
     attr: pthread_attr_t,
+    /// `pthread_cancel()` was called: it ends at a cancellation point.
+    cancel_pending: bool,
 }
+
+/// What a cancelled thread returns.
+const PTHREAD_CANCELED: MutVoidPtr = Ptr::from_bits(1);
 
 /// Arbitrarily-chosen magic number for `pthread_attr_t` (not Apple's).
 const MAGIC_ATTR: u32 = u32::from_be_bytes(*b"ThAt");
@@ -239,6 +244,7 @@ pub fn pthread_create(
             thread_id,
             joined_by: None,
             attr,
+            cancel_pending: false,
         },
     );
 
@@ -314,6 +320,7 @@ pub fn pthread_for_main_thread(env: &mut Environment) -> pthread_t {
                 thread_id: 0,
                 joined_by: None,
                 attr: DEFAULT_ATTR,
+                cancel_pending: false,
             },
         );
         log_dbg!(
@@ -335,6 +342,7 @@ fn pthread_exit(env: &mut Environment, value_ptr: MutVoidPtr) {
 }
 
 fn pthread_join(env: &mut Environment, thread: pthread_t, retval: MutPtr<MutVoidPtr>) -> i32 {
+    testcancel(env);
     let current_thread = env.current_thread;
     let curr_pthread_t = pthread_self(env);
     // The joinee is the thread that is being waited on.
@@ -404,8 +412,35 @@ fn pthread_setcanceltype(_env: &mut Environment, type_: i32, oldtype: MutPtr<i32
     log!("TODO: pthread_setcanceltype({}, {:?})", type_, oldtype);
     0
 }
-fn pthread_testcancel(_env: &mut Environment) {
-    log!("TODO: pthread_testcancel()");
+// Deferred cancellation, the default: the thread ends at its next
+// cancellation point. TODO: pthread_cond_wait() and timedwait() are ones
+// too, but must lock the mutex again first; cancellation state and cleanup
+// handlers aren't supported.
+fn pthread_cancel(env: &mut Environment, thread: pthread_t) -> i32 {
+    let Some(host_object) = State::get(env).threads.get_mut(&thread) else {
+        return ESRCH;
+    };
+    host_object.cancel_pending = true;
+    0
+}
+fn pthread_testcancel(env: &mut Environment) {
+    testcancel(env);
+}
+
+/// A cancellation point: ends the current thread if it was cancelled.
+pub fn testcancel(env: &mut Environment) {
+    let current_thread = env.current_thread;
+    if current_thread == 0 {
+        return; // The main thread is never cancelled here.
+    }
+    let cancelled = State::get(env)
+        .threads
+        .values()
+        .any(|host_obj| host_obj.thread_id == current_thread && host_obj.cancel_pending);
+    if cancelled {
+        log_dbg!("Thread {} cancelled", current_thread);
+        env.exit_current_thread(PTHREAD_CANCELED);
+    }
 }
 
 #[allow(non_camel_case_types)]
@@ -497,6 +532,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_exit(_)),
     export_c_func!(pthread_detach(_)),
     export_c_func!(pthread_setcanceltype(_, _)),
+    export_c_func!(pthread_cancel(_)),
     export_c_func!(pthread_testcancel()),
     export_c_func!(pthread_mach_thread_np(_)),
     export_c_func!(pthread_get_stackaddr_np(_)),

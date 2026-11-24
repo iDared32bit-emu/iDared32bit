@@ -9,6 +9,7 @@ use crate::dyld::{export_c_func, FunctionExports};
 use crate::fs::GuestPath;
 use crate::libc::errno::{set_errno, EACCES, EINVAL, ENOENT, EROFS};
 use crate::libc::posix_io::{FileDescriptor, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
+use crate::libc::pthread::thread::testcancel;
 use crate::mem::{ConstPtr, GuestISize, GuestUSize, MutPtr, PAGE_SIZE};
 use crate::Environment;
 use std::time::Duration;
@@ -26,8 +27,11 @@ type SysConfName = i32;
 const _SC_PAGESIZE: SysConfName = 29;
 const _SC_NPROCESSORS_ONLN: SysConfName = 58;
 
+// sleep(), usleep() and nanosleep() are cancellation points.
 fn sleep(env: &mut Environment, seconds: u32) -> u32 {
+    testcancel(env);
     env.sleep(Duration::from_secs(seconds.into()));
+    testcancel(env);
     // sleep() returns the amount of time remaining that should have been slept,
     // but wasn't, if the thread was woken up early by a signal.
     // touchHLE never does that currently, so 0 is always correct here.
@@ -38,7 +42,9 @@ fn usleep(env: &mut Environment, useconds: useconds_t) -> i32 {
     // TODO: handle errno properly
     set_errno(env, 0);
 
+    testcancel(env);
     env.sleep(Duration::from_micros(useconds.into()));
+    testcancel(env);
     0 // success
 }
 

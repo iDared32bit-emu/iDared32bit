@@ -8,6 +8,7 @@
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
 use crate::libc::errno::set_errno;
+use crate::libc::pthread::thread::testcancel;
 use crate::libc::stdio::printf::{isspace, isspace_inner};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, Ptr, SafeRead};
 use crate::Environment;
@@ -604,7 +605,9 @@ fn nanosleep(env: &mut Environment, rqtp: ConstPtr<timespec>, _rmtp: MutPtr<time
     log_dbg!("nanosleep {} {}", tv_sec, tv_nsec);
     let total_sleep = Duration::from_secs(tv_sec.try_into().unwrap())
         + Duration::from_nanos(tv_nsec.try_into().unwrap());
+    testcancel(env);
     env.sleep(total_sleep);
+    testcancel(env);
     0 // success
 }
 
