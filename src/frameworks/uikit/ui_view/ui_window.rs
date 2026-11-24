@@ -406,6 +406,10 @@ pub const CONSTANTS: ConstantExports = &[
         HostConstant::NSString(UIKeyboardBoundsUserInfoKey),
     ),
     (
+        "_UIKeyboardFrameEndUserInfoKey",
+        HostConstant::NSString("UIKeyboardFrameEndUserInfoKey"),
+    ),
+    (
         "_UIWindowLevelNormal",
         HostConstant::Custom(|env| env.mem.alloc_and_write(0.0f32).cast().cast_const()),
     ),

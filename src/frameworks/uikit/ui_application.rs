@@ -625,6 +625,44 @@ pub const CONSTANTS: ConstantExports = &[
     (
         "_UIApplicationLaunchOptionsURLKey",
         HostConstant::NSString(UIApplicationLaunchOptionsURLKey),
+    ), // Names only, for games that read them at launch: local notifications,
+    // other screens and the image picker aren't implemented.
+    (
+        "_UIApplicationLaunchOptionsLocalNotificationKey",
+        HostConstant::NSString("UIApplicationLaunchOptionsLocalNotificationKey"),
+    ),
+    (
+        "_UIApplicationDidChangeStatusBarFrameNotification",
+        HostConstant::NSString("UIApplicationDidChangeStatusBarFrameNotification"),
+    ),
+    (
+        "_UILocalNotificationDefaultSoundName",
+        HostConstant::NSString("UILocalNotificationDefaultSoundName"),
+    ),
+    (
+        "_UITrackingRunLoopMode",
+        HostConstant::NSString("UITrackingRunLoopMode"),
+    ),
+    (
+        "_UIScreenDidConnectNotification",
+        HostConstant::NSString("UIScreenDidConnectNotification"),
+    ),
+    (
+        "_UIScreenDidDisconnectNotification",
+        HostConstant::NSString("UIScreenDidDisconnectNotification"),
+    ),
+    (
+        "_UIImagePickerControllerOriginalImage",
+        HostConstant::NSString("UIImagePickerControllerOriginalImage"),
+    ),
+    (
+        "_UIImagePickerControllerEditedImage",
+        HostConstant::NSString("UIImagePickerControllerEditedImage"),
+    ),
+    // UIBackgroundTaskIdentifier, an NSUInteger.
+    (
+        "_UIBackgroundTaskInvalid",
+        HostConstant::Custom(|env| env.mem.alloc_and_write(0u32).cast().cast_const()),
     ),
 ];
 
