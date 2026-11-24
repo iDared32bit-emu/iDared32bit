@@ -26,6 +26,8 @@ pub struct UIAlertViewHostObject {
     /// `NSString*`s, in index order.
     button_titles: Vec<id>,
     cancel_button_index: NSInteger,
+    /// The delegate has been told it was dismissed (only once per showing).
+    dismissed: bool,
 }
 impl_HostObject_with_superclass!(UIAlertViewHostObject);
 
@@ -147,6 +149,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())show {
+    env.objc.borrow_mut::<UIAlertViewHostObject>(this).dismissed = false;
     let host = env.objc.borrow::<UIAlertViewHostObject>(this);
     let (title, message) = (host.title, host.message);
     let (button_titles, cancel_index) = (host.button_titles.clone(), host.cancel_button_index);
@@ -187,23 +190,39 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())_touchHLE_clickedButtonAtIndex:(id)number { // NSNumber*
     let index: NSInteger = msg![env; number integerValue];
-    let delegate = env.objc.borrow::<UIAlertViewHostObject>(this).delegate;
-    if delegate != nil {
-        for name in [
-            "alertView:clickedButtonAtIndex:",
-            "alertView:willDismissWithButtonIndex:",
-            "alertView:didDismissWithButtonIndex:",
-        ] {
-            let sel: SEL = env.objc.register_host_selector(name.to_string(), &mut env.mem);
-            let responds: bool = msg![env; delegate respondsToSelector:sel];
-            if responds {
-                () = crate::objc::msg_send(env, (delegate, sel, this, index));
-            }
-        }
-    }
+    tell_delegate(env, this, "alertView:clickedButtonAtIndex:", index);
+    // Unless the delegate dismissed it itself.
+    () = msg![env; this dismissWithClickedButtonIndex:index animated:true];
     release(env, this);
+}
+
+// The host's alert closes when a button is tapped, so this only tells the
+// delegate. TODO: an alert without buttons stays up until then on iOS.
+- (())dismissWithClickedButtonIndex:(NSInteger)index animated:(bool)_animated {
+    let host = env.objc.borrow_mut::<UIAlertViewHostObject>(this);
+    if std::mem::replace(&mut host.dismissed, true) {
+        return;
+    }
+    tell_delegate(env, this, "alertView:willDismissWithButtonIndex:", index);
+    tell_delegate(env, this, "alertView:didDismissWithButtonIndex:", index);
 }
 
 @end
 
 };
+
+/// Sends `selector` (taking the alert and a button index) to the delegate,
+/// if it has it.
+fn tell_delegate(env: &mut crate::Environment, this: id, selector: &str, index: NSInteger) {
+    let delegate = env.objc.borrow::<UIAlertViewHostObject>(this).delegate;
+    if delegate == nil {
+        return;
+    }
+    let sel: SEL = env
+        .objc
+        .register_host_selector(selector.to_string(), &mut env.mem);
+    let responds: bool = msg![env; delegate respondsToSelector:sel];
+    if responds {
+        () = crate::objc::msg_send(env, (delegate, sel, this, index));
+    }
+}
