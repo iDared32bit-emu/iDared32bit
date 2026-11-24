@@ -34,11 +34,28 @@ struct NSURLConnectionHostObject {
 impl HostObject for NSURLConnectionHostObject {}
 
 const NSURLErrorDomain: &str = "NSURLErrorDomain";
+const NSURLErrorFailingURLErrorKey: &str = "NSErrorFailingURLKey";
+/// Also `NSErrorFailingURLStringKey`, its older name.
+const NSURLErrorFailingURLStringErrorKey: &str = "NSErrorFailingURLStringKey";
 
-pub const CONSTANTS: ConstantExports = &[(
-    "_NSURLErrorDomain",
-    HostConstant::NSString(NSURLErrorDomain),
-)];
+pub const CONSTANTS: ConstantExports = &[
+    (
+        "_NSURLErrorDomain",
+        HostConstant::NSString(NSURLErrorDomain),
+    ),
+    (
+        "_NSURLErrorFailingURLErrorKey",
+        HostConstant::NSString(NSURLErrorFailingURLErrorKey),
+    ),
+    (
+        "_NSURLErrorFailingURLStringErrorKey",
+        HostConstant::NSString(NSURLErrorFailingURLStringErrorKey),
+    ),
+    (
+        "_NSErrorFailingURLStringKey",
+        HostConstant::NSString(NSURLErrorFailingURLStringErrorKey),
+    ),
+];
 
 /// Our helper type, Foundation just uses ints.
 type NSURLErrorCode = NSInteger;
@@ -164,7 +181,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     host_object.finished = true;
     let delegate = std::mem::replace(&mut host_object.delegate, nil);
 
-    let error = offline_error(env);
+    let request = env.objc.borrow::<NSURLConnectionHostObject>(this).request;
+    let url: id = if request == nil { nil } else { msg![env; request URL] };
+    let error = offline_error(env, url);
     let sel = env.objc.lookup_selector("connection:didFailWithError:");
     if sel.is_some_and(|sel| env.objc.object_has_method(&env.mem, delegate, sel)) {
         () = msg![env; delegate connection:this didFailWithError:error];
@@ -197,13 +216,21 @@ fn url_string_from_request(env: &mut Environment, request: id) -> Cow<'static, s
     }
 }
 
-/// iOS's error for a request made while offline.
-pub fn offline_error(env: &mut Environment) -> id {
+/// iOS's error for a request for `url` (`NSURL*`) made while offline.
+pub fn offline_error(env: &mut Environment, url: id) -> id {
     let domain = ns_string::get_static_str(env, NSURLErrorDomain);
     let key = ns_string::get_static_str(env, NSLocalizedDescriptionKey);
     let description =
         ns_string::get_static_str(env, "The Internet connection appears to be offline.");
-    let user_info: id = msg_class![env; NSDictionary dictionaryWithObject:description forKey:key];
+    let user_info: id = msg_class![env; NSMutableDictionary dictionary];
+    () = msg![env; user_info setObject:description forKey:key];
+    if url != nil {
+        let key = ns_string::get_static_str(env, NSURLErrorFailingURLErrorKey);
+        () = msg![env; user_info setObject:url forKey:key];
+        let string: id = msg![env; url absoluteString];
+        let key = ns_string::get_static_str(env, NSURLErrorFailingURLStringErrorKey);
+        () = msg![env; user_info setObject:string forKey:key];
+    }
     msg_class![env; NSError errorWithDomain:domain
                                        code:NSURLErrorNotConnectedToInternet
                                    userInfo:user_info]

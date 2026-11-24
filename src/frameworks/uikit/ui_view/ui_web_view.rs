@@ -398,15 +398,15 @@ fn load_url(env: &mut Environment, web_view: id, url: id, html: Option<String>) 
     let is_file: bool = msg![env; url isFileURL];
     let html = html.or_else(|| is_file.then(|| read_file(env, url)));
     let Some(html) = html else {
-        let url = msg![env; url description];
+        let description = msg![env; url description];
         log!(
             "UIWebView can't load {:?} without network access, failing as if offline",
-            to_rust_string(env, url),
+            to_rust_string(env, description),
         );
         env.objc.borrow_mut::<UIWebViewHostObject>(web_view).loading = false;
         let delegate = env.objc.borrow::<UIWebViewHostObject>(web_view).delegate;
         if responds(env, delegate, "webView:didFailLoadWithError:") {
-            let error = offline_error(env);
+            let error = offline_error(env, url);
             () = msg![env; delegate webView:web_view didFailLoadWithError:error];
         }
         return;
