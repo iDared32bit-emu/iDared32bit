@@ -6,7 +6,7 @@
 //! `time.h` (C) and `sys/time.h` (POSIX)
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::libc::clocale::{setlocale, LC_CTYPE};
+use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
 use crate::libc::errno::set_errno;
 use crate::libc::stdio::printf::{isspace, isspace_inner};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, Ptr, SafeRead};
@@ -655,7 +655,7 @@ pub fn strftime(
 
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let time_val = env.mem.read(time_ptr);
 

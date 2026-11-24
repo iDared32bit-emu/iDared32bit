@@ -51,4 +51,12 @@ pub fn setlocale(
     env.libc_state.clocale.locale.get(&category).unwrap().cast()
 }
 
+/// Whether a locale's character set is one byte per character, which is
+/// all we support. As on iOS, a name without an encoding (e.g. "en_US")
+/// is single-byte, like "C".
+pub fn is_single_byte_locale(env: &Environment, locale: MutPtr<u8>) -> bool {
+    let name = String::from_utf8_lossy(env.mem.cstr_at(locale)).to_ascii_uppercase();
+    !name.contains("UTF-8") && !name.contains("UTF8")
+}
+
 pub const FUNCTIONS: FunctionExports = &[export_c_func!(setlocale(_, _))];

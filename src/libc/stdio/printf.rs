@@ -8,7 +8,7 @@
 use crate::abi::{DotDotDot, VaList};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::foundation::{ns_string, unichar};
-use crate::libc::clocale::{setlocale, LC_CTYPE};
+use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
 use crate::libc::errno::set_errno;
 use crate::libc::posix_io::{STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
 use crate::libc::stdio::{fwrite, getc, ungetc, EOF, FILE};
@@ -221,7 +221,7 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                     }
                     assert!(precision.is_none());
                     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-                    assert_eq!(env.mem.read(ctype_locale), b'C');
+                    assert!(is_single_byte_locale(env, ctype_locale));
                     let w_string: ConstPtr<wchar_t> = args.next(env);
                     assert!(pad_char == ' ' && pad_width == 0); // TODO
                     if !w_string.is_null() {
@@ -739,7 +739,7 @@ fn vswprintf(
 
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let wcstr_format = env.mem.wcstr_at(format);
     log_dbg!(
@@ -1214,7 +1214,7 @@ fn swscanf(
 
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let w_string = env.mem.wcstr_at(ws);
     let w_format = env.mem.wcstr_at(format);

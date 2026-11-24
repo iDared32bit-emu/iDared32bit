@@ -10,7 +10,7 @@ use crate::dyld::{
     export_c_func, export_c_func_aliased, ConstantExports, FunctionExports, HostConstant,
 };
 use crate::fs::{resolve_path, GuestPath};
-use crate::libc::clocale::{setlocale, LC_CTYPE};
+use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
 use crate::libc::errno::{set_errno, EEXIST, EINVAL, ENAMETOOLONG, ENOTDIR};
 use crate::libc::string::strlen;
 use crate::libc::wchar::wchar_t;
@@ -458,7 +458,7 @@ fn wcstoul(
 ) -> u32 {
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let w_string = env.mem.wcstr_at(nptr);
     assert!(w_string.is_ascii()); // TODO
@@ -575,7 +575,7 @@ fn wcstol(
 ) -> i32 {
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let w_string = env.mem.wcstr_at(nptr);
     assert!(w_string.is_ascii()); // TODO
@@ -659,7 +659,7 @@ pub fn mbstowcs(
 
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     let size = strlen(env, s);
     let to_write = size.min(n);
@@ -681,7 +681,7 @@ fn wcstombs(
 ) -> GuestUSize {
     // TODO: support other locales
     let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
-    assert_eq!(env.mem.read(ctype_locale), b'C');
+    assert!(is_single_byte_locale(env, ctype_locale));
 
     if n == 0 {
         return 0;
