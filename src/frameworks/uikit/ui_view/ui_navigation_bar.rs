@@ -6,8 +6,8 @@
 //! `UINavigationBar`.
 
 use super::ui_toolbar::{
-    draw_bar_background, draw_button, UIBarStyle, UIBarStyleBlack, UIBarStyleBlackTranslucent,
-    UIBarStyleDefault, BUTTON_HEIGHT,
+    color_components, draw_bar_background, draw_button, UIBarStyle, UIBarStyleBlack,
+    UIBarStyleBlackTranslucent, UIBarStyleDefault, BUTTON_HEIGHT,
 };
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::get_static_str;
@@ -35,6 +35,8 @@ pub struct UINavigationBarHostObject {
     item_views: Vec<id>,
     /// The `UIBarButtonItem*` made for the back button, if any.
     back_button: id,
+    /// `UIColor*`, retained, or nil for the bar style's colours.
+    tint_color: id,
 }
 impl_HostObject_with_superclass!(UINavigationBarHostObject);
 impl Default for UINavigationBarHostObject {
@@ -47,6 +49,7 @@ impl Default for UINavigationBarHostObject {
             title_label: nil,
             item_views: Vec::new(),
             back_button: nil,
+            tint_color: nil,
         }
     }
 }
@@ -71,6 +74,15 @@ fn setup(env: &mut Environment, this: id) {
         .borrow_mut::<UINavigationBarHostObject>(this)
         .title_label = label;
     () = msg![env; this setOpaque:false];
+}
+
+/// The bar's tint, if it has one.
+fn tint(env: &mut Environment, this: id) -> Option<[f32; 4]> {
+    let tint_color = env
+        .objc
+        .borrow::<UINavigationBarHostObject>(this)
+        .tint_color;
+    (tint_color != nil).then(|| color_components(env, tint_color))
 }
 
 /// Asks the delegate, if it implements `selector`, whether to go ahead.
@@ -135,7 +147,8 @@ fn place_item(env: &mut Environment, this: id, item: id, x: CGFloat, from_right:
     }
     if bordered {
         let bar_style = env.objc.borrow::<UINavigationBarHostObject>(this).bar_style;
-        draw_button(env, view, bar_style, None, style);
+        let tint = tint(env, this);
+        draw_button(env, view, bar_style, tint, style);
     }
     () = msg![env; this addSubview:view];
     retain(env, view);
@@ -218,8 +231,10 @@ pub const CLASSES: ClassExports = objc_classes! {
         title_label,
         item_views,
         back_button,
+        tint_color,
         ..
     } = std::mem::take(env.objc.borrow_mut(this));
+    release(env, tint_color);
     for item in items {
         env.objc
             .borrow_mut::<UINavigationItemHostObject>(item)
@@ -268,6 +283,20 @@ pub const CLASSES: ClassExports = objc_classes! {
         let layer: id = msg![env; view layer];
         () = msg![env; layer setContents:nil];
     }
+    () = msg![env; this setNeedsLayout];
+}
+
+// Buttons are tinted to match, as on iPhone OS.
+- (id)tintColor {
+    env.objc.borrow::<UINavigationBarHostObject>(this).tint_color
+}
+- (())setTintColor:(id)color { // UIColor*
+    retain(env, color);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UINavigationBarHostObject>(this).tint_color,
+        color,
+    );
+    release(env, old);
     () = msg![env; this setNeedsLayout];
 }
 
@@ -352,7 +381,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())layoutSubviews {
     let bar_style = env.objc.borrow::<UINavigationBarHostObject>(this).bar_style;
-    draw_bar_background(env, this, bar_style, None, false);
+    let tint = tint(env, this);
+    draw_bar_background(env, this, bar_style, tint, false);
 
     let host = env.objc.borrow_mut::<UINavigationBarHostObject>(this);
     let old_views = std::mem::take(&mut host.item_views);
