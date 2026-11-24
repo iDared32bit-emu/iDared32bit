@@ -110,6 +110,16 @@ const POINT_SIZE_ARRAY_STRIDE_OES: GLenum = 0x898B;
 const POINT_SIZE_ARRAY_POINTER_OES: GLenum = 0x898C;
 const POINT_SIZE_ARRAY_BUFFER_BINDING_OES: GLenum = 0x8B9F;
 
+/// The point size array, from glPointSizePointerOES.
+#[derive(Clone, Copy)]
+struct PointSizeArray {
+    type_: GLenum,
+    stride: GLsizei,
+    /// An offset if `buffer_binding` isn't 0.
+    pointer: *const GLvoid,
+    buffer_binding: GLuint,
+}
+
 /// List of arrays shared by OpenGL ES 1.1 and OpenGL 2.1.
 pub const ARRAYS: &[ArrayInfo] = &[
     ArrayInfo {
@@ -421,6 +431,7 @@ pub struct GLES1OnGL2State {
     translated_texture_units: HashMap<GLenum, GLenum>,
     fixed_point_translation_buffers: [Vec<GLfloat>; ARRAYS.len()],
     point_size_array_enabled: bool,
+    point_size_array: PointSizeArray,
 }
 
 pub struct GLES1OnGL2Context {
@@ -442,6 +453,12 @@ impl GLESContext for GLES1OnGL2Context {
                 translated_texture_units: HashMap::new(),
                 fixed_point_translation_buffers: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
                 point_size_array_enabled: false,
+                point_size_array: PointSizeArray {
+                    type_: gl21::FLOAT,
+                    stride: 0,
+                    pointer: std::ptr::null(),
+                    buffer_binding: 0,
+                },
             },
             is_loaded: false,
         })
@@ -509,22 +526,105 @@ impl GLES1OnGL2<'_> {
         true
     }
 
-    /// The point size array's parameters. glPointSizePointerOES isn't
-    /// implemented, so all but whether it's enabled are the defaults.
+    /// The point size array's parameters.
     fn point_size_array_param(&self, pname: GLenum) -> Option<GLint> {
+        let array = &self.state.point_size_array;
         match pname {
             POINT_SIZE_ARRAY_OES => Some(self.state.point_size_array_enabled.into()),
-            POINT_SIZE_ARRAY_TYPE_OES => Some(gl21::FLOAT as GLint),
-            POINT_SIZE_ARRAY_STRIDE_OES | POINT_SIZE_ARRAY_BUFFER_BINDING_OES => Some(0),
+            POINT_SIZE_ARRAY_TYPE_OES => Some(array.type_ as GLint),
+            POINT_SIZE_ARRAY_STRIDE_OES => Some(array.stride),
+            POINT_SIZE_ARRAY_BUFFER_BINDING_OES => Some(array.buffer_binding as GLint),
             _ => None,
         }
     }
 
-    /// Per-point sizes can't be drawn with OpenGL 2.1's fixed function.
-    fn check_point_size_array(&self, mode: GLenum) {
-        if mode == gl21::POINTS && self.state.point_size_array_enabled {
-            unimplemented!("Drawing points with GL_POINT_SIZE_ARRAY_OES");
+    /// Whether a draw call needs per-point sizes, which OpenGL 2.1's fixed
+    /// function can't do: such points are drawn one at a time.
+    fn uses_point_size_array(&self, mode: GLenum) -> bool {
+        mode == gl21::POINTS && self.state.point_size_array_enabled
+    }
+
+    /// The point size array's values for these vertices.
+    unsafe fn point_sizes(&self, vertices: &[usize]) -> Vec<GLfloat> {
+        let array = self.state.point_size_array;
+        let mut old_binding: GLint = 0;
+        let base: *const u8 = if array.buffer_binding != 0 {
+            gl21::GetIntegerv(gl21::ARRAY_BUFFER_BINDING, &mut old_binding);
+            gl21::BindBuffer(gl21::ARRAY_BUFFER, array.buffer_binding);
+            let mapped = gl21::MapBuffer(gl21::ARRAY_BUFFER, gl21::READ_ONLY);
+            assert!(!mapped.is_null());
+            mapped.cast::<u8>().add(array.pointer as usize)
+        } else {
+            assert!(!array.pointer.is_null(), "No point size array pointer");
+            array.pointer.cast()
+        };
+        let stride = if array.stride == 0 {
+            4 // GLfloat and GLfixed are both 4 bytes
+        } else {
+            array.stride as usize
+        };
+        let sizes = vertices
+            .iter()
+            .map(|&vertex| {
+                let ptr = base.add(vertex * stride);
+                if array.type_ == gl21::FLOAT {
+                    ptr.cast::<GLfloat>().read_unaligned()
+                } else {
+                    fixed_to_float(ptr.cast::<GLfixed>().read_unaligned())
+                }
+            })
+            .collect();
+        if array.buffer_binding != 0 {
+            gl21::UnmapBuffer(gl21::ARRAY_BUFFER);
+            gl21::BindBuffer(gl21::ARRAY_BUFFER, old_binding as GLuint);
         }
+        sizes
+    }
+
+    /// Draws each vertex as a point of its own size.
+    unsafe fn draw_points_with_sizes(&mut self, vertices: &[usize], sizes: &[GLfloat]) {
+        let mut old_size: GLfloat = 0.0;
+        gl21::GetFloatv(gl21::POINT_SIZE, &mut old_size);
+        for (&vertex, &size) in vertices.iter().zip(sizes) {
+            // Clamped to the smallest point size, as OpenGL ES does.
+            gl21::PointSize(size.max(1.0));
+            gl21::DrawArrays(gl21::POINTS, vertex as GLint, 1);
+        }
+        gl21::PointSize(old_size);
+    }
+
+    /// The vertices a glDrawElements() call draws, in order.
+    unsafe fn read_indices(
+        &self,
+        count: GLsizei,
+        type_: GLenum,
+        indices: *const GLvoid,
+    ) -> Vec<usize> {
+        let mut index_buffer_binding = 0;
+        gl21::GetIntegerv(
+            gl21::ELEMENT_ARRAY_BUFFER_BINDING,
+            &mut index_buffer_binding,
+        );
+        let indices = if index_buffer_binding != 0 {
+            let mapped_buffer = gl21::MapBuffer(gl21::ELEMENT_ARRAY_BUFFER, gl21::READ_ONLY);
+            assert!(!mapped_buffer.is_null());
+            // in this case the indices is actually an offset!
+            mapped_buffer.add(indices as usize)
+        } else {
+            indices
+        };
+        assert!(count >= 0);
+        let result = (0..count as usize)
+            .map(|i| match type_ {
+                gl21::UNSIGNED_BYTE => indices.cast::<GLubyte>().add(i).read_unaligned() as usize,
+                gl21::UNSIGNED_SHORT => indices.cast::<GLushort>().add(i).read_unaligned() as usize,
+                _ => unreachable!(),
+            })
+            .collect();
+        if index_buffer_binding != 0 {
+            gl21::UnmapBuffer(gl21::ELEMENT_ARRAY_BUFFER);
+        }
+        result
     }
 
     /// If any arrays with fixed-point (or byte) data are in use at the time of
@@ -912,7 +1012,7 @@ impl GLES for GLES1OnGL2<'_> {
     }
     unsafe fn GetPointerv(&mut self, pname: GLenum, params: *mut *const GLvoid) {
         if pname == POINT_SIZE_ARRAY_POINTER_OES {
-            *params = std::ptr::null();
+            *params = self.state.point_size_array.pointer;
             return;
         }
         assert!(ARRAYS
@@ -1444,6 +1544,30 @@ impl GLES for GLES1OnGL2<'_> {
         }
     }
 
+    unsafe fn PointSizePointerOES(
+        &mut self,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    ) {
+        if type_ != gl21::FLOAT && type_ != gles11::FIXED {
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
+            return;
+        }
+        if stride < 0 {
+            self.state.pending_error = Some(gl21::INVALID_VALUE);
+            return;
+        }
+        let mut buffer_binding: GLint = 0;
+        gl21::GetIntegerv(gl21::ARRAY_BUFFER_BINDING, &mut buffer_binding);
+        self.state.point_size_array = PointSizeArray {
+            type_,
+            stride,
+            pointer,
+            buffer_binding: buffer_binding as GLuint,
+        };
+    }
+
     // Drawing
     unsafe fn DrawArrays(&mut self, mode: GLenum, first: GLint, count: GLsizei) {
         assert!([
@@ -1456,11 +1580,20 @@ impl GLES for GLES1OnGL2<'_> {
             gl21::TRIANGLES
         ]
         .contains(&mode));
-        self.check_point_size_array(mode);
+        let point_sizes = self.uses_point_size_array(mode).then(|| {
+            assert!(first >= 0 && count >= 0);
+            let vertices: Vec<usize> = (first as usize..(first + count) as usize).collect();
+            let sizes = self.point_sizes(&vertices);
+            (vertices, sizes)
+        });
 
         let fixed_point_arrays_state_backup = self.translate_fixed_point_arrays(first, count);
 
-        gl21::DrawArrays(mode, first, count);
+        if let Some((vertices, sizes)) = point_sizes {
+            self.draw_points_with_sizes(&vertices, &sizes);
+        } else {
+            gl21::DrawArrays(mode, first, count);
+        }
 
         self.restore_fixed_point_arrays(fixed_point_arrays_state_backup);
     }
@@ -1482,7 +1615,11 @@ impl GLES for GLES1OnGL2<'_> {
         ]
         .contains(&mode));
         assert!(type_ == gl21::UNSIGNED_BYTE || type_ == gl21::UNSIGNED_SHORT);
-        self.check_point_size_array(mode);
+        let point_sizes = self.uses_point_size_array(mode).then(|| {
+            let vertices = self.read_indices(count, type_, indices);
+            let sizes = self.point_sizes(&vertices);
+            (vertices, sizes)
+        });
 
         let fixed_point_arrays_state_backup = if self
             .state
@@ -1551,7 +1688,11 @@ impl GLES for GLES1OnGL2<'_> {
             None
         };
 
-        gl21::DrawElements(mode, count, type_, indices);
+        if let Some((vertices, sizes)) = point_sizes {
+            self.draw_points_with_sizes(&vertices, &sizes);
+        } else {
+            gl21::DrawElements(mode, count, type_, indices);
+        }
 
         if let Some(fixed_point_arrays_state_backup) = fixed_point_arrays_state_backup {
             self.restore_fixed_point_arrays(fixed_point_arrays_state_backup);
