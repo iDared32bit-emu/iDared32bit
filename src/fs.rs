@@ -537,7 +537,6 @@ pub struct Fs {
     home_directory: GuestPathBuf,
 }
 fn host_modified(path: &Path) -> Result<i64, ()> {
-    // TODO: account for the current timezone, here it's in GMT
     fs::metadata(path)
         .and_then(|m| m.modified())
         .map(|t| {
@@ -553,15 +552,7 @@ fn host_modified(path: &Path) -> Result<i64, ()> {
 fn node_modified(node: &FsNode) -> Result<i64, ()> {
     match node {
         FsNode::File { location, .. } => match location {
-            // Note: the returned time is consistent with 'Date' and 'Time'
-            // of files inside IPA archive as reported by 7-zip.
-            // But it can be few hours off in comparison with modification
-            // time reported by NSFileModificationDate for app bundle files
-            // and changes if system timezone changes and apps gets
-            // re-installed!
-            // This shouldn't be a big problem as we're always assuming
-            // GMT in the codebase right now.
-            // TODO: double check that when we support different timezones
+            // The archive's local time, read in the device's time zone.
             FileLocation::IpaFileRef(ipa_file_ref) => Ok(ipa_file_ref.get_last_modified().into()),
             FileLocation::Path(path) => host_modified(path),
             _ => unimplemented!(),

@@ -510,13 +510,17 @@ fn zone_name(env: &mut Environment, name: String) -> ConstPtr<u8> {
 
 fn mktime(env: &mut Environment, tm: MutPtr<tm>) -> time_t {
     let tm_value = env.mem.read(tm);
-    // The date is local time: take the offset at that moment, checked again
-    // in case the guess crossed a daylight saving change.
-    let local = calendar_date_to_timestamp(tm_value);
-    let guess = local.saturating_sub(host_local_time(local.into()).0);
-    let res = local.saturating_sub(host_local_time(guess.into()).0);
+    let res = local_to_timestamp(calendar_date_to_timestamp(tm_value));
     log_dbg!("mktime({:?}) => {}", tm_value, res);
     res
+}
+
+/// A local time on the device, counted like a timestamp, as a timestamp:
+/// the offset at that moment, checked again in case the guess crossed a
+/// daylight saving change.
+pub fn local_to_timestamp(local: time_t) -> time_t {
+    let guess = local.saturating_sub(host_local_time(local.into()).0);
+    local.saturating_sub(host_local_time(guess.into()).0)
 }
 
 // sys/time.h (POSIX)
