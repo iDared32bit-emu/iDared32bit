@@ -11,7 +11,7 @@ use super::posix_io::{
 };
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::fs::GuestPath;
-use crate::libc::errno::{get_errno, set_errno, EBUSY, EEXIST};
+use crate::libc::errno::{get_errno, set_errno, EBUSY, EEXIST, EINVAL};
 use crate::libc::string::strlen;
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestUSize, Mem, MutPtr, MutVoidPtr, Ptr, SafeRead};
 use crate::Environment;
@@ -621,6 +621,35 @@ fn setbuf(env: &mut Environment, file_ptr: MutPtr<FILE>, buf: ConstPtr<u8>) {
     );
 }
 
+const _IOFBF: i32 = 0;
+const _IOLBF: i32 = 1;
+const _IONBF: i32 = 2;
+
+/// Our streams aren't buffered: every write reaches the file at once, which
+/// any mode allows. The caller's buffer is never used, as C permits.
+fn setvbuf(
+    env: &mut Environment,
+    file_ptr: MutPtr<FILE>,
+    buf: MutPtr<u8>,
+    mode: i32,
+    size: GuestUSize,
+) -> i32 {
+    set_errno(env, 0);
+    _touchHLE_check_file_object_lock(env, file_ptr);
+    if ![_IOFBF, _IOLBF, _IONBF].contains(&mode) {
+        set_errno(env, EINVAL);
+        return EOF;
+    }
+    log_dbg!(
+        "setvbuf({:?}, {:?}, {}, {}): streams are unbuffered",
+        file_ptr,
+        buf,
+        mode,
+        size,
+    );
+    0
+}
+
 fn tmpfile(env: &mut Environment) -> MutPtr<FILE> {
     // TODO: use `/tmp` instead of app specific tmp location
     let tmp_dir = env.fs.home_directory().join("tmp");
@@ -774,6 +803,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(putchar(_)),
     export_c_func!(remove(_)),
     export_c_func!(setbuf(_, _)),
+    export_c_func!(setvbuf(_, _, _, _)),
     export_c_func!(tmpfile()),
     // POSIX-specific functions
     export_c_func!(fileno(_)),
