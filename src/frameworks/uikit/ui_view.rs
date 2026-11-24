@@ -1254,7 +1254,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     if started_animation_count == 0 && delegate != nil && will_start_selector.is_some() {
         let will_start_selector = will_start_selector.unwrap();
         log_dbg!("Notifying delegate {:?} {:?} {} with args {:?}, {:?}", delegate, will_start_selector, will_start_selector.as_str(&env.mem), animation_id, context);
-        () = msg_send(env, (delegate, will_start_selector, animation_id, context));
+        if delegate_responds(env, delegate, will_start_selector) {
+            () = msg_send(env, (delegate, will_start_selector, animation_id, context));
+        }
     }
     env.objc.borrow_mut::<UIViewAnimationDelegateHostObject>(this).started_animation_count = new_started_animation_count;
 }
@@ -1280,13 +1282,28 @@ pub const CLASSES: ClassExports = objc_classes! {
         let did_stop_selector = did_stop_selector.unwrap();
         let finished: id = msg_class![env; NSNumber numberWithBool:finished];
         log_dbg!("Notifying delegate {:?} {:?} {} with args {:?}, {:?}, {:?}", delegate, did_stop_selector, did_stop_selector.as_str(&env.mem), animation_id, finished, context);
-        () = msg_send(env, (delegate, did_stop_selector, animation_id, finished, context));
+        if delegate_responds(env, delegate, did_stop_selector) {
+            () = msg_send(env, (delegate, did_stop_selector, animation_id, finished, context));
+        }
     }
 }
 
 @end
 
 };
+
+/// UIKit only sends an animation's selectors if the delegate has them.
+fn delegate_responds(env: &mut Environment, delegate: id, selector: SEL) -> bool {
+    let responds: bool = msg![env; delegate respondsToSelector:selector];
+    if !responds {
+        log!(
+            "Animation delegate {:?} doesn't respond to {}, not sent",
+            delegate,
+            selector.as_str(&env.mem),
+        );
+    }
+    responds
+}
 
 /// Whether a layer is in a window's layer tree, and so gets drawn.
 /// For `setAnimationTransition:forView:cache:`: adds the transition to the
