@@ -16,6 +16,8 @@ Compatibility:
 - Fixed crashes in some games that use local Wi-Fi play or go online.
 - Fixed crashes in some games when saving settings or progress.
 - Fixed crashes when starting some games.
+- Fixed crashes when opening the options in some games.
+- Screens with a navigation bar now show it, with their title and buttons.
 - Tabs in text are now shown as spaces.
 - Various small fixes.
 
