@@ -23,13 +23,13 @@ extern void idared_set_swiftui_app_picker(idared_app_picker_fn);
 extern void idared_install_open_in_hook(void);
 /* Games' movies: Swift in MoviePlayer.swift. */
 #include <stdbool.h>
-extern void idared_movie_play(const char *, bool, int32_t, bool);
+extern void idared_movie_play(const char *, bool, int32_t, bool, bool);
 extern bool idared_movie_finished(void);
 extern void idared_movie_stop(void);
 extern double idared_movie_time(void);
 extern void idared_movie_seek(double);
 extern void idared_set_movie_player(
-    void (*)(const char *, bool, int32_t, bool), bool (*)(void),
+    void (*)(const char *, bool, int32_t, bool, bool), bool (*)(void),
     void (*)(void), double (*)(void), void (*)(double));
 
 int

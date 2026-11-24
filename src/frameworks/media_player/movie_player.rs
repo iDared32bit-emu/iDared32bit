@@ -25,12 +25,13 @@ use std::time::{Duration, Instant};
 /// `iphone/iDared32bit/MoviePlayer.swift`. `play` shows a movie file full
 /// screen, with or without controls, in the given orientation (a
 /// `UIInterfaceOrientation`, the same values as `UIDeviceOrientation`'s
-/// for these, or 0 for the game's own), passing touches on to the game if
-/// asked; `finished` says whether it has ended (or was closed by the user,
-/// or stopped); `stop` closes it; `time` and `seek` get and set the time.
+/// for these, or 0 for the game's own), passing touches on to the game and
+/// looping if asked; `finished` says whether it has ended (or was closed by
+/// the user, or stopped); `stop` closes it; `time` and `seek` get and set
+/// the time.
 #[derive(Clone, Copy)]
 struct NativePlayer {
-    play: unsafe extern "C" fn(*const c_char, bool, i32, bool),
+    play: unsafe extern "C" fn(*const c_char, bool, i32, bool, bool),
     finished: unsafe extern "C" fn() -> bool,
     stop: unsafe extern "C" fn(),
     time: unsafe extern "C" fn() -> f64,
@@ -42,7 +43,7 @@ static NATIVE_PLAYER: OnceLock<NativePlayer> = OnceLock::new();
 /// Called by the iOS app's `main()`, like `idared_set_swiftui_app_picker`.
 #[no_mangle]
 pub extern "C" fn idared_set_movie_player(
-    play: unsafe extern "C" fn(*const c_char, bool, i32, bool),
+    play: unsafe extern "C" fn(*const c_char, bool, i32, bool, bool),
     finished: unsafe extern "C" fn() -> bool,
     stop: unsafe extern "C" fn(),
     time: unsafe extern "C" fn() -> f64,
@@ -78,6 +79,9 @@ impl State {
 type MPMovieScalingMode = NSInteger;
 type MPMovieControlStyle = NSInteger;
 type MPMovieSourceType = NSInteger;
+type MPMovieRepeatMode = NSInteger;
+const MPMovieRepeatModeNone: MPMovieRepeatMode = 0;
+const MPMovieRepeatModeOne: MPMovieRepeatMode = 1;
 const MPMovieSourceTypeUnknown: MPMovieSourceType = 0;
 
 const MPMovieLoadStatePlayable: NSUInteger = 1 << 0;
@@ -146,6 +150,7 @@ struct MPMoviePlayerControllerHostObject {
     control_style: MPMovieControlStyle,
     movie_control_mode: NSInteger,
     orientation: UIDeviceOrientation,
+    repeat_mode: MPMovieRepeatMode,
     use_application_audio_session: bool,
     // UIView *, made when first asked for
     background_view: id,
@@ -168,6 +173,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         control_style: 1, // MPMovieControlStyleDefault
         movie_control_mode: 0, // MPMovieControlModeDefault
         orientation: default_orientation(env),
+        repeat_mode: MPMovieRepeatModeNone,
         use_application_audio_session: true,
         background_view: nil,
     });
@@ -263,6 +269,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (MPMovieRepeatMode)repeatMode {
+    env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).repeat_mode
+}
+- (())setRepeatMode:(MPMovieRepeatMode)mode {
+    env.objc.borrow_mut::<MPMoviePlayerControllerHostObject>(this).repeat_mode = mode;
+}
+
 // Whether the content is a file or a stream: only a hint for loading it.
 - (MPMovieSourceType)movieSourceType {
     env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).movie_source_type
@@ -342,6 +355,13 @@ pub const CLASSES: ClassExports = objc_classes! {
         return;
     }
 
+    // A repeating movie only ends when it's stopped.
+    if env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).repeat_mode
+        == MPMovieRepeatModeOne
+    {
+        return;
+    }
+
     // Act as if playback immediately completed after 1 second
     // (various apps wait for this, such as BIA and Hero of Sparta).
     let notif = (MPMoviePlayerPlaybackDidFinishNotification, this, Instant::now().checked_add(Duration::from_millis(1000)).unwrap());
@@ -366,6 +386,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         // 1 `play` message for the player. In that case, we want to release
         // the active player only once.
         assert!(this == env.framework_state.media_player.movie_player.active_player.take().unwrap());
+        // A faked repeating movie never finished, so it does now.
+        let repeats = env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).repeat_mode
+            == MPMovieRepeatModeOne;
+        if repeats && State::get(env).native_player != Some(this) {
+            State::get(env).pending_notifications.push_back((
+                MPMoviePlayerPlaybackDidFinishNotification,
+                this,
+                Instant::now(),
+            ));
+        }
         release(env, this);
     }
     // The finish notification is still posted, as for the faked playback.
@@ -431,6 +461,7 @@ fn play_natively(env: &mut Environment, this: id) -> bool {
     let host_obj = env.objc.borrow::<MPMoviePlayerControllerHostObject>(this);
     let url = host_obj.content_url;
     let orientation = host_obj.orientation;
+    let repeats = host_obj.repeat_mode == MPMovieRepeatModeOne;
     let controls = host_obj.control_style != MPMovieControlStyleNone
         && host_obj.movie_control_mode != MPMovieControlModeHidden;
     let is_file: bool = msg![env; url isFileURL];
@@ -455,7 +486,15 @@ fn play_natively(env: &mut Environment, this: id) -> bool {
     // On 3.2, touches on a movie without controls reach the game's views,
     // e.g. to skip it. 3.1's player covered the whole screen.
     let passes_touches = !controls && built_for_3_2(env);
-    unsafe { (native.play)(host_path.as_ptr(), controls, orientation, passes_touches) };
+    unsafe {
+        (native.play)(
+            host_path.as_ptr(),
+            controls,
+            orientation,
+            passes_touches,
+            repeats,
+        )
+    };
     retain(env, this);
     State::get(env).native_player = Some(this);
     true

@@ -109,6 +109,7 @@ public func idaredMoviePlay(
     _ controls: Bool,
     _ orientation: Int32,
     _ passesTouches: Bool,
+    _ repeats: Bool,
 ) {
     idaredMovieStop()
     guard let presenter = topViewController() else {
@@ -125,8 +126,13 @@ public func idaredMoviePlay(
         forName: .AVPlayerItemDidPlayToEndTime,
         object: item,
         queue: .main,
-    ) { _ in
-        idaredMovieStop()
+    ) { [weak player = controller.player.player] _ in
+        guard repeats, let player else {
+            idaredMovieStop()
+            return
+        }
+        player.seek(to: .zero)
+        player.play()
     }
     Movie.controller = controller
     let window = presenter.view.window?.windowScene.map {
