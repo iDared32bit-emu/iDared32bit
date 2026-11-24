@@ -28,6 +28,7 @@ pub const UIBarButtonSystemItemDone: UIBarButtonSystemItem = 0;
 pub const UIBarButtonSystemItemCancel: UIBarButtonSystemItem = 1;
 pub const UIBarButtonSystemItemFlexibleSpace: UIBarButtonSystemItem = 5;
 pub const UIBarButtonSystemItemFixedSpace: UIBarButtonSystemItem = 6;
+pub const UIBarButtonSystemItemStop: UIBarButtonSystemItem = 14;
 
 pub struct UIBarButtonItemHostObject {
     superclass: UIBarItemHostObject,
@@ -122,6 +123,34 @@ fn white_image(env: &mut crate::Environment, image: id) -> id {
     let scale: CGFloat = msg![env; image scale];
     let res: id = msg_class![env; UIImage imageWithCGImage:white scale:scale orientation:0];
     CGImageRelease(env, white);
+    res
+}
+
+/// The Stop item's icon: a bold X, 20pt square, drawn at 2x.
+fn stop_image(env: &mut crate::Environment) -> id {
+    use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    const SIZE: u32 = 40;
+    let mut pixmap = Pixmap::new(SIZE, SIZE).unwrap();
+    let mut paint = Paint::default();
+    paint.set_color(Color::WHITE);
+    paint.anti_alias = true;
+    let stroke = Stroke {
+        width: 5.0,
+        line_cap: tiny_skia::LineCap::Round,
+        ..Default::default()
+    };
+    let (a, b) = (8.0, SIZE as f32 - 8.0);
+    let mut cross = PathBuilder::new();
+    cross.move_to(a, a);
+    cross.line_to(b, b);
+    cross.move_to(b, a);
+    cross.line_to(a, b);
+    let cross = cross.finish().unwrap();
+    pixmap.stroke_path(&cross, &paint, &stroke, Transform::identity(), None);
+    let image = Image::from_pixel_vec(pixmap.take(), (SIZE, SIZE));
+    let cg_image = cg_image::from_image(env, image);
+    let res: id = msg_class![env; UIImage imageWithCGImage:cg_image scale:2.0f32 orientation:0];
+    CGImageRelease(env, cg_image);
     res
 }
 
@@ -292,6 +321,17 @@ pub const CLASSES: ClassExports = objc_classes! {
         UIBarButtonSystemItemFlexibleSpace
         | UIBarButtonSystemItemFixedSpace => {
             (nil, nil, UIBarButtonItemStylePlain)
+        }
+
+        UIBarButtonSystemItemStop => {
+            let image = stop_image(env);
+            let this: id = msg![env; this initWithImage:image
+                                                  style:UIBarButtonItemStyleBordered
+                                                 target:target
+                                                 action:action];
+            env.objc.borrow_mut::<UIBarButtonItemHostObject>(this).system_item =
+                Some(system_item);
+            return this;
         }
 
         _ => unimplemented!(
