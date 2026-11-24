@@ -328,6 +328,16 @@ fn exit(env: &mut Environment, exit_code: i32) {
         std::process::exit(exit_code);
     }
 
+    // Like Unity's player, it gave up for lack of OpenGL ES 2.0: report that
+    // as an error, not as a normal quit.
+    let gles2_refused = &crate::frameworks::opengles::GLES2_REFUSED;
+    if exit_code != 0 && gles2_refused.load(std::sync::atomic::Ordering::Relaxed) {
+        panic!(
+            "App called exit({}) after OpenGL ES 2.0 was refused",
+            exit_code
+        );
+    }
+
     echo!("App called exit({}), returning to app picker.", exit_code);
     env.return_to_app_picker = true;
 }
