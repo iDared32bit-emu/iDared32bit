@@ -143,10 +143,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         y: scroll(offset.y, rect.origin.y, rect.size.height, bounds.size.height,
                   content_size.height),
     };
-    if new_offset == offset {
+    () = msg![env; this setContentOffset:new_offset animated:animated];
+}
+
+// TODO: animate, rather than jumping straight there.
+- (())setContentOffset:(CGPoint)offset animated:(bool)animated {
+    let old_offset: CGPoint = msg![env; this contentOffset];
+    if offset == old_offset {
         return;
     }
-    () = msg![env; this setContentOffset:new_offset];
+    () = msg![env; this setContentOffset:offset];
     tell_delegate(env, this, "scrollViewDidScroll:");
     if animated {
         tell_delegate(env, this, "scrollViewDidEndScrollingAnimation:");
