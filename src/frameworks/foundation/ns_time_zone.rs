@@ -135,7 +135,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     if !host_object.device {
         return host_object.seconds_from_gmt;
     }
-    host_local_time(unix_time(env, date)).0.into()
+    host_local_time(unix_time(env, date)).0
 }
 
 - (bool)isDaylightSavingTime {
