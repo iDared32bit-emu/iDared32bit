@@ -1157,9 +1157,17 @@ impl ObjC {
 
 pub(super) fn objc_getClass(env: &mut Environment, name: ConstPtr<u8>) -> id {
     let name_str = env.mem.cstr_at_utf8(name).unwrap();
+    // nil for no such class, as on iOS: games check for their own classes.
+    // Logged, as it may be an iOS class we lack.
     env.objc
         .get_class(name_str, false, &env.mem)
-        .unwrap_or_else(|| panic!("objc_getClass() for unimplemented class {name_str}"))
+        .unwrap_or_else(|| {
+            log!(
+                "objc_getClass({:?}): no such class, returning nil",
+                name_str
+            );
+            nil
+        })
 }
 
 pub(super) fn class_getSuperclass(env: &mut Environment, cls: Class) -> Class {
