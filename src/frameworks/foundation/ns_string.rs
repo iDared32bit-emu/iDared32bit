@@ -1715,7 +1715,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithString:(id)string { // NSString *
-    // TODO: optimize for more common cases (or maybe just call copy?)
+    // As on iOS, an immutable string gives itself, like `copy`. Some games
+    // keep the result of `stringWithString:` without retaining it.
+    let class: Class = msg![env; string class];
+    let mutable = env.objc.get_known_class("NSMutableString", &mut env.mem);
+    if string != nil && !env.objc.class_is_subclass_of(class, mutable) {
+        release(env, this);
+        return msg![env; string copy];
+    }
     let mut code_units = Vec::new();
     for_each_code_unit(env, string, |_, c| code_units.push(c));
     *env.objc.borrow_mut(this) = StringHostObject::Utf16(code_units);
