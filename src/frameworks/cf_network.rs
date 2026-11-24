@@ -7,10 +7,18 @@
 
 pub mod cf_http_message;
 
+const CONSTANTS: crate::dyld::ConstantExports = &[(
+    "_kCFStreamErrorDomainNetServices",
+    crate::dyld::HostConstant::Custom(|env| {
+        let domain = crate::frameworks::foundation::ns_net_service::NET_SERVICES_ERROR_DOMAIN;
+        env.mem.alloc_and_write(domain).cast_void().cast_const()
+    }),
+)];
+
 pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
     path: "/System/Library/Frameworks/CFNetwork.framework/CFNetwork",
     aliases: &[],
     class_exports: &[],
-    constant_exports: &[cf_http_message::CONSTANTS],
+    constant_exports: &[cf_http_message::CONSTANTS, CONSTANTS],
     function_exports: &[cf_http_message::FUNCTIONS],
 };
