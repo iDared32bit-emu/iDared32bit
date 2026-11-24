@@ -383,6 +383,11 @@ fn CFStringGetLength(env: &mut Environment, the_string: CFStringRef) -> CFIndex 
     length.try_into().unwrap()
 }
 
+/// iPhone OS's is always Mac OS Roman.
+fn CFStringGetSystemEncoding(_env: &mut Environment) -> CFStringEncoding {
+    kCFStringEncodingMacRoman
+}
+
 fn CFStringGetIntValue(env: &mut Environment, string: CFStringRef) -> i32 {
     // TODO: check for allowed characters
     msg![env; string intValue]
@@ -504,6 +509,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFStringGetFileSystemRepresentation(_, _, _)),
     export_c_func!(CFStringGetIntValue(_)),
     export_c_func!(CFStringGetLength(_)),
+    export_c_func!(CFStringGetSystemEncoding()),
     export_c_func!(CFStringFind(_, _, _)),
     export_c_func!(CFStringHasSuffix(_, _)),
     export_c_func!(CFStringUppercase(_, _)),
