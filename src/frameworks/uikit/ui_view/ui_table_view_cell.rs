@@ -14,7 +14,7 @@ use crate::frameworks::foundation::NSInteger;
 use crate::frameworks::uikit::ui_font::UITextAlignmentCenter;
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_super, nil, objc_classes, release,
-    ClassExports, NSZonePtr,
+    retain, ClassExports, NSZonePtr,
 };
 use crate::Environment;
 
@@ -69,6 +69,8 @@ pub struct UITableViewCellHostObject {
     /// `NSString*`
     reuse_identifier: id,
     accessory_type: UITableViewCellAccessoryType,
+    /// Shown at the right instead of the accessory type. Strong reference.
+    accessory_view: id,
     selection_style: UITableViewCellSelectionStyle,
     selected: bool,
     highlighted: bool,
@@ -92,6 +94,7 @@ impl Default for UITableViewCellHostObject {
             selected_background_view: nil,
             reuse_identifier: nil,
             accessory_type: UITableViewCellAccessoryNone,
+            accessory_view: nil,
             selection_style: UITableViewCellSelectionStyleBlue,
             selected: false,
             highlighted: false,
@@ -177,8 +180,10 @@ pub const CLASSES: ClassExports = objc_classes! {
         reuse_identifier,
         editing_control,
         delete_button,
+        accessory_view,
         ..
     } = env.objc.borrow(this);
+    release(env, accessory_view);
     release(env, editing_control);
     release(env, delete_button);
     release(env, content_view);
@@ -301,6 +306,28 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<UITableViewCellHostObject>(this).accessory_type = accessory_type;
 }
 
+- (id)accessoryView {
+    env.objc.borrow::<UITableViewCellHostObject>(this).accessory_view
+}
+- (())setAccessoryView:(id)view { // UIView*
+    retain(env, view);
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UITableViewCellHostObject>(this).accessory_view,
+        view,
+    );
+    if old != nil {
+        let superview: id = msg![env; old superview];
+        if superview == this {
+            () = msg![env; old removeFromSuperview];
+        }
+        release(env, old);
+    }
+    if view != nil {
+        () = msg![env; this addSubview:view];
+    }
+    () = msg![env; this setNeedsLayout];
+}
+
 - (UITableViewCellSelectionStyle)selectionStyle {
     env.objc.borrow::<UITableViewCellHostObject>(this).selection_style
 }
@@ -406,13 +433,26 @@ pub const CLASSES: ClassExports = objc_classes! {
     // While editing, the content moves over for the editing control.
     let editing = env.objc.borrow::<UITableViewCellHostObject>(this).editing;
     let indent = if editing { EDITING_INDENT } else { 0.0 };
+    // The accessory view sits at the right, 10pt in, and the content stops
+    // 10pt before it.
+    let accessory_view = env.objc.borrow::<UITableViewCellHostObject>(this).accessory_view;
+    let mut accessory_space = 0.0;
+    if accessory_view != nil {
+        let mut frame: CGRect = msg![env; accessory_view frame];
+        frame.origin = CGPoint {
+            x: bounds.origin.x + bounds.size.width - 10.0 - frame.size.width,
+            y: bounds.origin.y + ((bounds.size.height - frame.size.height) / 2.0).round(),
+        };
+        () = msg![env; accessory_view setFrame:frame];
+        accessory_space = frame.size.width + 20.0;
+    }
     let content_frame = CGRect {
         origin: CGPoint {
             x: bounds.origin.x + indent,
             y: bounds.origin.y,
         },
         size: CGSize {
-            width: (bounds.size.width - indent).max(0.0),
+            width: (bounds.size.width - indent - accessory_space).max(0.0),
             height: bounds.size.height,
         },
     };
