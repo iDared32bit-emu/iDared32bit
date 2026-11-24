@@ -190,17 +190,21 @@ fn format_date(format: &str, date: &CFGregorianDate, weekday: usize) -> String {
         out += &match c {
             'y' | 'Y' if n == 2 => format!("{:02}", date.year % 100),
             'y' | 'Y' => num(date.year),
-            'M' if n >= 4 => month.to_string(),
-            'M' if n == 3 => month[..3].to_string(),
-            'M' => num(date.month.into()),
+            // Stand-alone forms (L, c) are the same in English.
+            'M' | 'L' if n >= 4 => month.to_string(),
+            'M' | 'L' if n == 3 => month[..3].to_string(),
+            'M' | 'L' => num(date.month.into()),
             'd' => num(date.day.into()),
             'H' => num(date.hours.into()),
             'h' => num(hour12),
             'm' => num(date.minutes.into()),
             's' => num(date.seconds as i32),
             'a' => (if date.hours < 12 { "AM" } else { "PM" }).to_string(),
-            'E' if n >= 4 => DAYS[weekday].to_string(),
-            'E' => DAYS[weekday][..3].to_string(),
+            'E' | 'c' if n >= 4 => DAYS[weekday].to_string(),
+            'E' if n <= 3 => DAYS[weekday][..3].to_string(),
+            'c' if n == 3 => DAYS[weekday][..3].to_string(),
+            // Sunday is 1 in en_US.
+            'c' => num(weekday as i32 + 1),
             // Dates are worked out in UTC (see CFAbsoluteTimeGetGregorianDate).
             'z' if n >= 4 => "Greenwich Mean Time".to_string(),
             'z' => "GMT".to_string(),
