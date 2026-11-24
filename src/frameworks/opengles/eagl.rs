@@ -5,7 +5,7 @@
  */
 //! EAGL.
 
-use crate::dyld::{ConstantExports, HostConstant};
+use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::frameworks::core_animation::ca_eagl_layer::{
     find_fullscreen_eagl_layer, get_pixels_vec_for_presenting, present_pixels,
 };
@@ -58,6 +58,18 @@ pub const CONSTANTS: ConstantExports = &[
 /// Info.plist says so) and hasn't settled for 1.1, so it may crash for lack
 /// of it.
 pub static GLES2_REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// EAGL 1.0, as on iPhone OS 2 and 3.
+fn EAGLGetVersion(env: &mut Environment, major: MutPtr<u32>, minor: MutPtr<u32>) {
+    if !major.is_null() {
+        env.mem.write(major, 1);
+    }
+    if !minor.is_null() {
+        env.mem.write(minor, 0);
+    }
+}
+
+pub const FUNCTIONS: FunctionExports = &[export_c_func!(EAGLGetVersion(_, _))];
 
 type EAGLRenderingAPI = u32;
 const kEAGLRenderingAPIOpenGLES1: EAGLRenderingAPI = 1;
