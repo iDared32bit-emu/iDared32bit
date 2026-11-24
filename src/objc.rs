@@ -26,6 +26,7 @@ use std::collections::HashMap;
 
 mod arc;
 mod blocks;
+pub use blocks::block_invoke;
 mod classes;
 mod exceptions;
 mod messages;

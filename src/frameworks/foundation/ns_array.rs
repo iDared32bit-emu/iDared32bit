@@ -19,10 +19,10 @@ use crate::frameworks::foundation::ns_keyed_archiver::{
 };
 use crate::fs::GuestPath;
 use crate::libc::stdlib::qsort::qsort_generic;
-use crate::mem::{ConstPtr, MutPtr, MutVoidPtr, Ptr};
+use crate::mem::{ConstPtr, ConstVoidPtr, MutPtr, MutVoidPtr, Ptr};
 use crate::objc::{
-    autorelease, id, msg, msg_class, msg_send, nil, objc_classes, release, retain, Class,
-    ClassExports, HostObject, NSZonePtr, TrivialHostObject, SEL,
+    autorelease, block_invoke, id, msg, msg_class, msg_send, nil, objc_classes, release, retain,
+    Class, ClassExports, HostObject, NSZonePtr, TrivialHostObject, SEL,
 };
 use crate::Environment;
 
@@ -207,6 +207,20 @@ pub const CLASSES: ClassExports = objc_classes! {
     let mut objects = objects_via_primitives(env, this);
     objects.reverse();
     object_enumerator_inner_helper(env, this, objects)
+}
+- (())enumerateObjectsUsingBlock:(ConstVoidPtr)block {
+    // void (^)(id obj, NSUInteger idx, BOOL *stop)
+    let invoke = block_invoke(env, block);
+    let stop: MutPtr<bool> = env.mem.alloc_and_write(false);
+    let count: NSUInteger = msg![env; this count];
+    for idx in 0..count {
+        let object: id = msg![env; this objectAtIndex:idx];
+        () = invoke.call_from_host(env, (block, object, idx, stop));
+        if env.mem.read(stop) {
+            break;
+        }
+    }
+    env.mem.free(stop.cast());
 }
 
 // NSFastEnumeration implementation
