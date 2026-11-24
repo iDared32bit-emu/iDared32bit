@@ -1092,7 +1092,11 @@ pub const CLASSES: ClassExports = objc_classes! {
                fromView:(id)other { // UIView*
     if other == nil {
         let window: id = msg![env; this window];
-        assert!(window != nil);
+        if window == nil {
+            // The top of its own tree stands in for a window, as on iOS.
+            let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
+            return msg![env; this_layer convertPoint:point fromLayer:nil];
+        }
         return msg![env; this convertPoint:point fromView:window]
     }
     let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
@@ -1103,7 +1107,11 @@ pub const CLASSES: ClassExports = objc_classes! {
                  toView:(id)other { // UIView*
     if other == nil {
         let window: id = msg![env; this window];
-        assert!(window != nil);
+        if window == nil {
+            // The top of its own tree stands in for a window, as on iOS.
+            let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
+            return msg![env; this_layer convertPoint:point toLayer:nil];
+        }
         return msg![env; this convertPoint:point toView:window]
     }
     let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
@@ -1114,7 +1122,11 @@ pub const CLASSES: ClassExports = objc_classes! {
              fromView:(id)other { // UIView*
     if other == nil {
         let window: id = msg![env; this window];
-        assert!(window != nil);
+        if window == nil {
+            // The top of its own tree stands in for a window, as on iOS.
+            let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
+            return msg![env; this_layer convertRect:rect fromLayer:nil];
+        }
         return msg![env; this convertRect:rect fromView:window]
     }
     let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
@@ -1125,7 +1137,11 @@ pub const CLASSES: ClassExports = objc_classes! {
                toView:(id)other { // UIView*
     if other == nil {
         let window: id = msg![env; this window];
-        assert!(window != nil);
+        if window == nil {
+            // The top of its own tree stands in for a window, as on iOS.
+            let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
+            return msg![env; this_layer convertRect:rect toLayer:nil];
+        }
         return msg![env; this convertRect:rect toView:window]
     }
     let this_layer = env.objc.borrow::<UIViewHostObject>(this).layer;
