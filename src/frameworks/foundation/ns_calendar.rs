@@ -15,10 +15,26 @@ use crate::Environment;
 
 pub const NSGregorianCalendar: &str = "gregorian";
 
-pub const CONSTANTS: ConstantExports = &[(
-    "_NSGregorianCalendar",
-    HostConstant::NSString(NSGregorianCalendar),
-)];
+pub const CONSTANTS: ConstantExports = &[
+    (
+        "_NSGregorianCalendar",
+        HostConstant::NSString(NSGregorianCalendar),
+    ),
+    // Only their names: these calendars aren't implemented.
+    ("_NSBuddhistCalendar", HostConstant::NSString("buddhist")),
+    ("_NSChineseCalendar", HostConstant::NSString("chinese")),
+    ("_NSHebrewCalendar", HostConstant::NSString("hebrew")),
+    ("_NSISO8601Calendar", HostConstant::NSString("iso8601")),
+    ("_NSIndianCalendar", HostConstant::NSString("indian")),
+    ("_NSIslamicCalendar", HostConstant::NSString("islamic")),
+    (
+        "_NSIslamicCivilCalendar",
+        HostConstant::NSString("islamic-civil"),
+    ),
+    ("_NSJapaneseCalendar", HostConstant::NSString("japanese")),
+    ("_NSPersianCalendar", HostConstant::NSString("persian")),
+    ("_NSRepublicOfChinaCalendar", HostConstant::NSString("roc")),
+];
 
 type NSCalendarUnit = NSUInteger;
 const NSEraCalendarUnit: NSCalendarUnit = 1 << 1;
