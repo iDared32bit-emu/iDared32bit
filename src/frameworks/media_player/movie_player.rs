@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 /// for these, or 0 for the game's own), passing touches on to the game and
 /// looping if asked; `finished` says whether it has ended (or was closed by
 /// the user, or stopped); `stop` closes it; `time` and `seek` get and set
-/// the time; `frame` shows it in the game's view instead of full screen:
+/// the time; `set_paused` pauses or resumes it; `frame` shows it in the game's view instead of full screen:
 /// that view's top-left, top-right and bottom-left corners in the window's
 /// points, or hidden.
 #[derive(Clone, Copy)]
@@ -40,6 +40,7 @@ struct NativePlayer {
     time: unsafe extern "C" fn() -> f64,
     seek: unsafe extern "C" fn(f64),
     frame: unsafe extern "C" fn(f64, f64, f64, f64, f64, f64, bool),
+    set_paused: unsafe extern "C" fn(bool),
 }
 
 static NATIVE_PLAYER: OnceLock<NativePlayer> = OnceLock::new();
@@ -53,6 +54,7 @@ pub extern "C" fn idared_set_movie_player(
     time: unsafe extern "C" fn() -> f64,
     seek: unsafe extern "C" fn(f64),
     frame: unsafe extern "C" fn(f64, f64, f64, f64, f64, f64, bool),
+    set_paused: unsafe extern "C" fn(bool),
 ) {
     let _ = NATIVE_PLAYER.set(NativePlayer {
         play,
@@ -61,6 +63,7 @@ pub extern "C" fn idared_set_movie_player(
         time,
         seek,
         frame,
+        set_paused,
     });
 }
 
@@ -83,6 +86,8 @@ pub struct State {
     pending_notifications: VecDeque<(&'static str, id, Instant)>,
     /// The player whose movie the host is playing, retained until it ends.
     native_player: Option<id>,
+    /// Whether that movie is paused.
+    native_paused: bool,
 }
 impl State {
     fn get(env: &mut Environment) -> &mut Self {
@@ -104,6 +109,7 @@ const MPMovieLoadStatePlaythroughOK: NSUInteger = 1 << 1;
 type MPMoviePlaybackState = NSInteger;
 const MPMoviePlaybackStateStopped: MPMoviePlaybackState = 0;
 const MPMoviePlaybackStatePlaying: MPMoviePlaybackState = 1;
+const MPMoviePlaybackStatePaused: MPMoviePlaybackState = 2;
 
 const MPMovieControlStyleNone: MPMovieControlStyle = 0;
 /// `MPMovieControlModeHidden`, for `setMovieControlMode:` (iPhone OS 3.1
@@ -346,7 +352,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (MPMoviePlaybackState)playbackState {
-    if State::get(env).native_player == Some(this) {
+    let state = State::get(env);
+    if state.native_player == Some(this) && state.native_paused {
+        MPMoviePlaybackStatePaused
+    } else if state.native_player == Some(this) {
         MPMoviePlaybackStatePlaying
     } else {
         MPMoviePlaybackStateStopped // TODO
@@ -379,7 +388,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     log!("TODO: [(MPMoviePlayerController*){:?} play]", this);
     let state = State::get(env);
     if state.native_player == Some(this) && state.active_player == Some(this) {
-        return; // Already playing.
+        // Already playing, or paused.
+        if std::mem::take(&mut state.native_paused) {
+            unsafe { (NATIVE_PLAYER.get().unwrap().set_paused)(false) };
+        }
+        return;
     }
     if let Some(old) = env.framework_state.media_player.movie_player.active_player {
         let _: () = msg![env; old stop];
@@ -415,7 +428,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())pause {
-    log!("TODO: [(MPMoviePlayerController*){:?} pause]", this);
+    let state = State::get(env);
+    if state.native_player == Some(this) {
+        state.native_paused = true;
+        unsafe { (NATIVE_PLAYER.get().unwrap().set_paused)(true) };
+    } else {
+        log!("TODO: [(MPMoviePlayerController*){:?} pause] (faked playback)", this);
+    }
 }
 
 - (())stop {
@@ -537,6 +556,7 @@ fn play_natively(env: &mut Environment, this: id) -> bool {
     };
     retain(env, this);
     State::get(env).native_player = Some(this);
+    State::get(env).native_paused = false;
     update_native_frame(env);
     true
 }

@@ -30,10 +30,12 @@ extern double idared_movie_time(void);
 extern void idared_movie_seek(double);
 extern void idared_movie_frame(double, double, double, double, double, double,
                                bool);
+extern void idared_movie_set_paused(bool);
 extern void idared_set_movie_player(
     void (*)(const char *, bool, int32_t, bool, bool), bool (*)(void),
     void (*)(void), double (*)(void), void (*)(double),
-    void (*)(double, double, double, double, double, double, bool));
+    void (*)(double, double, double, double, double, double, bool),
+    void (*)(bool));
 
 int
 main(int argc, char *argv[])
@@ -42,7 +44,8 @@ main(int argc, char *argv[])
     idared_install_open_in_hook();
     idared_set_movie_player(idared_movie_play, idared_movie_finished,
                             idared_movie_stop, idared_movie_time,
-                            idared_movie_seek, idared_movie_frame);
+                            idared_movie_seek, idared_movie_frame,
+                            idared_movie_set_paused);
     return SDL_UIKitRunApp(argc, argv, SDL_main);
 }
 #endif /* !SDL_MAIN_HANDLED */

@@ -232,6 +232,18 @@ public func idaredMovieSeek(_ seconds: Double) {
     )
 }
 
+@_cdecl("idared_movie_set_paused")
+public func idaredMovieSetPaused(_ paused: Bool) {
+    guard let player = Movie.controller?.player.player else {
+        return
+    }
+    if paused {
+        player.pause()
+    } else {
+        player.play()
+    }
+}
+
 /// Shows the movie in the game's view, given its corners in the window's
 /// points, or hides it while that view isn't on screen.
 @_cdecl("idared_movie_frame")
