@@ -277,21 +277,15 @@ pub const CLASSES: ClassExports = objc_classes! {
                    error:(MutPtr<id>)out_error { // NSError**
     // TODO: call delegate
     let path = ns_string::to_rust_string(env, path); // TODO: avoid copy
-    match env.fs.remove(GuestPath::new(&path)) {
+    match remove_recursively(env, GuestPath::new(&path)) {
         Ok(()) => true,
         Err(err) => {
-            if !out_error.is_null() {
-                match err {
-                    FsError::DoesNotExist => {
-                        let domain = get_static_str(env, NSCocoaErrorDomain);
-                        let error = msg_class![env; NSError alloc];
-                        let error = msg![env; error initWithDomain:domain code:NSFileReadNoSuchFileError userInfo:nil];
-                        autorelease(env, error);
-                        env.mem.write(out_error, error);
-                    }
-                    _ => unimplemented!()
-                }
-            }
+            log!("removeItemAtPath:{:?} failed: {:?}", path, err);
+            let code = match err {
+                FsError::DoesNotExist => NSFileReadNoSuchFileError,
+                _ => NSFileWriteUnknownError,
+            };
+            set_file_error(env, out_error, code);
             false
         }
     }
@@ -672,6 +666,21 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
 /// Helper function for `fileAttributesAtPath:traverseLink:` and
 /// `attributesOfItemAtPath:error:`
 /// Gives the caller an NSError in the Cocoa domain, if it asked for one.
+/// Removes a file, or a folder and everything in it, as iOS does.
+fn remove_recursively(env: &mut Environment, path: &GuestPath) -> Result<(), FsError> {
+    let names: Option<Vec<String>> = env
+        .fs
+        .enumerate(path)
+        .ok()
+        .map(|names| names.map(String::from).collect());
+    if let Some(names) = names {
+        for name in names {
+            remove_recursively(env, &path.join(&name))?;
+        }
+    }
+    env.fs.remove(path)
+}
+
 fn set_file_error(env: &mut Environment, error: MutPtr<id>, code: NSInteger) {
     if error.is_null() {
         return;
