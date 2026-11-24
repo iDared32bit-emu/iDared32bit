@@ -720,9 +720,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         ..
     } = env.objc.borrow_mut(this);
 
-    subviews.insert(index as usize, view);
-
+    // Past the end, it goes on top, as on iOS.
     assert!(index >= 0);
+    let index = (index as usize).min(subviews.len());
+    subviews.insert(index, view);
+
     () = msg![env; this_layer insertSublayer:subview_layer atIndex:(index as u32)];
     () = msg![env; this setNeedsLayout];
     () = msg![env; view setNeedsLayout];

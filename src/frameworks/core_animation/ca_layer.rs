@@ -303,7 +303,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<CALayerHostObject>(layer).superlayer = this;
 
     let CALayerHostObject { ref mut sublayers, .. } = env.objc.borrow_mut(this);
-    sublayers.insert(idx.try_into().unwrap(), layer);
+    // Past the end, it goes on top, as on iOS.
+    let idx = usize::try_from(idx).unwrap().min(sublayers.len());
+    sublayers.insert(idx, layer);
 }
 
 - (())insertSublayer:(id)layer below:(id)sibling {
