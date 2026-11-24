@@ -348,6 +348,12 @@ forControlEvents:(UIControlEvents)events {
     action_targets.retain(|&(_, _, e)| e != 0);
 }
 
+// Sends the actions for these events, with no event, as when a control is
+// used.
+- (())sendActionsForControlEvents:(UIControlEvents)events {
+    send_actions(env, this, nil, events);
+}
+
 - (())sendAction:(SEL)action
               to:(id)target
         forEvent:(id)event { // UIEvent*
