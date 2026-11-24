@@ -12,10 +12,10 @@
 use crate::frameworks::core_foundation::time::{
     gregorian_date_to_absolute_time, CFAbsoluteTimeGetGregorianDate, CFGregorianDate,
 };
-use crate::frameworks::foundation::{ns_string, NSTimeInterval, NSUInteger};
+use crate::frameworks::foundation::{ns_string, NSInteger, NSTimeInterval, NSUInteger};
 use crate::objc::{
-    autorelease, id, msg, msg_class, nil, objc_classes, release, todo_objc_setter, ClassExports,
-    HostObject, NSZonePtr,
+    autorelease, id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,
+    NSZonePtr,
 };
 use crate::Environment;
 
@@ -25,6 +25,8 @@ struct NSDateFormatterHostObject {
     date_format: Option<id>,
     date_style: NSDateFormatterStyle,
     time_style: NSDateFormatterStyle,
+    /// `NSTimeZone*`, or nil for the default time zone.
+    time_zone: id,
 }
 impl HostObject for NSDateFormatterHostObject {}
 
@@ -39,6 +41,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         date_format: None,
         date_style: 0,
         time_style: 0,
+        time_zone: nil,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -60,8 +63,29 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+- (id)timeZone {
+    let time_zone = env.objc.borrow::<NSDateFormatterHostObject>(this).time_zone;
+    if time_zone != nil {
+        return time_zone;
+    }
+    msg_class![env; NSTimeZone defaultTimeZone]
+}
 - (())setTimeZone:(id)time_zone {
-    todo_objc_setter!(this, time_zone);
+    retain(env, time_zone);
+    let host_object = env.objc.borrow_mut::<NSDateFormatterHostObject>(this);
+    let old = std::mem::replace(&mut host_object.time_zone, time_zone);
+    release(env, old);
+}
+
+- (())dealloc {
+    let &NSDateFormatterHostObject {
+        date_format, time_zone, ..
+    } = env.objc.borrow(this);
+    if let Some(date_format) = date_format {
+        release(env, date_format);
+    }
+    release(env, time_zone);
+    env.objc.dealloc_object(this, &mut env.mem)
 }
 
 // Setting a style replaces the format, as in Cocoa.
@@ -81,11 +105,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     let format = ns_string::to_rust_string(env, date_format.unwrap()).to_string();
     log_dbg!("date_format before: {:?}", format);
 
+    // Worked out in UTC, shifted to the time zone's local time.
+    let time_zone: id = msg![env; this timeZone];
+    let offset: NSInteger = msg![env; time_zone secondsFromGMTForDate:date];
+    let abbreviation: id = msg![env; time_zone abbreviationForDate:date];
+    let abbreviation = ns_string::to_rust_string(env, abbreviation).to_string();
     let ti: NSTimeInterval = msg![env; date timeIntervalSinceReferenceDate];
+    let ti = ti + offset as NSTimeInterval;
     let greg_date = CFAbsoluteTimeGetGregorianDate(env, ti, nil);
     // The reference date (2001-01-01) was a Monday.
     let weekday = ((ti / 86400.0).floor() as i64 + 1).rem_euclid(7) as usize;
-    let res = format_date(&format, &greg_date, weekday);
+    let zone = (abbreviation.as_str(), long_zone_name(offset));
+    let res = format_date(&format, &greg_date, weekday, zone);
     log_dbg!("date_format after: {:?}", res);
 
     let res = ns_string::from_rust_string(env, res);
@@ -101,7 +132,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     let Some(date) = parse_date(&format, &string) else {
         return nil;
     };
-    let ti = gregorian_date_to_absolute_time(date);
+    // A local time: the offset at that time, checked again in case the
+    // guess crossed a daylight saving change, as for mktime().
+    let local = gregorian_date_to_absolute_time(date);
+    let time_zone: id = msg![env; this timeZone];
+    let mut ti = local;
+    for _ in 0..2 {
+        let guess: id = msg_class![env; NSDate dateWithTimeIntervalSinceReferenceDate:ti];
+        let offset: NSInteger = msg![env; time_zone secondsFromGMTForDate:guess];
+        ti = local - offset as NSTimeInterval;
+    }
     msg_class![env; NSDate dateWithTimeIntervalSinceReferenceDate:ti]
 }
 
@@ -138,8 +178,25 @@ fn set_format_from_styles(env: &mut Environment, this: id) {
     }
 }
 
-/// Formats a date with a Unicode date pattern (en_US, in UTC).
-fn format_date(format: &str, date: &CFGregorianDate, weekday: usize) -> String {
+/// A zone's long name. We have no names, so it's the standard fallback,
+/// e.g. "GMT-07:00".
+fn long_zone_name(offset: NSInteger) -> String {
+    if offset == 0 {
+        return "Greenwich Mean Time".to_string();
+    }
+    let sign = if offset < 0 { '-' } else { '+' };
+    let minutes = offset.abs() / 60;
+    format!("GMT{}{:02}:{:02}", sign, minutes / 60, minutes % 60)
+}
+
+/// Formats a local date with a Unicode date pattern (en_US), given its time
+/// zone's short and long names.
+fn format_date(
+    format: &str,
+    date: &CFGregorianDate,
+    weekday: usize,
+    (zone_short, zone_long): (&str, String),
+) -> String {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -205,16 +262,15 @@ fn format_date(format: &str, date: &CFGregorianDate, weekday: usize) -> String {
             'c' if n == 3 => DAYS[weekday][..3].to_string(),
             // Sunday is 1 in en_US.
             'c' => num(weekday as i32 + 1),
-            // Dates are worked out in UTC (see CFAbsoluteTimeGetGregorianDate).
-            'z' if n >= 4 => "Greenwich Mean Time".to_string(),
-            'z' => "GMT".to_string(),
+            'z' if n >= 4 => zone_long.clone(),
+            'z' => zone_short.to_string(),
             _ => unimplemented!("date format pattern {}", c.to_string().repeat(n)),
         };
     }
     out
 }
 
-/// Parses a date with a Unicode date pattern (en_US, in UTC), as
+/// Parses a local date with a Unicode date pattern (en_US), as
 /// [format_date] writes it. Fields not in the pattern are from 1970-01-01
 /// 00:00:00, as in ICU.
 fn parse_date(format: &str, string: &str) -> Option<CFGregorianDate> {
@@ -336,7 +392,8 @@ mod tests {
             minutes: 5,
             seconds: 9.0,
         };
-        let f = |format| format_date(format, &date, 6);
+        let gmt = || ("GMT", long_zone_name(0));
+        let f = |format| format_date(format, &date, 6, gmt());
         assert_eq!(f("yyyy-MM-dd HH:mm:ss"), "2009-07-04 15:05:09");
         assert_eq!(f("M/d/yy h:mm a"), "7/4/09 3:05 PM");
         assert_eq!(f("MMM d, yyyy h:mm:ss a"), "Jul 4, 2009 3:05:09 PM");
