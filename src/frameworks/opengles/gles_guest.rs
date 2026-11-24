@@ -71,6 +71,11 @@ where
         .current_ctx_for_thread(env.current_thread)
         .is_none()
     {
+        // It didn't fall back to OpenGL ES 1, so it can never draw: report
+        // that, rather than show nothing forever.
+        if super::GLES2_REFUSED.load(std::sync::atomic::Ordering::Relaxed) {
+            panic!("App made OpenGL ES calls after OpenGL ES 2.0 was refused");
+        }
         log!(
             "Warning: No EAGLContext for thread {}! Ignoring OpenGL ES call, returning default value.",
             env.current_thread
