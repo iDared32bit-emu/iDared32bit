@@ -2186,6 +2186,8 @@ impl Drop for Environment {
             // A game's keyboard mustn't stay up over the app picker.
             w.stop_text_input_on_exit();
         }
+        // Nor its movie.
+        crate::frameworks::media_player::stop_host_movie();
         if self.threads.is_empty()
             || self
                 .threads

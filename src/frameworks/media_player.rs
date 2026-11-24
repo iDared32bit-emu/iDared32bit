@@ -12,6 +12,7 @@ mod media_picker_controller;
 mod media_playlist;
 mod media_query;
 mod movie_player;
+pub use movie_player::stop_host_movie;
 mod music_player;
 
 pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {

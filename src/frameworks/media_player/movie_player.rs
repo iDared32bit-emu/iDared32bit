@@ -64,6 +64,13 @@ pub extern "C" fn idared_set_movie_player(
     });
 }
 
+/// Closes the host's movie, if one is playing, when the game ends.
+pub fn stop_host_movie() {
+    if let Some(native) = NATIVE_PLAYER.get() {
+        unsafe { (native.stop)() };
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     active_player: Option<id>,
