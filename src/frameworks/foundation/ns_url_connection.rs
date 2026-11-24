@@ -102,6 +102,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     nil
 }
 
+// iPhone OS loads these schemes itself. Offline, such a connection still
+// starts and then fails, as here.
++ (bool)canHandleRequest:(id)request { // NSURLRequest *
+    let url: id = if request == nil { nil } else { msg![env; request URL] };
+    let scheme: id = if url == nil { nil } else { msg![env; url scheme] };
+    if scheme == nil {
+        return false;
+    }
+    let scheme = ns_string::to_rust_string(env, scheme).to_ascii_lowercase();
+    ["http", "https", "ftp", "file", "data"].contains(&scheme.as_str())
+}
+
 + (id)connectionWithRequest:(id)request // NSURLRequest *
                    delegate:(id)delegate {
     let new: id = msg![env; this alloc];
