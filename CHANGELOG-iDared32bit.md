@@ -7,6 +7,17 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 Compatibility:
 
 - Games now show the time and date in the device's time zone, not GMT.
+- Movies that a game plays inside its own screen are now shown there, not full screen.
+- Looping movies now loop, and games can pause and resume movies.
+- Fixed movies that kept playing after a game removed them or after returning to the app picker.
+- Fixed a crash in some games when one movie follows another.
+- More games that need OpenGL ES 2.0 now say so instead of quitting silently.
+- Fixed old screens and text staying visible in some games.
+- Fixed crashes in some games that use local Wi-Fi play or go online.
+- Fixed crashes in some games when saving settings or progress.
+- Fixed crashes when starting some games.
+- Tabs in text are now shown as spaces.
+- Various small fixes.
 
 ## v1.5.4 (2026-11-20)
 
