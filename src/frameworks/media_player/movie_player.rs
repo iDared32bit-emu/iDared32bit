@@ -65,7 +65,8 @@ pub struct State {
     /// create or start a player and await some kind of notification, but can't
     /// handle it if that notification happens immediately. This queue lets us
     /// delay such notifications until the app next returns to the run loop,
-    /// which seems to be late enough.
+    /// which seems to be late enough. Each holds a reference to its player
+    /// until it's posted, so a game can release the player meanwhile.
     pending_notifications: VecDeque<(&'static str, id, Instant)>,
     /// The player whose movie the host is playing, retained until it ends.
     native_player: Option<id>,
@@ -193,6 +194,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     // Act as if loading immediately completed (Spore Origins waits for this),
     // as iPhone OS 3.1 and 3.2+ tell it.
+    retain(env, this);
+    retain(env, this);
     let pending = &mut State::get(env).pending_notifications;
     pending.push_back(
         (MPMoviePlayerContentPreloadDidFinishNotification, this, Instant::now())
@@ -372,6 +375,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             return;
         }
     }
+    retain(env, this);
     State::get(env).pending_notifications.push_back(notif);
 }
 
@@ -390,6 +394,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         let repeats = env.objc.borrow::<MPMoviePlayerControllerHostObject>(this).repeat_mode
             == MPMovieRepeatModeOne;
         if repeats && State::get(env).native_player != Some(this) {
+            retain(env, this);
             State::get(env).pending_notifications.push_back((
                 MPMoviePlayerPlaybackDidFinishNotification,
                 this,
@@ -449,14 +454,14 @@ fn play_natively(env: &mut Environment, this: id) -> bool {
     let Some(&native) = NATIVE_PLAYER.get() else {
         return false;
     };
-    // A stopped movie that hasn't finished closing yet.
+    // A stopped movie that hasn't finished closing yet. Its reference
+    // goes to the notification.
     if let Some(old) = State::get(env).native_player.take() {
         State::get(env).pending_notifications.push_back((
             MPMoviePlayerPlaybackDidFinishNotification,
             old,
             Instant::now(),
         ));
-        release(env, old);
     }
     let host_obj = env.objc.borrow::<MPMoviePlayerControllerHostObject>(this);
     let url = host_obj.content_url;
@@ -506,6 +511,7 @@ pub(super) fn handle_players(env: &mut Environment) {
     let finished = State::get(env)
         .native_player
         .filter(|_| unsafe { (NATIVE_PLAYER.get().unwrap().finished)() });
+    // Its reference goes to the notification.
     if let Some(player) = finished {
         let state = State::get(env);
         state.native_player = None;
@@ -533,8 +539,6 @@ pub(super) fn handle_players(env: &mut Environment) {
         let center: id = msg_class![env; NSNotificationCenter defaultCenter];
         // TODO: should there be some user info attached?
         let _: () = msg![env; center postNotificationName:name object:object];
-    }
-    if let Some(player) = finished {
-        release(env, player);
+        release(env, object);
     }
 }
