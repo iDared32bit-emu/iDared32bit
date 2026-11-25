@@ -5,6 +5,8 @@
  */
 //! `NSData` and `NSMutableData`.
 
+use super::ns_error::NSFileWriteUnknownError;
+use super::ns_file_manager::set_file_error;
 use super::ns_string::{from_rust_string, to_rust_string};
 use super::{NSRange, NSUInteger};
 use crate::frameworks::foundation::ns_keyed_unarchiver::decode_current_data;
@@ -182,6 +184,17 @@ pub const CLASSES: ClassExports = objc_classes! {
         env.mem.bytes_at(host_object.bytes.cast(), host_object.length)
     };
     env.fs.write(GuestPath::new(&file), slice).is_ok()
+}
+
+// The options (atomic, file protection) make no difference here.
+- (bool)writeToFile:(id)path // NSString*
+            options:(NSUInteger)_options
+              error:(MutPtr<id>)error { // NSError**
+    let written: bool = msg![env; this writeToFile:path atomically:true];
+    if !written {
+        set_file_error(env, error, NSFileWriteUnknownError);
+    }
+    written
 }
 
 // The bytes in hex, in groups of four, e.g. "<48656c6c 6f>".

@@ -681,7 +681,7 @@ fn remove_recursively(env: &mut Environment, path: &GuestPath) -> Result<(), FsE
     env.fs.remove(path)
 }
 
-fn set_file_error(env: &mut Environment, error: MutPtr<id>, code: NSInteger) {
+pub fn set_file_error(env: &mut Environment, error: MutPtr<id>, code: NSInteger) {
     if error.is_null() {
         return;
     }
