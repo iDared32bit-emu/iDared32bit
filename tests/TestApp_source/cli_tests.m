@@ -661,6 +661,13 @@ int test_vsnprintf() {
     return -71;
   }
   free(str);
+  // The alternative form keeps the point with no digits after it
+  str = str_format("%#.0f|%#.0e|%#6.0f|%#.f", 3.0, 300.0, 3.0, 2.0);
+  if (strcmp(str, "3.|3.e+02|    3.|2.") != 0) {
+    free(str);
+    return -72;
+  }
+  free(str);
 
   return 0;
 }

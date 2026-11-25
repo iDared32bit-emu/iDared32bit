@@ -185,7 +185,7 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
         // The alternative form makes no difference to %d and %i.
         // TODO: the other specifiers it changes.
         assert!(
-            !alternative_form || matches!(specifier, b'd' | b'i' | b'g'),
+            !alternative_form || matches!(specifier, b'd' | b'i' | b'e' | b'f' | b'g'),
             "TODO: '#' with %{}",
             specifier as char,
         );
@@ -419,7 +419,11 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 let pad_width = pad_width as usize;
                 let precision = precision.unwrap_or(6);
 
-                let formatted = f_format(float, pad_width, pad_char, precision);
+                let formatted = if alternative_form && precision == 0 {
+                    with_point(f_format(float, pad_width.saturating_sub(1), pad_char, 0))
+                } else {
+                    f_format(float, pad_width, pad_char, precision)
+                };
                 res.extend_from_slice(formatted.as_bytes());
             }
             b'e' => {
@@ -428,7 +432,11 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 let pad_width = pad_width as usize;
                 let precision = precision.unwrap_or(6);
 
-                let formatted = e_format(float, pad_width, pad_char, precision);
+                let formatted = if alternative_form && precision == 0 {
+                    with_point(e_format(float, pad_width.saturating_sub(1), pad_char, 0))
+                } else {
+                    e_format(float, pad_width, pad_char, precision)
+                };
                 res.extend_from_slice(formatted.as_bytes());
             }
             b'g' => {
@@ -488,7 +496,11 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 } else {
                     let precision: usize = (P - 1).try_into().unwrap();
 
-                    let formatted = e_format(float, pad_width, pad_char, precision);
+                    let formatted = if alternative_form && precision == 0 {
+                        with_point(e_format(float, pad_width.saturating_sub(1), pad_char, 0))
+                    } else {
+                        e_format(float, pad_width, pad_char, precision)
+                    };
                     res.extend_from_slice(formatted.as_bytes());
                 }
             }
@@ -508,6 +520,17 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
     log_dbg!("=> {:?}", std::str::from_utf8(&res));
 
     res
+}
+
+/// The alternative form's decimal point, for a number formatted with no
+/// digits after it (and one narrower, as the point is added).
+fn with_point(mut formatted: String) -> String {
+    let at = formatted.find('e').unwrap_or(formatted.len());
+    // Not after "inf" or "nan".
+    if formatted[..at].ends_with(|c: char| c.is_ascii_digit()) {
+        formatted.insert(at, '.');
+    }
+    formatted
 }
 
 fn f_format(float: f64, pad_width: usize, pad_char: char, precision: usize) -> String {
