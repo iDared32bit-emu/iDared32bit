@@ -7,6 +7,7 @@
 
 use crate::abi::GuestFunction;
 use crate::dyld::{export_c_func, FunctionExports};
+use crate::environment::ThreadBlock;
 use crate::libc::errno::{EDEADLK, EINVAL, ESRCH};
 use crate::mem::{self, ConstPtr, GuestUSize, MutPtr, MutVoidPtr, Ptr, SafeRead, PAGE_SIZE};
 use crate::{Environment, ThreadId};
@@ -289,6 +290,11 @@ pub fn thread_id_for_pthread(env: &mut Environment, thread: pthread_t) -> Option
         .map(|host_object| host_object.thread_id)
 }
 
+/// Lets the other threads run before this one carries on.
+fn pthread_yield_np(env: &mut Environment) {
+    env.yield_thread(ThreadBlock::NotBlocked);
+}
+
 pub fn pthread_self(env: &mut Environment) -> pthread_t {
     let current_thread = env.current_thread;
     if current_thread == 0 {
@@ -528,6 +534,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_create_suspended_np(_, _, _, _)),
     export_c_func!(pthread_equal(_, _)),
     export_c_func!(pthread_self()),
+    export_c_func!(pthread_yield_np()),
     export_c_func!(pthread_join(_, _)),
     export_c_func!(pthread_exit(_)),
     export_c_func!(pthread_detach(_)),
