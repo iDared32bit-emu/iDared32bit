@@ -924,6 +924,28 @@ int test_NSURLConnection_offline() {
 #endif
 }
 
+int test_NSScanner_scanDouble() {
+  NSScanner *scanner = [NSScanner
+      scannerWithString:[NSString stringWithUTF8String:"  -1.5e2x .25 7. e3"]];
+  double d = 0;
+  float f = 0;
+  if (![scanner scanDouble:&d] || d != -150.0 || [scanner scanLocation] != 8)
+    return -1;
+  // "x" isn't a number, and the scanner doesn't move.
+  if ([scanner scanDouble:&d] || [scanner scanLocation] != 8)
+    return -2;
+  scanner = [NSScanner
+      scannerWithString:[NSString stringWithUTF8String:" .25 7. e3"]];
+  if (![scanner scanFloat:&f] || f != 0.25f)
+    return -3;
+  if (![scanner scanDouble:&d] || d != 7.0 || [scanner scanLocation] != 7)
+    return -4;
+  // An exponent needs digits before it.
+  if ([scanner scanDouble:&d])
+    return -5;
+  return 0;
+}
+
 int test_NSNumber_objCType() {
   // The type a number is stored as, not always the type it was made with.
   struct {
@@ -9307,6 +9329,7 @@ struct {
     FUNC_DEF(test_fcvt),
     FUNC_DEF(test_tempfile),
     FUNC_DEF(test_pipe),
+    FUNC_DEF(test_NSScanner_scanDouble),
 };
 // clang-format on
 

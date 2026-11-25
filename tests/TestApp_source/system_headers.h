@@ -252,6 +252,13 @@ typedef enum {
     remainingRange:(NSRange *)leftover;
 @end
 
+@interface NSScanner : NSObject
++ (instancetype)scannerWithString:(NSString *)string;
+- (NSUInteger)scanLocation;
+- (BOOL)scanFloat:(float *)result;
+- (BOOL)scanDouble:(double *)result;
+@end
+
 @interface NSSortDescriptor : NSObject
 + (instancetype)sortDescriptorWithKey:(NSString *)key
                             ascending:(BOOL)ascending

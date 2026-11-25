@@ -281,9 +281,61 @@ pub const CLASSES: ClassExports = objc_classes! {
     true
 }
 
+- (bool)scanFloat:(MutPtr<f32>)result {
+    let Some(value) = scan_double(env, this) else {
+        return false;
+    };
+    if !result.is_null() {
+        env.mem.write(result, value as f32);
+    }
+    true
+}
+- (bool)scanDouble:(MutPtr<f64>)result {
+    let Some(value) = scan_double(env, this) else {
+        return false;
+    };
+    if !result.is_null() {
+        env.mem.write(result, value);
+    }
+    true
+}
+
 @end
 
 };
+
+/// Scans a decimal number (sign, digits with an optional point, optional
+/// exponent), moving past it. Nothing is scanned if there are no digits.
+fn scan_double(env: &mut Environment, scanner: id) -> Option<f64> {
+    skip_characters(env, scanner);
+    let &NSScannerHostObject { string, pos, .. } = env.objc.borrow(scanner);
+    let left: id = msg![env; string substringFromIndex:pos];
+    let left = to_rust_string(env, left);
+    let bytes = left.as_bytes();
+    let digits = |i: usize| bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let mut mantissa_digits = digits(end);
+    end += mantissa_digits;
+    if bytes.get(end) == Some(&b'.') {
+        let fraction = digits(end + 1);
+        mantissa_digits += fraction;
+        end += 1 + fraction;
+    }
+    if mantissa_digits == 0 {
+        return None;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+        let exponent = digits(end + 1 + sign);
+        if exponent > 0 {
+            end += 1 + sign + exponent;
+        }
+    }
+    // Too big or too small to represent saturates to infinity or zero.
+    let value: f64 = left[..end].parse().unwrap();
+    env.objc.borrow_mut::<NSScannerHostObject>(scanner).pos = pos + end as NSUInteger;
+    Some(value)
+}
 
 // Helper functions, skips characters from `charactersToBeSkipped` set
 fn skip_characters(env: &mut Environment, scanner: id) {
