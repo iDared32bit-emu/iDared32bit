@@ -110,6 +110,10 @@ const POINT_SIZE_ARRAY_STRIDE_OES: GLenum = 0x898B;
 const POINT_SIZE_ARRAY_POINTER_OES: GLenum = 0x898C;
 const POINT_SIZE_ARRAY_BUFFER_BINDING_OES: GLenum = 0x8B9F;
 
+/// GL_OES_read_format's queries, which OpenGL 2.1 lacks.
+const IMPLEMENTATION_COLOR_READ_TYPE_OES: GLenum = 0x8B9A;
+const IMPLEMENTATION_COLOR_READ_FORMAT_OES: GLenum = 0x8B9B;
+
 /// The point size array, from glPointSizePointerOES.
 #[derive(Clone, Copy)]
 struct PointSizeArray {
@@ -983,6 +987,15 @@ impl GLES for GLES1OnGL2<'_> {
         }
         if let Some(value) = self.point_size_array_param(pname) {
             *params = value;
+            return;
+        }
+        // RGBA bytes can always be read, so that's this layer's format.
+        if pname == IMPLEMENTATION_COLOR_READ_FORMAT_OES {
+            *params = gl21::RGBA as GLint;
+            return;
+        }
+        if pname == IMPLEMENTATION_COLOR_READ_TYPE_OES {
+            *params = gl21::UNSIGNED_BYTE as GLint;
             return;
         }
 
