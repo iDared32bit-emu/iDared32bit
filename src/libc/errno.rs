@@ -42,6 +42,7 @@ pub const ECONNREFUSED: i32 = 61;
 pub const ENAMETOOLONG: i32 = 63;
 pub const EHOSTUNREACH: i32 = 65;
 pub const EOVERFLOW: i32 = 84;
+pub const EILSEQ: i32 = 92;
 
 #[derive(Default)]
 pub struct State {

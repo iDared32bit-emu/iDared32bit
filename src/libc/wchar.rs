@@ -7,6 +7,7 @@
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
+use crate::libc::errno::{set_errno, EILSEQ};
 use crate::libc::stdlib::mbstowcs;
 use crate::libc::time::{strftime, tm};
 use crate::mem::{ConstPtr, GuestUSize, MutPtr, MutVoidPtr, Ptr};
@@ -229,6 +230,48 @@ fn mbsrtowcs(
     count
 }
 
+/// The inverse of [mbsrtowcs]: one byte per character, so characters past
+/// 255 can't be converted.
+fn wcsrtombs(
+    env: &mut Environment,
+    dst: MutPtr<u8>,
+    src: MutPtr<ConstPtr<wchar_t>>,
+    len: GuestUSize,
+    _ps: MutVoidPtr,
+) -> GuestUSize {
+    // TODO: support other locales
+    let ctype_locale = setlocale(env, LC_CTYPE, Ptr::null());
+    assert!(is_single_byte_locale(env, ctype_locale));
+
+    let mut s = env.mem.read(src);
+    let mut count = 0;
+    // Without a destination, it only counts, and leaves *src alone.
+    while dst.is_null() || count < len {
+        let c = env.mem.read(s);
+        let Ok(byte) = u8::try_from(c) else {
+            if !dst.is_null() {
+                env.mem.write(src, s);
+            }
+            set_errno(env, EILSEQ);
+            return GuestUSize::MAX; // (size_t)-1
+        };
+        if !dst.is_null() {
+            env.mem.write(dst + count, byte);
+        }
+        if byte == 0 {
+            if !dst.is_null() {
+                env.mem.write(src, Ptr::null());
+            }
+            return count;
+        }
+        count += 1;
+        s += 1;
+    }
+    // Out of room: *src is the next character to convert.
+    env.mem.write(src, s);
+    count
+}
+
 fn wcsftime(
     env: &mut Environment,
     wcs: MutPtr<wchar_t>,
@@ -258,6 +301,7 @@ fn wcsftime(
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(btowc(_)),
     export_c_func!(mbsrtowcs(_, _, _, _)),
+    export_c_func!(wcsrtombs(_, _, _, _)),
     export_c_func!(wctob(_)),
     // Functions shared with string.rs
     export_c_func!(wmemset(_, _, _)),
