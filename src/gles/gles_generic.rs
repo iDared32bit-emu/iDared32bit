@@ -205,6 +205,23 @@ pub trait GLES {
         pointer: *const GLvoid,
     );
 
+    // OES_matrix_palette
+    unsafe fn CurrentPaletteMatrixOES(&mut self, index: GLuint);
+    unsafe fn LoadPaletteFromModelViewMatrixOES(&mut self);
+    unsafe fn MatrixIndexPointerOES(
+        &mut self,
+        size: GLint,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    );
+    unsafe fn WeightPointerOES(
+        &mut self,
+        size: GLint,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    );
     unsafe fn PointSizePointerOES(
         &mut self,
         type_: GLenum,

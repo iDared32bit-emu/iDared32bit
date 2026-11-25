@@ -18,6 +18,8 @@
 //! on macOS. It's also a version supported on various other OSes.
 //! It is therefore a convenient target for our implementation.
 
+mod matrix_palette;
+
 use super::gl21compat_raw as gl21;
 use super::gl21compat_raw::types::*;
 use super::gles11_raw as gles11; // constants only
@@ -436,6 +438,7 @@ pub struct GLES1OnGL2State {
     fixed_point_translation_buffers: [Vec<GLfloat>; ARRAYS.len()],
     point_size_array_enabled: bool,
     point_size_array: PointSizeArray,
+    matrix_palette: matrix_palette::MatrixPalette,
 }
 
 pub struct GLES1OnGL2Context {
@@ -463,6 +466,7 @@ impl GLESContext for GLES1OnGL2Context {
                     pointer: std::ptr::null(),
                     buffer_binding: 0,
                 },
+                matrix_palette: Default::default(),
             },
             is_loaded: false,
         })
@@ -540,6 +544,39 @@ impl GLES1OnGL2<'_> {
             POINT_SIZE_ARRAY_BUFFER_BINDING_OES => Some(array.buffer_binding as GLint),
             _ => None,
         }
+    }
+
+    /// The matrix palette's index or weight array, by its name.
+    fn matrix_palette_array(&mut self, array: GLenum) -> Option<&mut matrix_palette::Array> {
+        let palette = &mut self.state.matrix_palette;
+        match array {
+            gles11::MATRIX_INDEX_ARRAY_OES => Some(&mut palette.indices),
+            gles11::WEIGHT_ARRAY_OES => Some(&mut palette.weights),
+            _ => None,
+        }
+    }
+
+    /// Sets the matrix palette's index or weight array.
+    unsafe fn set_matrix_palette_array(
+        &mut self,
+        array: GLenum,
+        size: GLint,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    ) {
+        if !(1..=matrix_palette::MAX_VERTEX_UNITS).contains(&size) || stride < 0 {
+            self.state.pending_error = Some(gl21::INVALID_VALUE);
+            return;
+        }
+        let mut buffer_binding: GLint = 0;
+        gl21::GetIntegerv(gl21::ARRAY_BUFFER_BINDING, &mut buffer_binding);
+        let palette_array = self.matrix_palette_array(array).unwrap();
+        palette_array.size = size;
+        palette_array.type_ = type_;
+        palette_array.stride = stride;
+        palette_array.pointer = pointer;
+        palette_array.buffer_binding = buffer_binding as GLuint;
     }
 
     /// Whether a draw call needs per-point sizes, which OpenGL 2.1's fixed
@@ -864,6 +901,10 @@ impl GLES for GLES1OnGL2<'_> {
         gl21::GetError()
     }
     unsafe fn Enable(&mut self, cap: GLenum) {
+        if cap == gles11::MATRIX_PALETTE_OES {
+            self.state.matrix_palette.enabled = true;
+            return;
+        }
         if ARRAYS.iter().any(|&ArrayInfo { name, .. }| name == cap) {
             log_dbg!("Tolerating glEnable({:#x}) of client state", cap);
         } else if cap == gl21::PERSPECTIVE_CORRECTION_HINT
@@ -884,12 +925,26 @@ impl GLES for GLES1OnGL2<'_> {
         if cap == POINT_SIZE_ARRAY_OES {
             return self.state.point_size_array_enabled.into();
         }
+        if [
+            gles11::MATRIX_PALETTE_OES,
+            gles11::MATRIX_INDEX_ARRAY_OES,
+            gles11::WEIGHT_ARRAY_OES,
+        ]
+        .contains(&cap)
+        {
+            let value = self.state.matrix_palette.param(cap).unwrap();
+            return (value != 0).into();
+        }
         assert!(
             CAPABILITIES.contains(&cap) || ARRAYS.iter().any(|&ArrayInfo { name, .. }| name == cap)
         );
         gl21::IsEnabled(cap)
     }
     unsafe fn Disable(&mut self, cap: GLenum) {
+        if cap == gles11::MATRIX_PALETTE_OES {
+            self.state.matrix_palette.enabled = false;
+            return;
+        }
         if CAPABILITIES.contains(&cap) {
             log_dbg!("glDisable{:#x}", cap);
         } else if ARRAYS.iter().any(|&ArrayInfo { name, .. }| name == cap) {
@@ -911,6 +966,10 @@ impl GLES for GLES1OnGL2<'_> {
             self.state.point_size_array_enabled = true;
             return;
         }
+        if let Some(palette_array) = self.matrix_palette_array(array) {
+            palette_array.enabled = true;
+            return;
+        }
         if CAPABILITIES.contains(&array) {
             log_dbg!(
                 "Tolerating glEnableClientState({:#x}) of a capability",
@@ -924,6 +983,10 @@ impl GLES for GLES1OnGL2<'_> {
     unsafe fn DisableClientState(&mut self, array: GLenum) {
         if array == POINT_SIZE_ARRAY_OES {
             self.state.point_size_array_enabled = false;
+            return;
+        }
+        if let Some(palette_array) = self.matrix_palette_array(array) {
+            palette_array.enabled = false;
             return;
         }
         if CAPABILITIES.contains(&array) {
@@ -940,7 +1003,10 @@ impl GLES for GLES1OnGL2<'_> {
         if self.reject_es2_only_get_param("glGetBooleanv", pname) {
             return;
         }
-        if let Some(value) = self.point_size_array_param(pname) {
+        if let Some(value) = self
+            .point_size_array_param(pname)
+            .or_else(|| self.state.matrix_palette.param(pname))
+        {
             *params = (value != 0).into();
             return;
         }
@@ -969,7 +1035,10 @@ impl GLES for GLES1OnGL2<'_> {
         if self.reject_es2_only_get_param("glGetFloatv", pname) {
             return;
         }
-        if let Some(value) = self.point_size_array_param(pname) {
+        if let Some(value) = self
+            .point_size_array_param(pname)
+            .or_else(|| self.state.matrix_palette.param(pname))
+        {
             *params = value as GLfloat;
             return;
         }
@@ -985,7 +1054,10 @@ impl GLES for GLES1OnGL2<'_> {
         if self.reject_es2_only_get_param("glGetIntegerv", pname) {
             return;
         }
-        if let Some(value) = self.point_size_array_param(pname) {
+        if let Some(value) = self
+            .point_size_array_param(pname)
+            .or_else(|| self.state.matrix_palette.param(pname))
+        {
             *params = value;
             return;
         }
@@ -1021,6 +1093,14 @@ impl GLES for GLES1OnGL2<'_> {
     unsafe fn GetPointerv(&mut self, pname: GLenum, params: *mut *const GLvoid) {
         if pname == POINT_SIZE_ARRAY_POINTER_OES {
             *params = self.state.point_size_array.pointer;
+            return;
+        }
+        if pname == gles11::MATRIX_INDEX_ARRAY_POINTER_OES {
+            *params = self.state.matrix_palette.indices.pointer;
+            return;
+        }
+        if pname == gles11::WEIGHT_ARRAY_POINTER_OES {
+            *params = self.state.matrix_palette.weights.pointer;
             return;
         }
         assert!(ARRAYS
@@ -1552,6 +1632,46 @@ impl GLES for GLES1OnGL2<'_> {
         }
     }
 
+    // OES_matrix_palette
+    unsafe fn CurrentPaletteMatrixOES(&mut self, index: GLuint) {
+        if index as usize >= matrix_palette::MAX_PALETTE_MATRICES {
+            self.state.pending_error = Some(gl21::INVALID_VALUE);
+            return;
+        }
+        self.state.matrix_palette.current = index as usize;
+    }
+    unsafe fn LoadPaletteFromModelViewMatrixOES(&mut self) {
+        self.state.matrix_palette.load_from_modelview();
+    }
+    unsafe fn MatrixIndexPointerOES(
+        &mut self,
+        size: GLint,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    ) {
+        if type_ != gl21::UNSIGNED_BYTE {
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
+            return;
+        }
+        let array = gles11::MATRIX_INDEX_ARRAY_OES;
+        self.set_matrix_palette_array(array, size, type_, stride, pointer);
+    }
+    unsafe fn WeightPointerOES(
+        &mut self,
+        size: GLint,
+        type_: GLenum,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    ) {
+        if type_ != gl21::FLOAT && type_ != gles11::FIXED {
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
+            return;
+        }
+        let array = gles11::WEIGHT_ARRAY_OES;
+        self.set_matrix_palette_array(array, size, type_, stride, pointer);
+    }
+
     unsafe fn PointSizePointerOES(
         &mut self,
         type_: GLenum,
@@ -1596,12 +1716,21 @@ impl GLES for GLES1OnGL2<'_> {
         });
 
         let fixed_point_arrays_state_backup = self.translate_fixed_point_arrays(first, count);
+        let skinning = if self.state.matrix_palette.enabled {
+            assert!(first >= 0 && count >= 0);
+            let vertices: Vec<usize> = (first as usize..(first + count) as usize).collect();
+            self.state.matrix_palette.begin_skinning(&vertices)
+        } else {
+            None
+        };
 
         if let Some((vertices, sizes)) = point_sizes {
             self.draw_points_with_sizes(&vertices, &sizes);
         } else {
             gl21::DrawArrays(mode, first, count);
         }
+
+        self.state.matrix_palette.end_skinning(skinning);
 
         self.restore_fixed_point_arrays(fixed_point_arrays_state_backup);
     }
@@ -1623,6 +1752,11 @@ impl GLES for GLES1OnGL2<'_> {
         ]
         .contains(&mode));
         assert!(type_ == gl21::UNSIGNED_BYTE || type_ == gl21::UNSIGNED_SHORT);
+        let palette_vertices = self
+            .state
+            .matrix_palette
+            .enabled
+            .then(|| self.read_indices(count, type_, indices));
         let point_sizes = self.uses_point_size_array(mode).then(|| {
             let vertices = self.read_indices(count, type_, indices);
             let sizes = self.point_sizes(&vertices);
@@ -1696,11 +1830,16 @@ impl GLES for GLES1OnGL2<'_> {
             None
         };
 
+        let skinning = palette_vertices
+            .and_then(|vertices| self.state.matrix_palette.begin_skinning(&vertices));
+
         if let Some((vertices, sizes)) = point_sizes {
             self.draw_points_with_sizes(&vertices, &sizes);
         } else {
             gl21::DrawElements(mode, count, type_, indices);
         }
+
+        self.state.matrix_palette.end_skinning(skinning);
 
         if let Some(fixed_point_arrays_state_backup) = fixed_point_arrays_state_backup {
             self.restore_fixed_point_arrays(fixed_point_arrays_state_backup);
@@ -2217,6 +2356,10 @@ impl GLES for GLES1OnGL2<'_> {
 
     // Matrix stack operations
     unsafe fn MatrixMode(&mut self, mode: GLenum) {
+        self.state.matrix_palette.mode = mode == gles11::MATRIX_PALETTE_OES;
+        if self.state.matrix_palette.mode {
+            return;
+        }
         if mode == gl21::MODELVIEW_MATRIX {
             log_dbg!("Tolerating glMatrixMode({:#x}) of unsupported mode", mode);
         } else {
@@ -2225,26 +2368,39 @@ impl GLES for GLES1OnGL2<'_> {
         gl21::MatrixMode(mode);
     }
     unsafe fn LoadIdentity(&mut self) {
-        gl21::LoadIdentity();
+        self.state.matrix_palette.matrix_op(|| gl21::LoadIdentity());
     }
     unsafe fn LoadMatrixf(&mut self, m: *const GLfloat) {
-        gl21::LoadMatrixf(m);
+        self.state.matrix_palette.matrix_op(|| gl21::LoadMatrixf(m));
     }
     unsafe fn LoadMatrixx(&mut self, m: *const GLfixed) {
         let matrix = matrix_fixed_to_float(m);
-        gl21::LoadMatrixf(matrix.as_ptr());
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::LoadMatrixf(matrix.as_ptr()));
     }
     unsafe fn MultMatrixf(&mut self, m: *const GLfloat) {
-        gl21::MultMatrixf(m);
+        self.state.matrix_palette.matrix_op(|| gl21::MultMatrixf(m));
     }
     unsafe fn MultMatrixx(&mut self, m: *const GLfixed) {
         let matrix = matrix_fixed_to_float(m);
-        gl21::MultMatrixf(matrix.as_ptr());
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::MultMatrixf(matrix.as_ptr()));
     }
+    // The palette has no stack: its depth is one.
     unsafe fn PushMatrix(&mut self) {
+        if self.state.matrix_palette.mode {
+            self.state.pending_error = Some(gl21::STACK_OVERFLOW);
+            return;
+        }
         gl21::PushMatrix();
     }
     unsafe fn PopMatrix(&mut self) {
+        if self.state.matrix_palette.mode {
+            self.state.pending_error = Some(gl21::STACK_UNDERFLOW);
+            return;
+        }
         gl21::PopMatrix();
     }
     unsafe fn Orthof(
@@ -2256,14 +2412,16 @@ impl GLES for GLES1OnGL2<'_> {
         near: GLfloat,
         far: GLfloat,
     ) {
-        gl21::Ortho(
-            left.into(),
-            right.into(),
-            bottom.into(),
-            top.into(),
-            near.into(),
-            far.into(),
-        );
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Ortho(
+                left.into(),
+                right.into(),
+                bottom.into(),
+                top.into(),
+                near.into(),
+                far.into(),
+            )
+        });
     }
     unsafe fn Orthox(
         &mut self,
@@ -2274,14 +2432,16 @@ impl GLES for GLES1OnGL2<'_> {
         near: GLfixed,
         far: GLfixed,
     ) {
-        gl21::Ortho(
-            fixed_to_float(left).into(),
-            fixed_to_float(right).into(),
-            fixed_to_float(bottom).into(),
-            fixed_to_float(top).into(),
-            fixed_to_float(near).into(),
-            fixed_to_float(far).into(),
-        );
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Ortho(
+                fixed_to_float(left).into(),
+                fixed_to_float(right).into(),
+                fixed_to_float(bottom).into(),
+                fixed_to_float(top).into(),
+                fixed_to_float(near).into(),
+                fixed_to_float(far).into(),
+            )
+        });
     }
     unsafe fn Frustumf(
         &mut self,
@@ -2292,14 +2452,16 @@ impl GLES for GLES1OnGL2<'_> {
         near: GLfloat,
         far: GLfloat,
     ) {
-        gl21::Frustum(
-            left.into(),
-            right.into(),
-            bottom.into(),
-            top.into(),
-            near.into(),
-            far.into(),
-        );
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Frustum(
+                left.into(),
+                right.into(),
+                bottom.into(),
+                top.into(),
+                near.into(),
+                far.into(),
+            )
+        });
     }
     unsafe fn Frustumx(
         &mut self,
@@ -2310,37 +2472,51 @@ impl GLES for GLES1OnGL2<'_> {
         near: GLfixed,
         far: GLfixed,
     ) {
-        gl21::Frustum(
-            fixed_to_float(left).into(),
-            fixed_to_float(right).into(),
-            fixed_to_float(bottom).into(),
-            fixed_to_float(top).into(),
-            fixed_to_float(near).into(),
-            fixed_to_float(far).into(),
-        );
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Frustum(
+                fixed_to_float(left).into(),
+                fixed_to_float(right).into(),
+                fixed_to_float(bottom).into(),
+                fixed_to_float(top).into(),
+                fixed_to_float(near).into(),
+                fixed_to_float(far).into(),
+            )
+        });
     }
     unsafe fn Rotatef(&mut self, angle: GLfloat, x: GLfloat, y: GLfloat, z: GLfloat) {
-        gl21::Rotatef(angle, x, y, z);
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::Rotatef(angle, x, y, z));
     }
     unsafe fn Rotatex(&mut self, angle: GLfixed, x: GLfixed, y: GLfixed, z: GLfixed) {
-        gl21::Rotatef(
-            fixed_to_float(angle),
-            fixed_to_float(x),
-            fixed_to_float(y),
-            fixed_to_float(z),
-        );
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Rotatef(
+                fixed_to_float(angle),
+                fixed_to_float(x),
+                fixed_to_float(y),
+                fixed_to_float(z),
+            )
+        });
     }
     unsafe fn Scalef(&mut self, x: GLfloat, y: GLfloat, z: GLfloat) {
-        gl21::Scalef(x, y, z);
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::Scalef(x, y, z));
     }
     unsafe fn Scalex(&mut self, x: GLfixed, y: GLfixed, z: GLfixed) {
-        gl21::Scalef(fixed_to_float(x), fixed_to_float(y), fixed_to_float(z));
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::Scalef(fixed_to_float(x), fixed_to_float(y), fixed_to_float(z)));
     }
     unsafe fn Translatef(&mut self, x: GLfloat, y: GLfloat, z: GLfloat) {
-        gl21::Translatef(x, y, z);
+        self.state
+            .matrix_palette
+            .matrix_op(|| gl21::Translatef(x, y, z));
     }
     unsafe fn Translatex(&mut self, x: GLfixed, y: GLfixed, z: GLfixed) {
-        gl21::Translatef(fixed_to_float(x), fixed_to_float(y), fixed_to_float(z));
+        self.state.matrix_palette.matrix_op(|| {
+            gl21::Translatef(fixed_to_float(x), fixed_to_float(y), fixed_to_float(z))
+        });
     }
 
     // OES_framebuffer_object -> EXT_framebuffer_object
