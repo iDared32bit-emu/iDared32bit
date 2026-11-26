@@ -7004,6 +7004,27 @@ int test_NSString_stringByReplacingOccurrencesOfString_options_range() {
   return 0;
 }
 
+int test_NSString_stringByReplacingCharactersInRange() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSString *str = [NSString stringWithUTF8String:"hello world"];
+  NSString *rep = [NSString stringWithUTF8String:"there"];
+  NSString *res = [str stringByReplacingCharactersInRange:NSMakeRange(6, 5)
+                                               withString:rep];
+  if (![res isEqualToString:[NSString stringWithUTF8String:"hello there"]]) {
+    [pool drain];
+    return -1;
+  }
+  res = [str stringByReplacingCharactersInRange:NSMakeRange(0, 0)
+                                     withString:rep];
+  if (![res
+          isEqualToString:[NSString stringWithUTF8String:"therehello world"]]) {
+    [pool drain];
+    return -2;
+  }
+  [pool drain];
+  return 0;
+}
+
 int test_CGLayer() {
   uint8_t pixels[8 * 8 * 4];
   memset(pixels, 0, sizeof(pixels));
@@ -9356,6 +9377,7 @@ struct {
     FUNC_DEF(test_NSMutableString_insertString_atIndex),
     FUNC_DEF(test_NSString_stringByReplacingOccurrencesOfString),
     FUNC_DEF(test_NSString_stringByReplacingOccurrencesOfString_options_range),
+    FUNC_DEF(test_NSString_stringByReplacingCharactersInRange),
     FUNC_DEF(test_NSString_compare_options),
     FUNC_DEF(test_NSURL_query),
     FUNC_DEF(test_NSString_pathWithComponents),

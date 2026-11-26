@@ -1189,6 +1189,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; res stringByAppendingString:right]
 }
 
+- (id)stringByReplacingCharactersInRange:(NSRange)range
+                              withString:(id)replacement { // NSString*
+    let loc = range.location;
+    let left: id = msg![env; this substringToIndex:loc];
+    let right: id = msg![env; this substringFromIndex:(loc + range.length)];
+    let res: id = msg![env; left stringByAppendingString:replacement];
+    msg![env; res stringByAppendingString:right]
+}
+
 - (id)stringByAppendingString:(id)other { // NSString*
     assert!(other != nil); // TODO: raise exception
 

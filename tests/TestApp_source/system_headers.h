@@ -232,6 +232,8 @@ typedef enum {
                                            options:
                                                (NSStringCompareOptions)options
                                              range:(NSRange)range;
+- (NSString *)stringByReplacingCharactersInRange:(NSRange)range
+                                      withString:(NSString *)replacement;
 - (BOOL)isEqualToString:(NSString *)other;
 - (NSComparisonResult)compare:(NSString *)other
                       options:(NSStringCompareOptions)mask;
