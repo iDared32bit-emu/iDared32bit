@@ -626,6 +626,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host_obj = env.objc.borrow_mut::<UIViewHostObject>(this);
     if std::mem::take(&mut host_obj.needs_layout) {
         () = msg![env; this layoutSubviews];
+        // As on iOS, adding subviews while laying out doesn't make the view
+        // lay out again (else tables and bars did so every frame).
+        env.objc.borrow_mut::<UIViewHostObject>(this).needs_layout = false;
     }
     let subviews = env.objc.borrow::<UIViewHostObject>(this).subviews.clone();
     // Laying out one could remove another.
