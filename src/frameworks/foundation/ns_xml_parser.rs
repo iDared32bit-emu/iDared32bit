@@ -257,6 +257,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     true
 }
 
+// `parse` stops on malformed XML (a TODO), so a game only gets here after a
+// parse that succeeded.
+- (id)parserError {
+    nil
+}
+
 - (())dealloc {
     let &NSXMLParserHostObject { data, .. } = env.objc.borrow(this);
     release(env, data);
