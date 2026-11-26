@@ -35,8 +35,9 @@ fn CFDictionaryCreateMutable(
     value_callbacks: ConstPtr<CFDictionaryValueCallBacks>,
 ) -> CFMutableDictionaryRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
-                                                                                              // A capacity is only a limit correct code stays within, so a dictionary
-                                                                                              // that can grow behaves the same.
+
+    // A capacity is only a limit correct code stays within, so a dictionary
+    // that can grow behaves the same.
     assert!(capacity >= 0);
 
     let new = msg_class![env; _touchHLE_NSMutableDictionary_non_retaining alloc];
