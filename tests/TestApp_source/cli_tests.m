@@ -7107,6 +7107,44 @@ done:
   return res;
 }
 
+// How many pixels a triangle's diagonal edge leaves partly covered.
+static int triangle_edge_pixels(CGContextRef c, uint8_t *pixels) {
+  memset(pixels, 0, 8 * 8 * 4);
+  CGContextMoveToPoint(c, 0, 0);
+  CGContextAddLineToPoint(c, 8, 0);
+  CGContextAddLineToPoint(c, 0, 8);
+  CGContextClosePath(c);
+  CGContextFillPath(c);
+  int partial = 0;
+  for (int i = 0; i < 8 * 8; i++) {
+    if (pixels[i * 4 + 3] != 0 && pixels[i * 4 + 3] != 255)
+      partial++;
+  }
+  return partial;
+}
+
+int test_CGContext_shouldAntialias() {
+  uint8_t pixels[8 * 8 * 4];
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 8, 8, 8, 8 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  int res = 0;
+  if (triangle_edge_pixels(c, pixels) == 0)
+    res = -1;
+  // Part of the graphics state.
+  CGContextSaveGState(c);
+  CGContextSetShouldAntialias(c, false);
+  if (res == 0 && triangle_edge_pixels(c, pixels) != 0)
+    res = -2;
+  CGContextRestoreGState(c);
+  if (res == 0 && triangle_edge_pixels(c, pixels) == 0)
+    res = -3;
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return res;
+}
+
 // Each shape is symmetric top to bottom, so the result doesn't depend on
 // which way up the bitmap's rows are.
 int test_CGContext_paths() {
@@ -9284,6 +9322,7 @@ struct {
     FUNC_DEF(test_CFURLHasDirectoryPath),
     FUNC_DEF(test_CGImage_JPEG),
     FUNC_DEF(test_CGContext_paths),
+    FUNC_DEF(test_CGContext_shouldAntialias),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),

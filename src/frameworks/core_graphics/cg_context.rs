@@ -136,6 +136,7 @@ type ContextState = (
     CGColorSpaceModel,                    // fill color space
     CGColorSpaceModel,                    // stroke color space
     Option<Rc<tiny_skia::Mask>>,          // clip
+    bool,                                 // should antialias
 );
 
 pub(super) struct CGContextHostObject {
@@ -159,6 +160,8 @@ pub(super) struct CGContextHostObject {
     pub(super) stroke_color_space: CGColorSpaceModel,
     /// What drawing is limited to, in device space, if anything.
     pub(super) clip: Option<Rc<tiny_skia::Mask>>,
+    /// Whether paths are drawn with smooth edges.
+    pub(super) should_antialias: bool,
     /// The current path, in device space: the transform is applied as points
     /// are added, as on iOS. It isn't part of the graphics state.
     pub(super) path: PathBuilder,
@@ -510,6 +513,7 @@ fn CGContextSaveGState(env: &mut Environment, context: CGContextRef) {
         host_obj.fill_color_space,
         host_obj.stroke_color_space,
         host_obj.clip.clone(),
+        host_obj.should_antialias,
     ));
     CGFontRetain(env, env.objc.borrow::<CGContextHostObject>(context).font);
 }
@@ -533,6 +537,14 @@ fn CGContextRestoreGState(env: &mut Environment, context: CGContextRef) {
     host_obj.fill_color_space = state.7;
     host_obj.stroke_color_space = state.8;
     host_obj.clip = state.9;
+    host_obj.should_antialias = state.10;
+}
+
+// Only paths follow it: rects and ellipses aren't antialiased yet.
+fn CGContextSetShouldAntialias(env: &mut Environment, context: CGContextRef, should: bool) {
+    env.objc
+        .borrow_mut::<CGContextHostObject>(context)
+        .should_antialias = should;
 }
 
 fn CGContextSetInterpolationQuality(
@@ -967,6 +979,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextRestoreGState(_)),
     export_c_func!(CGContextSetInterpolationQuality(_, _)),
     export_c_func!(CGContextSetRenderingIntent(_, _)),
+    export_c_func!(CGContextSetShouldAntialias(_, _)),
     export_c_func!(CGContextSetAllowsAntialiasing(_, _)),
     export_c_func!(CGContextSetShouldSmoothFonts(_, _)),
     export_c_func!(CGContextSetAlpha(_, _)),

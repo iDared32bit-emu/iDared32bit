@@ -110,6 +110,7 @@ pub fn CGBitmapContextCreate(
         stroke_color_space: kCGColorSpaceModelMonochrome,
         path: tiny_skia::PathBuilder::new(),
         clip: None,
+        should_antialias: true,
     };
     let isa = env
         .objc
@@ -898,11 +899,12 @@ pub(super) fn draw_path(
     stroke: bool,
 ) {
     let host_obj = env.objc.borrow::<CGContextHostObject>(context);
-    let (transform, line_width, line_cap, stroke_color) = (
+    let (transform, line_width, line_cap, stroke_color, anti_alias) = (
         host_obj.transform,
         host_obj.line_width,
         host_obj.line_cap,
         host_obj.rgb_stroke_color,
+        host_obj.should_antialias,
     );
     let mut drawer = CGBitmapContextDrawer::new(&env.objc, &mut env.mem, context);
     let Some(mut mask) = tiny_skia::Mask::new(drawer.width(), drawer.height()) else {
@@ -939,7 +941,7 @@ pub(super) fn draw_path(
     mask.fill_path(
         &path,
         tiny_skia::FillRule::Winding,
-        /* anti_alias: */ true,
+        anti_alias,
         tiny_skia::Transform::identity(),
     );
     drawer.fill_mask(&mask, color);

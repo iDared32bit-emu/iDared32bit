@@ -755,6 +755,8 @@ void CGContextAddEllipseInRect(CGContextRef c, CGRect rect);
 void CGContextAddArcToPoint(CGContextRef c, CGFloat x1, CGFloat y1, CGFloat x2,
                             CGFloat y2, CGFloat radius);
 void CGContextClosePath(CGContextRef c);
+void CGContextAddLineToPoint(CGContextRef c, CGFloat x, CGFloat y);
+void CGContextSetShouldAntialias(CGContextRef c, bool should);
 void CGContextFillPath(CGContextRef c);
 void CGContextSetRGBStrokeColor(CGContextRef c, CGFloat r, CGFloat g, CGFloat b,
                                 CGFloat a);
