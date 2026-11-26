@@ -31,6 +31,7 @@ const UIControlEventTouchDragEnter: UIControlEvents = 1 << 4;
 const UIControlEventTouchDragExit: UIControlEvents = 1 << 5;
 pub const UIControlEventTouchUpInside: UIControlEvents = 1 << 6;
 const UIControlEventTouchUpOutside: UIControlEvents = 1 << 7;
+const UIControlEventTouchCancel: UIControlEvents = 1 << 8;
 pub const UIControlEventValueChanged: UIControlEvents = 1 << 12;
 pub const UIControlEventEditingDidBegin: UIControlEvents = 1 << 16;
 pub const UIControlEventEditingChanged: UIControlEvents = 1 << 17;
@@ -308,6 +309,21 @@ pub const CLASSES: ClassExports = objc_classes! {
         true => UIControlEventTouchUpInside,
         false => UIControlEventTouchUpOutside,
     });
+}
+// A gesture recognizer took the touch: no touch-up action.
+- (())touchesCancelled:(id)touches // NSSet* of UITouch*
+             withEvent:(id)event { // UIEvent*
+    let tracked_touch = env.objc.borrow::<UIControlHostObject>(this).tracked_touch;
+    if tracked_touch == nil || !msg![env; touches containsObject:tracked_touch] {
+        return;
+    }
+    () = msg![env; this cancelTrackingWithEvent:event];
+    release(env, tracked_touch);
+    let host_obj = env.objc.borrow_mut::<UIControlHostObject>(this);
+    host_obj.tracked_touch = nil;
+    host_obj.tracking = false;
+    () = msg![env; this setHighlighted:false];
+    send_actions(env, this, event, UIControlEventTouchCancel);
 }
 
 - (())addTarget:(id)target
