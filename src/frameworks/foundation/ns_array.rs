@@ -41,6 +41,21 @@ pub(super) struct ArrayHostObject {
 }
 impl HostObject for ArrayHostObject {}
 
+/// `objectAtIndex:`, raising NSRangeException past the end, as iOS does.
+fn object_at_index(env: &mut Environment, this: id, index: NSUInteger) -> id {
+    let array = &env.objc.borrow::<ArrayHostObject>(this).array;
+    if let Some(&object) = array.get(index as usize) {
+        return object;
+    }
+    let reason = format!(
+        "*** -[NSCFArray objectAtIndex:]: index ({}) beyond bounds ({})",
+        index,
+        array.len(),
+    );
+    super::ns_exception::raise(env, "NSRangeException", reason);
+    nil
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -522,8 +537,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<ArrayHostObject>(this).array.len().try_into().unwrap()
 }
 - (id)objectAtIndex:(NSUInteger)index {
-    // TODO: throw real exception rather than panic if out-of-bounds?
-    env.objc.borrow::<ArrayHostObject>(this).array[index as usize]
+    object_at_index(env, this, index)
 }
 
 - (id)description {
@@ -749,8 +763,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<ArrayHostObject>(this).array.len().try_into().unwrap()
 }
 - (id)objectAtIndex:(NSUInteger)index {
-    // TODO: throw real exception rather than panic if out-of-bounds?
-    env.objc.borrow::<ArrayHostObject>(this).array[index as usize]
+    object_at_index(env, this, index)
 }
 
 - (id)description {

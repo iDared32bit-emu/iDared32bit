@@ -21,6 +21,20 @@ struct NSExceptionHostObject {
 }
 impl HostObject for NSExceptionHostObject {}
 
+/// Raises an NSException from host code, as Foundation does. The caller
+/// should return right after: if the game catches it, this returns while
+/// the guest unwinds.
+pub fn raise(env: &mut Environment, name: &str, reason: String) {
+    let name = from_rust_string(env, name.to_string());
+    let name = autorelease(env, name);
+    let reason = from_rust_string(env, reason);
+    let reason = autorelease(env, reason);
+    let exception: id = msg_class![env; NSException exceptionWithName:name
+                                                               reason:reason
+                                                             userInfo:nil];
+    objc_exception_throw(env, exception);
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
