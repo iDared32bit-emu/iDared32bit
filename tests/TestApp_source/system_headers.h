@@ -429,6 +429,16 @@ typedef enum {
 - (NSString *)description;
 @end
 
+@interface NSPropertyListSerialization : NSObject
++ (NSData *)dataFromPropertyList:(id)plist
+                          format:(NSUInteger)format
+                errorDescription:(NSString **)errorString;
++ (id)propertyListFromData:(NSData *)data
+          mutabilityOption:(NSUInteger)opt
+                    format:(NSUInteger *)format
+          errorDescription:(NSString **)errorString;
+@end
+
 @interface NSCoder : NSObject
 - (BOOL)allowsKeyedCoding;
 - (void)encodeBytes:(const uint8_t *)bytes

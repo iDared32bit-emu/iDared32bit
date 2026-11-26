@@ -7163,6 +7163,34 @@ int test_UIGraphicsImageContext() {
   return res;
 }
 
+int test_NSPropertyListSerialization() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSString *key = [NSString stringWithUTF8String:"level"];
+  NSString *value = [NSString stringWithUTF8String:"2"];
+  NSDictionary *dict =
+      [NSDictionary dictionaryWithObjects:[NSArray arrayWithObjects:value, nil]
+                                  forKeys:[NSArray arrayWithObjects:key, nil]];
+  NSString *error = nil;
+  NSData *data = [NSPropertyListSerialization dataFromPropertyList:dict
+                                                            format:200
+                                                  errorDescription:&error];
+  int res = 0;
+  if (data == nil || error != nil) {
+    res = -1;
+  } else {
+    NSUInteger format = 0;
+    NSDictionary *back =
+        [NSPropertyListSerialization propertyListFromData:data
+                                         mutabilityOption:0
+                                                   format:&format
+                                         errorDescription:&error];
+    if (format != 200 || ![back isEqualToDictionary:dict])
+      res = -2;
+  }
+  [pool drain];
+  return res;
+}
+
 int test_UIProgressView() {
   UIProgressView *view =
       [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 40, 9)];
@@ -9417,6 +9445,7 @@ struct {
     FUNC_DEF(test_CGContext_shouldAntialias),
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
+    FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),
