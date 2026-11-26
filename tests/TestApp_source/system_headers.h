@@ -1006,6 +1006,12 @@ typedef enum {
 - (void)setHidden:(BOOL)hidden;
 - (CALayer *)layer;
 @end
+
+@interface UIProgressView : UIView
+- (float)progress;
+- (void)setProgress:(float)progress;
+- (void)drawRect:(CGRect)rect;
+@end
 @interface UIWindow : UIView
 - (void)makeKeyAndVisible;
 - (CGPoint)convertPoint:(CGPoint)point fromWindow:(UIWindow *)window;

@@ -7163,6 +7163,32 @@ int test_UIGraphicsImageContext() {
   return res;
 }
 
+int test_UIProgressView() {
+  UIProgressView *view =
+      [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 40, 9)];
+  [view setProgress:2];
+  if ([view progress] != 1)
+    return -1;
+  [view setProgress:0.5];
+  UIGraphicsBeginImageContext(CGSizeMake(40, 9));
+  [view drawRect:[view bounds]];
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  [view release];
+  CFDataRef data =
+      CGDataProviderCopyData(CGImageGetDataProvider([image CGImage]));
+  // The middle row: the filled half is blue, the rest is the white track.
+  const uint8_t *filled = CFDataGetBytePtr(data) + (4 * 40 + 10) * 4;
+  const uint8_t *empty = CFDataGetBytePtr(data) + (4 * 40 + 30) * 4;
+  int res = 0;
+  if (filled[2] < 200 || filled[0] > 100)
+    res = -2;
+  else if (empty[0] != 255 || empty[2] != 255)
+    res = -3;
+  CFRelease(data);
+  return res;
+}
+
 // How many pixels a triangle's diagonal edge leaves partly covered.
 static int triangle_edge_pixels(CGContextRef c, uint8_t *pixels) {
   memset(pixels, 0, 8 * 8 * 4);
@@ -9381,6 +9407,7 @@ struct {
     FUNC_DEF(test_CGContext_paths),
     FUNC_DEF(test_CGContext_shouldAntialias),
     FUNC_DEF(test_UIGraphicsImageContext),
+    FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),
