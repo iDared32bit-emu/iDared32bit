@@ -1504,6 +1504,19 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (NSInteger)integerValue {
     msg![env; this intValue]
 }
+- (bool)boolValue {
+    let string = to_rust_string(env, this);
+    let string = string.trim_start_matches(|c: char| {
+        c.is_ascii_whitespace() || c == '-' || c == '+' || c == '0'
+    });
+
+    let matching_values = "YyTt123456789";
+    string.chars()
+        .next()
+        .map(|c| matching_values.contains(c))
+        .unwrap_or(false)
+}
+
 - (i32)intValue {
     // INT_MAX or INT_MIN on overflow.
     let value = integer_value(&to_rust_string(env, this));
@@ -1803,19 +1816,6 @@ pub const CLASSES: ClassExports = objc_classes! {
     path.starts_with('/') || path.starts_with('~')
 }
 
-
-- (bool)boolValue {
-    let string = to_rust_string(env, this);
-    let string = string.trim_start_matches(|c: char| {
-        c.is_ascii_whitespace() || c == '-' || c == '+' || c == '0'
-    });
-
-    let matching_values = "YyTt123456789";
-    string.chars()
-        .next()
-        .map(|c| matching_values.contains(c))
-        .unwrap_or(false)
-}
 
 - (id)dataUsingEncoding:(NSStringEncoding)encoding
    allowLossyConversion:(bool)lossy {
