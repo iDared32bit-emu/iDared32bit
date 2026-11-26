@@ -471,9 +471,11 @@ fn put_pixel(
                 pixel.2,
                 pixel.3 + bg_pixel.3 * (1.0 - pixel.3),
             ),
+            // No alpha channel: the bitmap is opaque, so blend with the
+            // source premultiplied; the result's alpha is dropped.
             _ => {
-                assert_eq!(blend_mode, kCGBlendModeNormal); // TODO
-                pixel
+                let (r, g, b, a) = pixel;
+                blend_premultiplied(bg_pixel, (r * a, g * a, b * a, a), blend_mode)
             }
         }
     } else {
