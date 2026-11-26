@@ -279,6 +279,20 @@ fn CGRectContainsPoint(_env: &mut Environment, rect: CGRect, point: CGPoint) -> 
         && rect.origin.y + rect.size.height > point.y
 }
 
+/// Whether `rect2` is wholly inside `rect1`, negative sizes allowed.
+fn CGRectContainsRect(_env: &mut Environment, rect1: CGRect, rect2: CGRect) -> bool {
+    if rect1 == CGRectNull || rect2 == CGRectNull {
+        return false;
+    }
+    let edges = |r: CGRect| {
+        let (x1, x2) = (r.origin.x, r.origin.x + r.size.width);
+        let (y1, y2) = (r.origin.y, r.origin.y + r.size.height);
+        (x1.min(x2), x1.max(x2), y1.min(y2), y1.max(y2))
+    };
+    let (a, b) = (edges(rect1), edges(rect2));
+    a.0 <= b.0 && b.1 <= a.1 && a.2 <= b.2 && b.3 <= a.3
+}
+
 fn CGRectIntersectsRect(_env: &mut Environment, rect1: CGRect, rect2: CGRect) -> bool {
     rect1.origin.x.max(rect2.origin.x)
         <= (rect1.origin.x + rect1.size.width).min(rect2.origin.x + rect2.size.width)
@@ -425,6 +439,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGSizeEqualToSize(_, _)),
     export_c_func!(CGRectEqualToRect(_, _)),
     export_c_func!(CGRectContainsPoint(_, _)),
+    export_c_func!(CGRectContainsRect(_, _)),
     export_c_func!(CGRectIntersectsRect(_, _)),
     export_c_func!(CGRectIntersection(_, _)),
     export_c_func!(CGRectGetMinX(_)),
