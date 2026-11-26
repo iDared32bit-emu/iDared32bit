@@ -7107,6 +7107,32 @@ done:
   return res;
 }
 
+// UIKit's top-left origin: the top half filled is the image's first rows.
+int test_UIGraphicsImageContext() {
+  UIGraphicsBeginImageContext(CGSizeMake(4, 4));
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  if (c == NULL)
+    return -1;
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  UIRectFill(CGRectMake(0, 0, 4, 2));
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  if (UIGraphicsGetCurrentContext() != NULL)
+    return -2;
+  CGImageRef cg = [image CGImage];
+  if (cg == NULL || CGImageGetWidth(cg) != 4)
+    return -3;
+  CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(cg));
+  const uint8_t *p = CFDataGetBytePtr(data);
+  int res = 0;
+  if (p[0] != 255 || p[1] != 0 || p[3] != 255)
+    res = -4;
+  else if (p[3 * 16 + 3] != 0)
+    res = -5;
+  CFRelease(data);
+  return res;
+}
+
 // How many pixels a triangle's diagonal edge leaves partly covered.
 static int triangle_edge_pixels(CGContextRef c, uint8_t *pixels) {
   memset(pixels, 0, 8 * 8 * 4);
@@ -9323,6 +9349,7 @@ struct {
     FUNC_DEF(test_CGImage_JPEG),
     FUNC_DEF(test_CGContext_paths),
     FUNC_DEF(test_CGContext_shouldAntialias),
+    FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),

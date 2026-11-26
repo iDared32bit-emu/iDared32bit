@@ -807,6 +807,11 @@ void CGContextShowGlyphsAtPoint(CGContextRef c, CGFloat x, CGFloat y,
 // `UIGraphics.h`
 
 CGContextRef UIGraphicsGetCurrentContext(void);
+void UIGraphicsBeginImageContext(CGSize size);
+@class UIImage;
+UIImage *UIGraphicsGetImageFromCurrentImageContext(void);
+void UIGraphicsEndImageContext(void);
+void UIRectFill(CGRect rect);
 
 // AudioToolbox
 
@@ -1014,6 +1019,7 @@ typedef enum {
 @end
 @interface UIImage : NSObject
 + (instancetype)imageWithCGImage:(CGImageRef)cgImage;
+- (CGImageRef)CGImage;
 @end
 @interface UIImageView : UIView
 - (void)setImage:(UIImage *)image;
