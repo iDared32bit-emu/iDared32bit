@@ -119,7 +119,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 // Pages are laid out at their own size, as with this off.
-- (())setScalesPageToFit:(bool)_scales {}
+// Pages are always laid out at the view's width, as with NO.
+- (())setScalesPageToFit:(bool)scales {
+    if scales {
+        log!("TODO: UIWebView scalesPageToFit (pages aren't scaled)");
+    }
+}
 
 - (id)delegate {
     env.objc.borrow::<UIWebViewHostObject>(this).delegate
