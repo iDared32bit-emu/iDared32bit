@@ -7163,6 +7163,23 @@ int test_UIGraphicsImageContext() {
   return res;
 }
 
+int test_NSNumber_small_ints() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSNumber *five = [NSNumber numberWithInt:5];
+  [pool drain];
+  // Like on iOS, small integers are shared and outlive their pool.
+  if ([five intValue] != 5)
+    return -1;
+  pool = [NSAutoreleasePool new];
+  int res = 0;
+  if ([NSNumber numberWithInt:5] != five)
+    res = -2;
+  else if ([NSNumber numberWithInt:100] == [NSNumber numberWithInt:100])
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 int test_NSPropertyListSerialization() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   NSString *key = [NSString stringWithUTF8String:"level"];
@@ -9446,6 +9463,7 @@ struct {
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_NSPropertyListSerialization),
+    FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),

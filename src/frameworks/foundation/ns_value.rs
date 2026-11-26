@@ -31,6 +31,30 @@ use std::collections::HashMap;
 pub struct State {
     /// `objCType` strings, allocated once each.
     objc_type_strings: HashMap<u8, ConstPtr<u8>>,
+    /// Shared NSNumbers for the integers -1 to 12, never freed.
+    small_ints: HashMap<i32, id>,
+}
+
+/// Like Core Foundation, gives the integers -1 to 12 one shared NSNumber
+/// each, which holds a reference of its own so it's never freed. Games
+/// rely on it: e.g. a small `numberWithInt:` used after its pool drained.
+fn init_int(env: &mut Environment, this: id, value: i32) -> id {
+    let ns_number: Class = msg_class![env; NSNumber class];
+    let class: Class = msg![env; this class];
+    if !(-1..=12).contains(&value) || class != ns_number {
+        *env.objc.borrow_mut(this) = NSNumberHostObject::Int(value);
+        return this;
+    }
+    release(env, this);
+    let cache = &env.framework_state.foundation.ns_value.small_ints;
+    if let Some(&number) = cache.get(&value) {
+        return retain(env, number);
+    }
+    let number: id = msg![env; ns_number alloc];
+    *env.objc.borrow_mut(number) = NSNumberHostObject::Int(value);
+    let cache = &mut env.framework_state.foundation.ns_value.small_ints;
+    cache.insert(value, number);
+    retain(env, number)
 }
 
 #[derive(Debug)]
@@ -374,18 +398,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithInt:(i32)value {
-    *env.objc.borrow_mut(this) = NSNumberHostObject::Int(value);
-    this
+    init_int(env, this, value)
 }
 
 - (id)initWithLong:(i32)value {
-    *env.objc.borrow_mut(this) = NSNumberHostObject::Int(value);
-    this
+    init_int(env, this, value)
 }
 
 - (id)initWithInteger:(NSInteger)value {
-    *env.objc.borrow_mut(this) = NSNumberHostObject::Int(value);
-    this
+    init_int(env, this, value)
 }
 
 - (id)initWithUnsignedInteger:(NSUInteger)value {
