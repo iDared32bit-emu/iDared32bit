@@ -73,6 +73,9 @@ pub(super) struct CALayerHostObject {
     /// Internal state for compositor: the `contents` the texture was made
     /// from, which an animation can change without `setContents:`.
     pub(super) gles_texture_contents: id,
+    /// Internal state for compositor: a pattern background's
+    /// `CGImageRef` and its texture.
+    pub(super) pattern_texture: Option<(id, crate::gles::gles11_raw::types::GLuint)>,
     pub(super) animations: HashMap<String, id>, // CAAnimation*
     pub(super) anonymous_animations: HashSet<id>, // CAAnimation*
     /// Presentation layer only: a transition and how far it's gone (0 to 1),
@@ -269,6 +272,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         gles_texture: None,
         gles_texture_is_up_to_date: false,
         gles_texture_contents: nil,
+        pattern_texture: None,
         animations: HashMap::new(),
         anonymous_animations: HashSet::new(),
         transition: None,
@@ -290,9 +294,14 @@ pub const CLASSES: ClassExports = objc_classes! {
         superlayer,
         cg_context,
         ref mut sublayers,
+        background_color,
         ..
     } = env.objc.borrow_mut(this);
     let sublayers = std::mem::take(sublayers);
+    // TODO: delete the layer's textures too.
+    if let Some(color) = background_color {
+        release(env, color.pattern);
+    }
 
     if drawable_properties != nil {
         release(env, drawable_properties);
@@ -540,6 +549,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (CGColorRef)backgroundColor {
     if let Some(bg_color) = env.objc.borrow::<CALayerHostObject>(this).background_color {
         let class = env.objc.get_known_class("_touchHLE_CGColor", &mut env.mem);
+        retain(env, bg_color.pattern);
         let obj = env.objc.alloc_object(class, Box::new(bg_color), &mut env.mem);
         autorelease(env, obj)
     } else {
@@ -553,8 +563,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     } else {
         Some(*env.objc.borrow::<CGColorHostObject>(new_color_ref))
     };
+    if let Some(color) = new_color {
+        retain(env, color.pattern);
+    }
     let host_object = env.objc.borrow_mut::<CALayerHostObject>(this);
-    host_object.background_color = new_color;
+    let old_color = std::mem::replace(&mut host_object.background_color, new_color);
+    if let Some(color) = old_color {
+        release(env, color.pattern);
+    }
     if is_implicit_animation_enabled(env, this) && old_color_ref != nil && new_color_ref != nil {
         add_default_implied_basic_animation(env, this, "backgroundColor", old_color_ref, new_color_ref);
     }

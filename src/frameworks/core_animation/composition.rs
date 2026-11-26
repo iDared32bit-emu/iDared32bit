@@ -732,7 +732,19 @@ unsafe fn composite_layer_recursive(
     }
 
     // Draw background color, if any
-    let have_background = if let Some(background_color) = host_obj.background_color {
+    let pattern = host_obj.background_color.map_or(nil, |c| c.pattern);
+    let have_background = if pattern != nil {
+        let bounds = host_obj.bounds.size;
+        draw_pattern(
+            gles.as_mut(),
+            &mut env.objc,
+            layer,
+            pattern,
+            bounds,
+            opacity,
+        );
+        true
+    } else if let Some(background_color) = host_obj.background_color {
         let misc = env
             .framework_state
             .core_animation
@@ -1248,6 +1260,71 @@ unsafe fn upload_slice<T: SafeWrite>(
         data.as_ptr() as *const _,
         usage,
     )
+}
+
+/// Draws a pattern background: `image` tiled over the layer from its
+/// top-left, at the image's size. The layer's corner radius isn't applied.
+unsafe fn draw_pattern(
+    gles: &mut dyn GLES,
+    objc: &mut ObjC,
+    layer: id,
+    image: id,
+    bounds: CGSize,
+    opacity: f32,
+) {
+    let (w, h) = cg_image::borrow_image(objc, image).dimensions();
+    let cached = objc.borrow::<CALayerHostObject>(layer).pattern_texture;
+    gles.Enable(gles11::TEXTURE_2D);
+    match cached {
+        Some((cached_image, texture)) if cached_image == image => {
+            gles.BindTexture(gles11::TEXTURE_2D, texture);
+        }
+        _ => {
+            if let Some((_, old)) = cached {
+                gles.DeleteTextures(1, &old);
+            }
+            let mut texture = 0;
+            gles.GenTextures(1, &mut texture);
+            gles.BindTexture(gles11::TEXTURE_2D, texture);
+            let pixels = cg_image::borrow_image(objc, image).pixels();
+            upload_rgba8_pixels(gles, pixels, (w, h));
+            objc.borrow_mut::<CALayerHostObject>(layer).pattern_texture = Some((image, texture));
+        }
+    }
+    if w == 0 || h == 0 || bounds.width <= 0.0 || bounds.height <= 0.0 {
+        return;
+    }
+    let (pw, ph) = to_pot_texture_dim(w, h);
+    let (u_max, v_max) = (w as f32 / pw as f32, h as f32 / ph as f32);
+
+    // In the layer's unit square, with y going down, as the image's rows.
+    let (tile_w, tile_h) = (w as f32 / bounds.width, h as f32 / bounds.height);
+    let mut vertices = Vec::new();
+    let mut tex_coords = Vec::new();
+    let mut y0 = 0.0;
+    while y0 < 1.0 {
+        let y1 = (y0 + tile_h).min(1.0);
+        let v = (y1 - y0) / tile_h * v_max;
+        let mut x0 = 0.0;
+        while x0 < 1.0 {
+            let x1 = (x0 + tile_w).min(1.0);
+            let u = (x1 - x0) / tile_w * u_max;
+            vertices.extend([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]);
+            tex_coords.extend([0.0, 0.0, u, 0.0, 0.0, v, 0.0, v, u, 0.0, u, v]);
+            x0 = x1;
+        }
+        y0 = y1;
+    }
+
+    gles.Color4f(opacity, opacity, opacity, opacity);
+    gles.Enable(gles11::BLEND);
+    gles.BlendFunc(gles11::ONE, gles11::ONE_MINUS_SRC_ALPHA);
+    gles.BindBuffer(gles11::ARRAY_BUFFER, 0);
+    gles.EnableClientState(gles11::VERTEX_ARRAY);
+    gles.VertexPointer(2, gles11::FLOAT, 0, vertices.as_ptr() as *const GLvoid);
+    gles.EnableClientState(gles11::TEXTURE_COORD_ARRAY);
+    gles.TexCoordPointer(2, gles11::FLOAT, 0, tex_coords.as_ptr() as *const GLvoid);
+    gles.DrawArrays(gles11::TRIANGLES, 0, (vertices.len() / 2) as _);
 }
 
 unsafe fn upload_rgba8_pixels(gles: &mut dyn GLES, pixels: &[u8], dimensions: (u32, u32)) {

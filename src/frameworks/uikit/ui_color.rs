@@ -88,6 +88,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, new)
 }
 
++ (id)colorWithPatternImage:(id)image { // UIImage*
+    let new: id = msg![env; this alloc];
+    let new: id = msg![env; new initWithPatternImage:image];
+    autorelease(env, new)
+}
+
 + (id)colorWithRed:(CGFloat)r
              green:(CGFloat)g
               blue:(CGFloat)b
@@ -149,6 +155,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)initWithCGColor:(CGColorRef)cg_color {
     CGColorRetain(env, cg_color);
+    env.objc.borrow_mut::<UIColorHostObject>(this).cg_color = cg_color;
+    this
+}
+
+- (id)initWithPatternImage:(id)image { // UIImage*
+    let cg_image: id = msg![env; image CGImage];
+    let cg_color = cg_color::from_pattern(env, cg_image);
     env.objc.borrow_mut::<UIColorHostObject>(this).cg_color = cg_color;
     this
 }

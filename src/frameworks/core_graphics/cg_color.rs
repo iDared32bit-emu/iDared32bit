@@ -14,7 +14,7 @@ use crate::frameworks::core_graphics::cg_color_space::{
 };
 use crate::frameworks::core_graphics::CGFloat;
 use crate::mem::{GuestUSize, MutPtr, Ptr};
-use crate::objc::{objc_classes, ClassExports, HostObject, ObjC};
+use crate::objc::{id, nil, objc_classes, release, retain, ClassExports, HostObject, ObjC};
 use crate::Environment;
 
 pub const CLASSES: ClassExports = objc_classes! {
@@ -27,10 +27,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 @implementation _touchHLE_CGColor: NSObject
 
 - (())dealloc {
-    let components = env.objc.borrow::<CGColorHostObject>(this).components;
+    let &CGColorHostObject { components, pattern, .. } = env.objc.borrow(this);
     if !components.is_null() {
         env.mem.free(components.cast());
     }
+    release(env, pattern);
     env.objc.dealloc_object(this, &mut env.mem)
 }
 
@@ -50,6 +51,9 @@ pub struct CGColorHostObject {
     /// For `CGColorGetComponents`, made when it's first called. Only the
     /// color object itself frees it: copies of this are just values.
     pub components: MutPtr<CGFloat>,
+    /// A pattern colour's `CGImageRef`, drawn tiled, else nil. Retained by
+    /// the color object, and by whatever keeps a copy of this.
+    pub pattern: id,
 }
 impl HostObject for CGColorHostObject {}
 // Implemented to aid animation code.
@@ -65,6 +69,7 @@ impl Mul<f32> for CGColorHostObject {
             b: self.b * rhs,
             a: self.a * rhs,
             components: Ptr::null(),
+            pattern: self.pattern,
         }
     }
 }
@@ -79,6 +84,7 @@ impl Add<CGColorHostObject> for CGColorHostObject {
             b: self.b + rhs.b,
             a: self.a + rhs.a,
             components: Ptr::null(),
+            pattern: self.pattern,
         }
     }
 }
@@ -93,6 +99,7 @@ impl Sub<CGColorHostObject> for CGColorHostObject {
             b: self.b - rhs.b,
             a: self.a - rhs.a,
             components: Ptr::null(),
+            pattern: self.pattern,
         }
     }
 }
@@ -180,9 +187,19 @@ pub fn from_rgba(env: &mut Environment, rgba: (CGFloat, CGFloat, CGFloat, CGFloa
         b,
         a,
         components: Ptr::null(),
+        pattern: nil,
     });
     let class = env.objc.get_known_class("_touchHLE_CGColor", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
+}
+
+/// A colour that draws `image` (a `CGImageRef`) tiled. Only layer
+/// backgrounds draw it so: elsewhere (fills, text) it's clear, a TODO.
+pub fn from_pattern(env: &mut Environment, image: id) -> CGColorRef {
+    let color = from_rgba(env, (0.0, 0.0, 0.0, 0.0));
+    retain(env, image);
+    env.objc.borrow_mut::<CGColorHostObject>(color).pattern = image;
+    color
 }
 
 /// Shortcut for use by `UIColor`
