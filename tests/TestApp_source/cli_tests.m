@@ -7702,6 +7702,16 @@ int test_NSString_initWithData_nil() {
   return res;
 }
 
+int test_CGFontCreateWithFontName() {
+  NSString *name = [NSString stringWithUTF8String:"Helvetica-Bold"];
+  CGFontRef font = CGFontCreateWithFontName((CFStringRef)name);
+  if (font == NULL)
+    return -1;
+  int res = CGFontGetUnitsPerEm(font) > 0 ? 0 : -2;
+  CGFontRelease(font);
+  return res;
+}
+
 int test_asctime() {
   time_t t = 1764175980; // 2025-11-26 16:53:00 UTC, a Wednesday
   if (strcmp(asctime(gmtime(&t)), "Wed Nov 26 16:53:00 2025\n") != 0)
@@ -9533,6 +9543,7 @@ struct {
     FUNC_DEF(test_AudioQueueGetCurrentTime),
 #endif
     FUNC_DEF(test_asctime),
+    FUNC_DEF(test_CGFontCreateWithFontName),
     FUNC_DEF(test_NSString_initWithData_nil),
     FUNC_DEF(test_strftime),
     FUNC_DEF(test_wcsftime),

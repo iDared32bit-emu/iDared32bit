@@ -262,6 +262,12 @@ pub fn font_with_style(
     autorelease(env, font)
 }
 
+/// The font for a name, as `fontWithName:size:` finds it, for `CGFont`.
+pub fn font_for_name(env: &mut Environment, name: id) -> Font {
+    let kind = font_kind(env, name);
+    get_font(&mut env.framework_state.uikit.ui_font, kind, "").clone()
+}
+
 /// The font for a name, as for `fontWithName:size:`.
 fn font_kind(env: &mut Environment, name: id) -> FontKind {
     let font_name = to_rust_string(env, name).to_string();
