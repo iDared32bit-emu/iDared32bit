@@ -238,11 +238,20 @@ pub const CLASSES: ClassExports = objc_classes! {
     match *env.objc.borrow(this) {
         NSURLHostObject::FileURL { ns_string, .. } => ns_string,
         NSURLHostObject::OtherURL { ns_string } => {
-            // TODO: Support full URLs, not only ones that are just a path.
-            // FIXME: This should do unescaping.
-            // TODO: Avoid copy.
-            assert!(to_rust_string(env, ns_string).starts_with('/'));
-            ns_string
+            let url = to_rust_string(env, ns_string).to_string();
+            let (scheme, authority, path, _, _) = split_url(&url);
+            // Like mailto:, not hierarchical.
+            if scheme.is_some() && authority.is_none() && !path.starts_with('/') {
+                return nil;
+            }
+            // Without a trailing slash, as Apple documents.
+            let path = match path.strip_suffix('/') {
+                Some(stripped) if !stripped.is_empty() => stripped,
+                _ => path,
+            };
+            let path = from_rust_string(env, path.to_string());
+            let path = autorelease(env, path);
+            msg![env; path stringByReplacingPercentEscapesUsingEncoding:NSUTF8StringEncoding]
         },
     }
 }
