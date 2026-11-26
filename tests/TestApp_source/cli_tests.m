@@ -7692,6 +7692,16 @@ int test_AudioQueueGetCurrentTime() {
 }
 #endif
 
+int test_NSString_initWithData_nil() {
+  // As on iOS: an empty string, not nil.
+  NSString *str = [[NSString alloc] initWithData:nil encoding:4];
+  int res = 0;
+  if (str == nil || [str length] != 0 || strcmp([str UTF8String], "") != 0)
+    res = -1;
+  [str release];
+  return res;
+}
+
 int test_asctime() {
   time_t t = 1764175980; // 2025-11-26 16:53:00 UTC, a Wednesday
   if (strcmp(asctime(gmtime(&t)), "Wed Nov 26 16:53:00 2025\n") != 0)
@@ -9523,6 +9533,7 @@ struct {
     FUNC_DEF(test_AudioQueueGetCurrentTime),
 #endif
     FUNC_DEF(test_asctime),
+    FUNC_DEF(test_NSString_initWithData_nil),
     FUNC_DEF(test_strftime),
     FUNC_DEF(test_wcsftime),
     FUNC_DEF(test_RespondsToSelector),

@@ -1694,9 +1694,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (id)initWithData:(id)data // NSData *
           encoding:(NSStringEncoding)encoding {
+    // As on iOS, nil data (no bytes, length 0) gives an empty string, not
+    // nil: games pass a failed download's result straight to C strings.
     if data == nil {
-        release(env, this);
-        return nil;
+        let empty = get_static_str(env, "");
+        return msg![env; this initWithString:empty];
     }
     let bytes: ConstVoidPtr = msg![env; data bytes];
     let bytes: ConstPtr<u8> = bytes.cast();
