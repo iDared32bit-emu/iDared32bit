@@ -493,8 +493,17 @@ impl Environment {
         // This needs the executable's code as it was before linking.
         airplay_sdk::fix_code_hash(&executable, &mut mem);
 
+        // On iOS, libobjc links libstdc++, which throws Objective-C
+        // exceptions (see objc::exceptions). Apps that only link libgcc
+        // (for unwinding) still need it to throw and catch them.
+        let mut dynamic_libraries = executable.dynamic_libraries.clone();
+        let links = |name: &str| dynamic_libraries.iter().any(|d| d.contains(name));
+        if links("/libgcc_s.") && !links("/libstdc++.") {
+            dynamic_libraries.push("/usr/lib/libstdc++.6.dylib".to_string());
+        }
+
         let mut dylibs = Vec::new();
-        for dylib in &executable.dynamic_libraries {
+        for dylib in &dynamic_libraries {
             // There are some Free Software libraries bundled with touchHLE and
             // exposed via the guest file system (see Fs::new()).
             let dylib_path = fs::GuestPath::new(dylib);
