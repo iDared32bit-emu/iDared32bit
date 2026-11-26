@@ -14,7 +14,7 @@
 use super::{autorelease, id, msg, msg_class, nil, release, retain, Class};
 use crate::abi::{CallFromHost, GuestFunction};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
-use crate::frameworks::foundation::ns_string::to_rust_string;
+use crate::frameworks::foundation::ns_string::{from_rust_string, to_rust_string};
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestUSize, MutPtr, MutVoidPtr, Ptr};
 use crate::Environment;
 
@@ -154,6 +154,24 @@ pub fn objc_exception_throw(env: &mut Environment, exception: id) {
     assert!(env.is_unwinding());
 }
 
+/// Called by `for (x in collection)` when the collection changed while
+/// being enumerated. iOS raises an exception.
+fn objc_enumerationMutation(env: &mut Environment, object: id) {
+    let desc: id = msg![env; object description];
+    let reason = format!(
+        "*** Collection {} was mutated while being enumerated.",
+        to_rust_string(env, desc),
+    );
+    let reason = from_rust_string(env, reason);
+    let reason = autorelease(env, reason);
+    let name = from_rust_string(env, "NSGenericException".to_string());
+    let name = autorelease(env, name);
+    let exception: id = msg_class![env; NSException exceptionWithName:name
+                                                               reason:reason
+                                                             userInfo:nil];
+    objc_exception_throw(env, exception);
+}
+
 fn objc_exception_rethrow(env: &mut Environment) {
     let rethrow = guest_function(env, "___cxa_rethrow").unwrap();
     let _: () = rethrow.call_from_host(env, ());
@@ -233,6 +251,7 @@ pub const CONSTANTS: ConstantExports = &[
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(objc_exception_throw(_)),
     export_c_func!(objc_exception_rethrow()),
+    export_c_func!(objc_enumerationMutation(_)),
     export_c_func!(objc_begin_catch(_)),
     export_c_func!(objc_end_catch()),
     export_c_func!(objc_exception_try_enter(_)),
