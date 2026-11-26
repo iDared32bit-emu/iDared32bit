@@ -164,6 +164,16 @@ fn CATransform3DTranslate(
     CATransform3D::concat(CATransform3D::make_translation(tx, ty, tz), t)
 }
 
+fn CATransform3DMakeRotation(
+    _env: &mut Environment,
+    angle: CGFloat,
+    x: CGFloat,
+    y: CGFloat,
+    z: CGFloat,
+) -> CATransform3D {
+    CATransform3D::make_rotation(angle, x, y, z)
+}
+
 fn CATransform3DRotate(
     _env: &mut Environment,
     t: CATransform3D,
@@ -190,6 +200,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CATransform3DMakeScale(_, _, _)),
     export_c_func!(CATransform3DScale(_, _, _, _)),
     export_c_func!(CATransform3DTranslate(_, _, _, _)),
+    export_c_func!(CATransform3DMakeRotation(_, _, _, _)),
     export_c_func!(CATransform3DRotate(_, _, _, _, _)),
 ];
 
