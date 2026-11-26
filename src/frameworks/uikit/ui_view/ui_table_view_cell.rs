@@ -118,6 +118,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
 
+// Deprecated in iPhone OS 3.0, but older games use it. As there, it calls
+// the newer one (some games' cells override it to call that on super).
+- (id)initWithFrame:(CGRect)frame
+    reuseIdentifier:(id)reuse_identifier { // NSString*
+    let this: id = msg![env; this initWithStyle:UITableViewCellStyleDefault
+                                reuseIdentifier:reuse_identifier];
+    () = msg![env; this setFrame:frame];
+    this
+}
+
 - (id)initWithStyle:(UITableViewCellStyle)style
     reuseIdentifier:(id)reuse_identifier { // NSString*
     if style != UITableViewCellStyleDefault {
@@ -127,12 +137,6 @@ pub const CLASSES: ClassExports = objc_classes! {
         origin: CGPoint { x: 0.0, y: 0.0 },
         size: CGSize { width: 320.0, height: DEFAULT_ROW_HEIGHT },
     };
-    msg![env; this initWithFrame:frame reuseIdentifier:reuse_identifier]
-}
-
-// Deprecated in iPhone OS 3.0, but older games use it.
-- (id)initWithFrame:(CGRect)frame
-    reuseIdentifier:(id)reuse_identifier { // NSString*
     let this: id = msg_super![env; this initWithFrame:frame];
     let reuse_identifier: id = msg![env; reuse_identifier copy];
 
