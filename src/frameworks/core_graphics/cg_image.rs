@@ -219,6 +219,14 @@ fn convert_to_rgba(
     pixels
 }
 
+fn CGImageCreateCopy(env: &mut Environment, image: CGImageRef) -> CGImageRef {
+    if image.is_null() {
+        return image;
+    }
+    let new_image = env.objc.borrow::<CGImageHostObject>(image).image.clone();
+    from_image(env, new_image)
+}
+
 fn CGImageCreateCopyWithColorSpace(
     env: &mut Environment,
     image: CGImageRef,
@@ -377,6 +385,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGImageRelease(_)),
     export_c_func!(CGImageRetain(_)),
     export_c_func!(CGImageCreate(_, _, _, _, _, _, _, _, _, _, _)),
+    export_c_func!(CGImageCreateCopy(_)),
     export_c_func!(CGImageCreateCopyWithColorSpace(_, _)),
     export_c_func!(CGImageCreateWithPNGDataProvider(_, _, _, _)),
     export_c_func!(CGImageCreateWithJPEGDataProvider(_, _, _, _)),
