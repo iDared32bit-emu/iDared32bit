@@ -6220,6 +6220,15 @@ int test_inet_ntop() {
   return 0;
 }
 
+int test_inet_ntoa() {
+  struct in_addr addr;
+  addr.s_addr = inet_addr("192.168.10.255");
+  if (strcmp(inet_ntoa(addr), "192.168.10.255") != 0) {
+    return -1;
+  }
+  return 0;
+}
+
 int test_inet_pton() {
   const char *ip_str = "127.0.0.1";
   struct in_addr addr;
@@ -9359,6 +9368,7 @@ struct {
     FUNC_DEF(test_setjmp),
     FUNC_DEF(test_inet_addr),
     FUNC_DEF(test_inet_ntop),
+    FUNC_DEF(test_inet_ntoa),
     FUNC_DEF(test_inet_pton),
     FUNC_DEF(test_CFURL),
     FUNC_DEF(test_CFNumberCompare_simple),

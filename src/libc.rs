@@ -137,6 +137,7 @@ pub struct State {
     time: time::State,
     errno: errno::State,
     netdb: netdb::State,
+    inet: arpa::inet::State,
     clocale: clocale::State,
     mach_vm: mach::vm_map::State,
     malloc: malloc::State,

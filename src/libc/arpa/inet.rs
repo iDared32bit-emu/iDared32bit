@@ -24,6 +24,13 @@ struct in_addr {
 }
 unsafe impl SafeRead for in_addr {}
 
+#[derive(Default)]
+pub struct State {
+    /// Static storage for `inet_ntoa`'s result, which the next call
+    /// overwrites.
+    ntoa_tmp: Option<MutPtr<u8>>,
+}
+
 fn inet_addr(env: &mut Environment, str: ConstPtr<u8>) -> in_addr_t {
     let inet_addr_str = env.mem.cstr_at_utf8(str).unwrap();
     let address: Ipv4Addr = inet_addr_str.parse().unwrap();
@@ -48,6 +55,23 @@ fn inet_aton(env: &mut Environment, cp: ConstPtr<u8>, pin: MutPtr<in_addr>) -> i
     };
     env.mem.write(pin, addr);
     1
+}
+
+fn inet_ntoa(env: &mut Environment, addr: in_addr_t) -> ConstPtr<u8> {
+    let ipv4_addr = Ipv4Addr::from_bits(u32::from_be(addr));
+    log_dbg!("inet_ntoa: addr = {:?}", ipv4_addr);
+    // "255.255.255.255" and its null.
+    let tmp = *env
+        .libc_state
+        .inet
+        .ntoa_tmp
+        .get_or_insert_with(|| env.mem.alloc(16).cast());
+    let binding = ipv4_addr.to_string();
+    let addr_bytes = binding.as_bytes();
+    let len: GuestUSize = addr_bytes.len().try_into().unwrap();
+    env.mem.bytes_at_mut(tmp, len).copy_from_slice(addr_bytes);
+    env.mem.write(tmp + len, b'\0');
+    tmp.cast_const()
 }
 
 fn inet_ntop(
@@ -87,6 +111,7 @@ fn inet_pton(env: &mut Environment, af: i32, src: ConstPtr<u8>, dst: MutVoidPtr)
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(inet_addr(_)),
     export_c_func!(inet_aton(_, _)),
+    export_c_func!(inet_ntoa(_)),
     export_c_func!(inet_ntop(_, _, _, _)),
     export_c_func!(inet_pton(_, _, _)),
 ];
