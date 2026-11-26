@@ -378,6 +378,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 + (())commitAnimations {
     log_dbg!("[UIView commitAnimations]");
+    // iPhone OS ignores a commit with no block open.
+    if env.framework_state.uikit.ui_view.animation_block_count == 0 {
+        log!("[UIView commitAnimations] with no beginAnimations, ignored");
+        return;
+    }
 
     add_view_transition(env);
     // TODO: What if there's interleaved UIView animations and CATransactions?
