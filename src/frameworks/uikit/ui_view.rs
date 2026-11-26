@@ -114,8 +114,18 @@ pub struct UIViewHostObject {
     autoresizing_mask: UIViewAutoresizing,
     autoresizes_subviews: bool,
     content_mode: UIViewContentMode,
+    /// Retained.
+    gesture_recognizers: Vec<id>,
 }
 impl HostObject for UIViewHostObject {}
+
+/// A view's gesture recognizers.
+pub fn gesture_recognizers(env: &Environment, view: id) -> Vec<id> {
+    env.objc
+        .borrow::<UIViewHostObject>(view)
+        .gesture_recognizers
+        .clone()
+}
 
 type UIViewAutoresizing = NSUInteger;
 const UIViewAutoresizingNone: UIViewAutoresizing = 0;
@@ -166,6 +176,7 @@ impl Default for UIViewHostObject {
             autoresizing_mask: UIViewAutoresizingNone,
             autoresizes_subviews: true,
             content_mode: UIViewContentModeScaleToFill,
+            gesture_recognizers: Vec::new(),
         }
     }
 }
@@ -866,7 +877,13 @@ pub const CLASSES: ClassExports = objc_classes! {
         autoresizing_mask: _,
         autoresizes_subviews: _,
         content_mode: _,
+        gesture_recognizers,
     } = std::mem::take(env.objc.borrow_mut(this));
+
+    for recognizer in gesture_recognizers {
+        () = msg![env; recognizer _touchHLE_setView:nil];
+        release(env, recognizer);
+    }
 
     release(env, layer);
     assert!(view_controller == nil);
@@ -886,6 +903,56 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)layer {
     env.objc.borrow_mut::<UIViewHostObject>(this).layer
+}
+
+// iPhone OS 3.2. A recognizer belongs to one view at a time.
+- (())addGestureRecognizer:(id)recognizer {
+    let old_view: id = msg![env; recognizer view];
+    if old_view == this {
+        return;
+    }
+    retain(env, recognizer);
+    if old_view != nil {
+        () = msg![env; old_view removeGestureRecognizer:recognizer];
+    }
+    () = msg![env; recognizer _touchHLE_setView:this];
+    env.objc
+        .borrow_mut::<UIViewHostObject>(this)
+        .gesture_recognizers
+        .push(recognizer);
+}
+- (())removeGestureRecognizer:(id)recognizer {
+    let recognizers = &mut env.objc.borrow_mut::<UIViewHostObject>(this).gesture_recognizers;
+    let Some(i) = recognizers.iter().position(|&r| r == recognizer) else {
+        return;
+    };
+    recognizers.remove(i);
+    () = msg![env; recognizer _touchHLE_setView:nil];
+    release(env, recognizer);
+}
+- (id)gestureRecognizers {
+    let recognizers = gesture_recognizers(env, this);
+    if recognizers.is_empty() {
+        return nil;
+    }
+    for &recognizer in &recognizers {
+        retain(env, recognizer);
+    }
+    let array = ns_array::from_vec(env, recognizers);
+    autorelease(env, array)
+}
+- (())setGestureRecognizers:(id)recognizers { // NSArray*
+    for old in gesture_recognizers(env, this) {
+        () = msg![env; this removeGestureRecognizer:old];
+    }
+    if recognizers == nil {
+        return;
+    }
+    let count: NSUInteger = msg![env; recognizers count];
+    for i in 0..count {
+        let recognizer: id = msg![env; recognizers objectAtIndex:i];
+        () = msg![env; this addGestureRecognizer:recognizer];
+    }
 }
 
 - (bool)isHidden {

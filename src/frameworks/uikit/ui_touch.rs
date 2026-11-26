@@ -5,7 +5,7 @@
  */
 //! `UITouch`.
 
-use super::ui_event;
+use super::{ui_event, ui_gesture_recognizer};
 use crate::frameworks::core_graphics::{CGPoint, CGRect};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval, NSUInteger};
 use crate::objc::{
@@ -40,8 +40,27 @@ pub(super) struct UITouchHostObject {
     previous_location: CGPoint,
     timestamp: NSTimeInterval,
     phase: UITouchPhase,
+    /// The gesture recognizers tracking it. Retained.
+    recognizers: Vec<id>,
+    /// A recognizer cancelled it in its view, which gets no more of it.
+    view_cancelled: bool,
 }
 impl HostObject for UITouchHostObject {}
+
+pub fn touch_recognizers(env: &Environment, touch: id) -> Vec<id> {
+    env.objc
+        .borrow::<UITouchHostObject>(touch)
+        .recognizers
+        .clone()
+}
+pub fn touch_view_cancelled(env: &Environment, touch: id) -> bool {
+    env.objc.borrow::<UITouchHostObject>(touch).view_cancelled
+}
+pub fn set_touch_view_cancelled(env: &mut Environment, touch: id) {
+    env.objc
+        .borrow_mut::<UITouchHostObject>(touch)
+        .view_cancelled = true;
+}
 
 pub const CLASSES: ClassExports = objc_classes! {
 
@@ -57,14 +76,21 @@ pub const CLASSES: ClassExports = objc_classes! {
         previous_location: CGPoint { x: 0.0, y: 0.0 },
         timestamp: 0.0,
         phase: UITouchPhaseBegan,
+        recognizers: Vec::new(),
+        view_cancelled: false,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
 
 - (())dealloc {
-    let &mut UITouchHostObject { view, window, .. } = env.objc.borrow_mut(this);
+    let host = env.objc.borrow_mut::<UITouchHostObject>(this);
+    let (view, window) = (host.view, host.window);
+    let recognizers = std::mem::take(&mut host.recognizers);
     release(env, view);
     release(env, window);
+    for recognizer in recognizers {
+        release(env, recognizer);
+    }
     env.objc.dealloc_object(this, &mut env.mem)
 }
 
@@ -168,6 +194,8 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             previous_location: location,
             timestamp,
             phase: UITouchPhaseBegan,
+            recognizers: Vec::new(),
+            view_cancelled: false,
         };
         autorelease(env, new_touch);
 
@@ -264,6 +292,16 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             );
         }
 
+        // Gesture recognizers get every touch, whatever the view takes.
+        let mut recognizers = Vec::new();
+        for recognizer in ui_gesture_recognizer::recognizers_for_view(env, view) {
+            if ui_gesture_recognizer::begin_tracking(env, recognizer, touch) {
+                retain(env, recognizer);
+                recognizers.push(recognizer);
+            }
+        }
+        env.objc.borrow_mut::<UITouchHostObject>(touch).recognizers = recognizers;
+
         let is_multi_touch_enabled: bool = msg![env; view isMultipleTouchEnabled];
         if !is_multi_touch_enabled {
             // When a view has multi-touch disabled, it can only have one active
@@ -287,6 +325,16 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
                 //        touchesForView:nil or allTouches on UIEvent.
                 //        This might cause problems. What does the real OS do?
                 //        Does this need to be prevented?
+                // Its recognizers still get it, as nil's touches, and need
+                // its window for its location.
+                retain(env, window);
+                env.objc.borrow_mut::<UITouchHostObject>(touch).window = window;
+                if let Entry::Vacant(e) = view_touches.entry(nil) {
+                    let touches: id = msg_class![env; NSMutableSet set];
+                    e.insert(touches);
+                }
+                let touches: id = view_touches[&nil];
+                let _: () = msg![env; touches addObject:touch];
                 continue;
             }
         }
@@ -309,15 +357,16 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         }
     }
 
-    for (view, touches) in view_touches {
+    let view_touches: Vec<(id, id)> = view_touches.into_iter().collect();
+    for &(view, touches) in &view_touches {
         log_dbg!(
             "Sending [{:?} touchesBegan:{:?} withEvent:{:?}]",
             view,
             touches,
             event
         );
-        let _: () = msg![env; view touchesBegan:touches withEvent:event];
     }
+    ui_gesture_recognizer::deliver(env, UITouchPhaseBegan, &view_touches, event);
 
     release(env, pool);
 }
@@ -395,15 +444,16 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let event = ui_event::new_event(env, all_touches);
     autorelease(env, event);
 
-    for (view, touches) in view_touches {
+    let view_touches: Vec<(id, id)> = view_touches.into_iter().collect();
+    for &(view, touches) in &view_touches {
         log_dbg!(
             "Sending [{:?} touchesMoved:{:?} withEvent:{:?}]",
             view,
             touches,
             event
         );
-        let _: () = msg![env; view touchesMoved:touches withEvent:event];
     }
+    ui_gesture_recognizer::deliver(env, UITouchPhaseMoved, &view_touches, event);
 
     release(env, pool);
 }
@@ -486,15 +536,16 @@ fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let event = ui_event::new_event(env, all_touches);
     autorelease(env, event);
 
-    for (view, touches) in view_touches {
+    let view_touches: Vec<(id, id)> = view_touches.into_iter().collect();
+    for &(view, touches) in &view_touches {
         log_dbg!(
             "Sending [{:?} touchesEnded:{:?} withEvent:{:?}]",
             view,
             touches,
             event
         );
-        let _: () = msg![env; view touchesEnded:touches withEvent:event];
     }
+    ui_gesture_recognizer::deliver(env, UITouchPhaseEnded, &view_touches, event);
 
     release(env, pool);
 }
