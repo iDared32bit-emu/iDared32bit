@@ -20,21 +20,28 @@ use std::collections::{HashMap, HashSet};
 
 use crate::fs::{FsNodeType, GuestPath};
 
-// Should be ISO 639-1 (or ISO 639-2) compliant
+// Should be ISO 639-1 (or ISO 639-2) compliant: iOS takes both codes, and
+// the 639-2 bibliographic ones (e.g. "ger") too, for the same language.
 // Legacy projects use language names while newer ones use language code lprojs
 // TODO: complete this list or use some crate for mapping
 pub const LANG_ID_TO_LANG_PROJ: &[(&str, &[&str])] = &[
-    ("da", &["Danish.lproj", "da.lproj"]),
-    ("nl", &["Dutch.lproj", "nl.lproj"]),
-    ("en", &["English.lproj", "en.lproj"]),
-    ("fi", &["Finnish.lproj", "fi.lproj"]),
-    ("fr", &["French.lproj", "fr.lproj"]),
-    ("de", &["German.lproj", "de.lproj"]),
-    ("it", &["Italian.lproj", "it.lproj"]),
-    ("ja", &["Japanese.lproj", "ja.lproj"]),
-    ("no", &["Norwegian.lproj", "no.lproj"]),
-    ("es", &["Spanish.lproj", "es.lproj"]),
-    ("sv", &["Swedish.lproj", "sv.lproj"]),
+    ("da", &["Danish.lproj", "da.lproj", "dan.lproj"]),
+    ("nl", &["Dutch.lproj", "nl.lproj", "nld.lproj", "dut.lproj"]),
+    ("en", &["English.lproj", "en.lproj", "eng.lproj"]),
+    ("fi", &["Finnish.lproj", "fi.lproj", "fin.lproj"]),
+    (
+        "fr",
+        &["French.lproj", "fr.lproj", "fra.lproj", "fre.lproj"],
+    ),
+    (
+        "de",
+        &["German.lproj", "de.lproj", "deu.lproj", "ger.lproj"],
+    ),
+    ("it", &["Italian.lproj", "it.lproj", "ita.lproj"]),
+    ("ja", &["Japanese.lproj", "ja.lproj", "jpn.lproj"]),
+    ("no", &["Norwegian.lproj", "no.lproj", "nor.lproj"]),
+    ("es", &["Spanish.lproj", "es.lproj", "spa.lproj"]),
+    ("sv", &["Swedish.lproj", "sv.lproj", "swe.lproj"]),
 ];
 
 #[derive(Default)]
@@ -329,7 +336,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         log!("TODO: language codes {:?} aren't mapped to a language name, falling back to English", unknown_codes);
     }
 
-    for lproj in ["English.lproj", "en.lproj"] {
+    for lproj in ["English.lproj", "en.lproj", "eng.lproj"] {
         let lproj: id = ns_string::get_static_str(env, lproj);
         let path = path_for_resource_helper(env, this, name, lproj, directory, extension);
         if path != nil {
@@ -579,7 +586,7 @@ fn preferred_lproj(env: &mut Environment, resource_path: &str) -> Option<&'stati
             candidates.extend(lprojs);
         }
     }
-    candidates.extend(["English.lproj", "en.lproj"]);
+    candidates.extend(["English.lproj", "en.lproj", "eng.lproj"]);
     candidates.into_iter().find(|lproj| {
         env.fs
             .is_dir(GuestPath::new(&format!("{resource_path}/{lproj}")))
