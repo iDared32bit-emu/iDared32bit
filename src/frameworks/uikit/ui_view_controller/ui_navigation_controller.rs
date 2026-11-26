@@ -291,6 +291,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, popped)
 }
 
+- (id)popToRootViewControllerAnimated:(bool)animated {
+    let stack = &env.objc.borrow::<UINavigationControllerHostObject>(this).navigation_stack;
+    let Some(&root) = stack.first() else {
+        return nil;
+    };
+    msg![env; this popToViewController:root animated:animated]
+}
+
 - (id)topViewController {
     if let Some(top_vc) = env.objc.borrow::<UINavigationControllerHostObject>(this).navigation_stack.last() {
         *top_vc
