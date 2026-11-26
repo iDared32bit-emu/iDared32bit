@@ -20,7 +20,7 @@ fn if_nameindex(_env: &mut Environment) -> ConstPtr<if_nameindex> {
     Ptr::null()
 }
 
-/// There are no network interfaces here (see [if_nameindex]), so every name
+/// There are no network interfaces here (see [if_nameindex()]), so every name
 /// is unknown, as on iOS for a name it doesn't have.
 fn if_nametoindex(env: &mut Environment, name: ConstPtr<u8>) -> u32 {
     let name = env.mem.cstr_at_utf8(name).unwrap_or("?");
