@@ -130,9 +130,10 @@ fn wav_to_pcm16<R: std::io::Read>(
     })
 }
 
-/// Symphonia can't read 8-bit linear PCM in CAF files, so convert it to
-/// 16-bit here. CAF's integer samples are always signed.
-fn caf_pcm8_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecodedToPcm> {
+/// Symphonia only reads 16-bit little-endian linear PCM in CAF files, so
+/// convert other integer PCM (8 to 32 bits, either byte order) to that
+/// here. CAF's integer samples are always signed.
+fn caf_pcm_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecodedToPcm> {
     let u32_at = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
     if bytes.get(..4)? != b"caff" {
         return None;
@@ -155,22 +156,33 @@ fn caf_pcm8_to_pcm16(bytes: &[u8]) -> Option<symphonia_formats::SymphoniaDecoded
                     bytes.get(start..start + 8)?.try_into().ok()?,
                 ));
                 let format_id = bytes.get(start + 8..start + 12)?;
-                let is_float = u32_at(start + 12)? & 1 != 0;
+                let flags = u32_at(start + 12)?;
+                let (is_float, little_endian) = (flags & 1 != 0, flags & 2 != 0);
                 let channels = u32_at(start + 24)?;
                 let bits = u32_at(start + 28)?;
-                if format_id != b"lpcm" || is_float || bits != 8 || channels == 0 {
+                if format_id != b"lpcm"
+                    || is_float
+                    || ![8, 16, 24, 32].contains(&bits)
+                    || channels == 0
+                {
                     return None;
                 }
-                desc = Some((rate, channels));
+                desc = Some((rate, channels, (bits / 8) as usize, little_endian));
             }
             b"data" => {
-                let (rate, channels) = desc?;
+                let (rate, channels, size, little_endian) = desc?;
                 // Skip the edit count.
                 let samples = bytes.get(start + 4..end)?;
+                // Keep each sample's top 16 bits.
+                let to_i16 = |s: &[u8]| match (size, little_endian) {
+                    (1, _) => i16::from(s[0] as i8) << 8,
+                    (_, false) => i16::from_be_bytes([s[0], s[1]]),
+                    (_, true) => i16::from_le_bytes([s[size - 2], s[size - 1]]),
+                };
                 return Some(symphonia_formats::SymphoniaDecodedToPcm {
                     bytes: samples
-                        .iter()
-                        .flat_map(|&s| (i16::from(s as i8) << 8).to_le_bytes())
+                        .chunks_exact(size)
+                        .flat_map(|s| to_i16(s).to_le_bytes())
                         .collect(),
                     sample_rate: rate as u32,
                     channels,
@@ -324,7 +336,7 @@ impl AudioFile {
         // support would require a lot of changes in Audio Toolbox.
         } else if let Some(pcm) = aiff_to_pcm16(&bytes) {
             Ok(AudioFileInner::Symphonia(pcm))
-        } else if let Some(pcm) = caf_pcm8_to_pcm16(&bytes) {
+        } else if let Some(pcm) = caf_pcm_to_pcm16(&bytes) {
             Ok(AudioFileInner::Symphonia(pcm))
         } else if let Ok(pcm) = symphonia_formats::decode_symphonia_to_pcm(Cursor::new(bytes)) {
             Ok(AudioFileInner::Symphonia(pcm))
@@ -602,6 +614,36 @@ mod tests {
         assert_eq!(pcm.bytes.len(), 128 * 2 * 2);
         assert_eq!(pcm.channels, 2);
         assert!(aiff_to_pcm16(&aifc(b"alaw", 1, 2, &[0; 2])).is_none());
+    }
+
+    fn caf(flags: u32, bits: u32, data: &[u8]) -> Vec<u8> {
+        let mut out = b"caff\0\x01\0\0desc".to_vec();
+        out.extend(32i64.to_be_bytes());
+        out.extend(44100f64.to_be_bytes());
+        out.extend(b"lpcm");
+        for word in [flags, bits / 8, 1, 1, bits] {
+            out.extend(word.to_be_bytes());
+        }
+        out.extend(b"data");
+        out.extend((data.len() as i64 + 4).to_be_bytes());
+        out.extend([0; 4]);
+        out.extend(data);
+        out
+    }
+
+    #[test]
+    fn caf_pcm_is_read_as_16_bit() {
+        // Big-endian 16-bit (flags 0), as afconvert makes by default.
+        let pcm = caf_pcm_to_pcm16(&caf(0, 16, &[0x12, 0x34, 0x56, 0x78])).unwrap();
+        assert_eq!(pcm.bytes, [0x34, 0x12, 0x78, 0x56]);
+        assert_eq!((pcm.sample_rate, pcm.channels), (44100, 1));
+        // Little-endian 24-bit keeps the top 16 bits.
+        let pcm = caf_pcm_to_pcm16(&caf(2, 24, &[0xff, 0x34, 0x12])).unwrap();
+        assert_eq!(pcm.bytes, [0x34, 0x12]);
+        let pcm = caf_pcm_to_pcm16(&caf(0, 8, &[0x80])).unwrap();
+        assert_eq!(pcm.bytes, [0x00, 0x80]);
+        // Float isn't read here.
+        assert!(caf_pcm_to_pcm16(&caf(1, 32, &[0; 4])).is_none());
     }
 
     #[test]
