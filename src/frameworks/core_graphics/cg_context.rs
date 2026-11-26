@@ -497,6 +497,7 @@ pub fn CGContextDrawImage(
     rect: CGRect,
     image: CGImageRef,
 ) {
+    super::cg_image::refresh(env, image);
     cg_bitmap_context::draw_image(env, context, rect, image);
 }
 

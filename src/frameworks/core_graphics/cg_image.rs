@@ -17,7 +17,9 @@ use crate::frameworks::core_foundation::{CFRelease, CFRetain, CFTypeRef};
 use crate::frameworks::foundation::ns_string;
 use crate::image::Image;
 use crate::mem::{ConstPtr, GuestUSize};
-use crate::objc::{autorelease, nil, objc_classes, ClassExports, HostObject, ObjC};
+use crate::objc::{
+    autorelease, nil, objc_classes, release, retain, ClassExports, HostObject, ObjC,
+};
 use crate::Environment;
 
 pub type CGImageAlphaInfo = u32;
@@ -54,12 +56,52 @@ pub const CLASSES: ClassExports = objc_classes! {
 // visible anywhere.
 @implementation _touchHLE_CGImage: NSObject
 
+- (())dealloc {
+    let source = env.objc.borrow_mut::<CGImageHostObject>(this).source.take();
+    if let Some(source) = source {
+        release(env, source.provider);
+    }
+    env.objc.dealloc_object(this, &mut env.mem)
+}
+
 @end
 
 };
 
 struct CGImageHostObject {
     image: Image,
+    /// For an image over memory the app can change, where to read it again.
+    source: Option<ImageSource>,
+}
+
+/// `CGImageCreate`'s arguments, for an image made over a data provider
+/// whose memory the app keeps (`CGDataProviderCreateWithData`). On iOS such
+/// an image shows what's in that memory when it's used (emulators draw
+/// their frames this way), so it's read again before being copied or drawn.
+struct ImageSource {
+    /// Retained.
+    provider: CGDataProviderRef,
+    size: (GuestUSize, GuestUSize),
+    layout: (GuestUSize, GuestUSize, GuestUSize),
+    alpha_info: CGImageAlphaInfo,
+    byte_order: CGImageByteOrderInfo,
+}
+
+/// Reads an image over app memory again (see [ImageSource]).
+pub(super) fn refresh(env: &mut Environment, image: CGImageRef) {
+    let Some(source) = &env.objc.borrow::<CGImageHostObject>(image).source else {
+        return;
+    };
+    let &ImageSource {
+        provider,
+        size,
+        layout,
+        alpha_info,
+        byte_order,
+    } = source;
+    let bytes = cg_data_provider::borrow_bytes(env, provider);
+    let pixels = convert_to_rgba(bytes, size, layout, alpha_info, byte_order);
+    env.objc.borrow_mut::<CGImageHostObject>(image).image = Image::from_pixel_vec(pixels, size);
 }
 impl HostObject for CGImageHostObject {}
 
@@ -80,7 +122,10 @@ pub fn CGImageRetain(env: &mut Environment, c: CGImageRef) -> CGImageRef {
 /// Shortcut for use by `UIImage`: directly construct a `CGImage` instance from
 /// an [Image] instance.
 pub fn from_image(env: &mut Environment, image: Image) -> CGImageRef {
-    let host_obj = Box::new(CGImageHostObject { image });
+    let host_obj = Box::new(CGImageHostObject {
+        image,
+        source: None,
+    });
     let class = env.objc.get_known_class("_touchHLE_CGImage", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
 }
@@ -138,7 +183,18 @@ fn CGImageCreate(
     );
 
     let image = Image::from_pixel_vec(pixels, (width, height));
-    from_image(env, image)
+    let image = from_image(env, image);
+    if cg_data_provider::is_app_memory(env, provider) {
+        retain(env, provider);
+        env.objc.borrow_mut::<CGImageHostObject>(image).source = Some(ImageSource {
+            provider,
+            size: (width, height),
+            layout: (bits_per_component, bits_per_pixel, bytes_per_row),
+            alpha_info,
+            byte_order,
+        });
+    }
+    image
 }
 
 /// Reads `CGImageCreate`'s pixels into premultiplied RGBA, 8 bits each:
@@ -223,6 +279,7 @@ fn CGImageCreateCopy(env: &mut Environment, image: CGImageRef) -> CGImageRef {
     if image.is_null() {
         return image;
     }
+    refresh(env, image);
     let new_image = env.objc.borrow::<CGImageHostObject>(image).image.clone();
     from_image(env, new_image)
 }
@@ -342,6 +399,7 @@ fn CGImageCreateWithImageInRect(
     image: CGImageRef,
     rect: CGRect,
 ) -> CGImageRef {
+    refresh(env, image);
     let (img_w, img_h) = borrow_image(&env.objc, image).dimensions();
     log_dbg!(
         "CGImageCreateWithImageInRect: rect {:?}, img dim {:?}",

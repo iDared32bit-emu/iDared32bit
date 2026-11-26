@@ -202,6 +202,14 @@ pub(super) fn from_cg_image(env: &mut Environment, cg_image: CGImageRef) -> CGDa
 }
 
 /// Generic interface for host code.
+/// Whether the provider reads memory the app owns and may change.
+pub(super) fn is_app_memory(env: &Environment, provider: CGDataProviderRef) -> bool {
+    matches!(
+        env.objc.borrow(provider),
+        CGDataProviderHostObject::DataWithSize { .. }
+    )
+}
+
 pub(super) fn borrow_bytes(env: &mut Environment, provider: CGDataProviderRef) -> &[u8] {
     match *env.objc.borrow(provider) {
         CGDataProviderHostObject::DataWithSize { data, size, .. } => {
