@@ -52,6 +52,9 @@ struct UITextFieldHostObject {
     /// Shown in grey while there's no text.
     placeholder_label: id,
     border_style: NSInteger,
+    autocapitalization_type: UITextAutocapitalizationType,
+    keyboard_type: UIKeyboardType,
+    return_key_type: UIReturnKeyType,
 }
 impl_HostObject_with_superclass!(UITextFieldHostObject);
 impl Default for UITextFieldHostObject {
@@ -63,6 +66,9 @@ impl Default for UITextFieldHostObject {
             text_label: nil,
             placeholder_label: nil,
             border_style: UITextBorderStyleNone,
+            autocapitalization_type: 0,
+            keyboard_type: 0,
+            return_key_type: 0,
         }
     }
 }
@@ -227,21 +233,32 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<UITextFieldHostObject>(this).delegate
 }
 
-// UITextInputTraits implementation
+// UITextInputTraits implementation. Types are kept for their getters, but
+// SDL's keyboard doesn't change with them.
+- (UITextAutocapitalizationType)autocapitalizationType {
+    env.objc.borrow::<UITextFieldHostObject>(this).autocapitalization_type
+}
 - (())setAutocapitalizationType:(UITextAutocapitalizationType)type_ {
-    todo_objc_setter!(this, type_);
+    let host = env.objc.borrow_mut::<UITextFieldHostObject>(this);
+    host.autocapitalization_type = type_;
 }
 - (())setAutocorrectionType:(UITextAutocorrectionType)type_ {
     todo_objc_setter!(this, type_);
 }
+- (UIReturnKeyType)returnKeyType {
+    env.objc.borrow::<UITextFieldHostObject>(this).return_key_type
+}
 - (())setReturnKeyType:(UIReturnKeyType)type_ {
-    todo_objc_setter!(this, type_);
+    env.objc.borrow_mut::<UITextFieldHostObject>(this).return_key_type = type_;
 }
 - (())setKeyboardAppearance:(UIKeyboardAppearance)appearance {
     todo_objc_setter!(this, appearance);
 }
+- (UIKeyboardType)keyboardType {
+    env.objc.borrow::<UITextFieldHostObject>(this).keyboard_type
+}
 - (())setKeyboardType:(UIKeyboardType)type_ {
-    todo_objc_setter!(this, type_);
+    env.objc.borrow_mut::<UITextFieldHostObject>(this).keyboard_type = type_;
 }
 - (NSInteger)borderStyle {
     env.objc.borrow::<UITextFieldHostObject>(this).border_style
