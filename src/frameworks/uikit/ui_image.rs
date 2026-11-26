@@ -6,7 +6,10 @@
 //! `UIImage`.
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::frameworks::core_graphics::cg_context::CGContextDrawImage;
+use crate::frameworks::core_graphics::cg_context::{
+    CGContextDrawImage, CGContextRef, CGContextRestoreGState, CGContextSaveGState,
+    CGContextScaleCTM, CGContextTranslateCTM,
+};
 use crate::frameworks::core_graphics::cg_image::{self, CGImageRef, CGImageRelease, CGImageRetain};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::get_static_str;
@@ -45,6 +48,23 @@ struct UIImageHostObject {
     scale: CGFloat,
 }
 impl HostObject for UIImageHostObject {}
+
+/// Draws an image the right way up in a UIKit context. `CGContextDrawImage`
+/// alone draws it upside down there, as Quartz's y axis points up.
+fn draw_upright(env: &mut Environment, context: CGContextRef, rect: CGRect, image: CGImageRef) {
+    CGContextSaveGState(env, context);
+    CGContextTranslateCTM(env, context, 0.0, rect.origin.y + rect.size.height);
+    CGContextScaleCTM(env, context, 1.0, -1.0);
+    let rect = CGRect {
+        origin: CGPoint {
+            x: rect.origin.x,
+            y: 0.0,
+        },
+        size: rect.size,
+    };
+    CGContextDrawImage(env, context, rect, image);
+    CGContextRestoreGState(env, context);
+}
 
 pub const CLASSES: ClassExports = objc_classes! {
 
@@ -216,7 +236,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())drawInRect:(CGRect)rect {
     let context = UIGraphicsGetCurrentContext(env);
     let image = env.objc.borrow::<UIImageHostObject>(this).cg_image;
-    CGContextDrawImage(env, context, rect, image);
+    draw_upright(env, context, rect, image);
 }
 
 - (())drawAtPoint:(CGPoint)point {
@@ -230,7 +250,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         origin: point,
         size: msg![env; this size],
     };
-    CGContextDrawImage(env, context, rect, image);
+    draw_upright(env, context, rect, image);
 }
 
 @end

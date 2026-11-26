@@ -7208,6 +7208,38 @@ int test_NSPropertyListSerialization() {
   return res;
 }
 
+// Whether the top pixel of a 1x2 image is red (not blue).
+static int top_is_red(UIImage *image) {
+  CFDataRef data =
+      CGDataProviderCopyData(CGImageGetDataProvider([image CGImage]));
+  const uint8_t *p = CFDataGetBytePtr(data);
+  int res = p[0] == 255 && p[2] == 0 && p[4] == 0 && p[6] == 255;
+  CFRelease(data);
+  return res;
+}
+
+int test_UIImage_drawAtPoint() {
+  // Red on top, blue below.
+  UIGraphicsBeginImageContext(CGSizeMake(1, 2));
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  UIRectFill(CGRectMake(0, 0, 1, 1));
+  CGContextSetRGBFillColor(c, 0, 0, 1, 1);
+  UIRectFill(CGRectMake(0, 1, 1, 1));
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  if (!top_is_red(image))
+    return -1;
+  // Drawn into another context, it stays the right way up.
+  UIGraphicsBeginImageContext(CGSizeMake(1, 2));
+  [image drawAtPoint:CGPointMake(0, 0)];
+  UIImage *copy = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  if (!top_is_red(copy))
+    return -2;
+  return 0;
+}
+
 int test_UIProgressView() {
   UIProgressView *view =
       [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 40, 9)];
@@ -9462,6 +9494,7 @@ struct {
     FUNC_DEF(test_CGContext_shouldAntialias),
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
+    FUNC_DEF(test_UIImage_drawAtPoint),
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),

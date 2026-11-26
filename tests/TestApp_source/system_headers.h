@@ -1038,6 +1038,7 @@ typedef enum {
 @interface UIImage : NSObject
 + (instancetype)imageWithCGImage:(CGImageRef)cgImage;
 - (CGImageRef)CGImage;
+- (void)drawAtPoint:(CGPoint)point;
 @end
 @interface UIImageView : UIView
 - (void)setImage:(UIImage *)image;
