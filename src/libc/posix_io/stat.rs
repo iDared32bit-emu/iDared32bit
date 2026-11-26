@@ -9,7 +9,7 @@ use super::{close, off_t, open_direct, FileDescriptor};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::fs::{FsError, GuestFile, GuestPath};
 use crate::libc::errno::{set_errno, EACCES, EBADF, EEXIST, ENOENT};
-use crate::libc::time::timespec;
+use crate::libc::time::{time_t, timespec};
 use crate::mem::{ConstPtr, MutPtr, SafeRead};
 use crate::Environment;
 
@@ -98,7 +98,8 @@ fn fstat_inner(env: &mut Environment, fd: FileDescriptor, buf: MutPtr<stat>) -> 
 
     // FIXME: This implementation is highly incomplete. fstat() returns a huge
     // struct with many kinds of data in it. This code is assuming the caller
-    // only wants a small part of it.
+    // only wants a small part of it. TODO: times (stat() adds them, as an
+    // fd doesn't know its path).
 
     let mut stat = stat::default();
 
@@ -153,6 +154,21 @@ fn stat(env: &mut Environment, path: ConstPtr<u8>, buf: MutPtr<stat>) -> i32 {
 
         let result = fstat_inner(env, fd, buf);
         assert!(close(env, fd) == 0);
+        // The times, all as the file's modification time. Apps check them
+        // (Corona's resource.car signature check).
+        let path = env.mem.cstr_at_utf8(path).unwrap().to_owned();
+        if let (0, Ok(modified)) = (result, env.fs.modified(GuestPath::new(&path))) {
+            let time = timespec {
+                tv_sec: modified.try_into().unwrap_or(time_t::MAX),
+                tv_nsec: 0,
+            };
+            let mut stat = env.mem.read(buf);
+            stat.st_atimespec = time;
+            stat.st_mtimespec = time;
+            stat.st_ctimespec = time;
+            stat.st_birthtimespec = time;
+            env.mem.write(buf, stat);
+        }
         result
     }
     let result = do_stat(env, path, buf);
