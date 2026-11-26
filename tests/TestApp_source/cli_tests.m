@@ -7560,6 +7560,15 @@ int test_uname() {
       strcmp(name.machine, machine) != 0) {
     return -2;
   }
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+  // An ARM CPU has no x86 features.
+  int has_sse2 = 0;
+  len = sizeof(has_sse2);
+  if (sysctlbyname("hw.optional.sse2", &has_sse2, &len, NULL, 0) != -1 ||
+      errno != ENOENT) {
+    return -3;
+  }
+#endif
   return 0;
 }
 

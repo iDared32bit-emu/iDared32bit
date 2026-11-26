@@ -297,6 +297,21 @@ fn sysctlbyname(
         newp,
         newlen
     );
+    // x86 CPU features (SSE etc.), which games check for: an iPhone's ARM
+    // CPU has no such names.
+    const X86_FEATURES: &[&str] = &[
+        "hw.optional.mmx",
+        "hw.optional.sse",
+        "hw.optional.supplementalsse3",
+        "hw.optional.x86_64",
+        "hw.optional.aes",
+        "hw.optional.avx",
+    ];
+    if X86_FEATURES.iter().any(|f| name_str.starts_with(f)) {
+        log!("sysctlbyname({name_str:?}): no such name on ARM");
+        set_errno(env, ENOENT);
+        return -1;
+    }
     sysctl_generic(
         env,
         |env| {
