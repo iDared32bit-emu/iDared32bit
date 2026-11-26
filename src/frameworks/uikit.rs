@@ -185,6 +185,10 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
                         }
                     }
                     env.return_to_app_picker = true;
+                    // Stop now, as iOS ends the app: the rest of this run
+                    // loop turn (accelerometer, timers) would call into what
+                    // the app freed in applicationWillTerminate:.
+                    env.yield_thread(crate::environment::ThreadBlock::NotBlocked);
                 }
             }
             Event::TextInput(text_event) => {
