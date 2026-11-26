@@ -53,6 +53,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 // are just Objective-C types, so we need a class for it, but its name is not
 // visible anywhere.
 @implementation _touchHLE_CGImage: NSObject
+
 @end
 
 };
@@ -123,35 +124,99 @@ fn CGImageCreate(
     );
     assert!(decode.is_null()); // TODO
     assert_eq!(CGColorSpaceGetModel(env, colorspace), kCGColorSpaceModelRGB);
-    assert_eq!(bits_per_component, 8);
-    assert_eq!(bits_per_pixel, 32);
-    assert_eq!(width as u64 * 4, bytes_per_row as u64);
-
-    let mut pixels = cg_data_provider::borrow_bytes(env, provider).to_vec();
-    assert_eq!(pixels.len() as u64, width as u64 * height as u64 * 4);
 
     let byte_order = bitmap_info & kCGBitmapByteOrderMask;
     let alpha_info = bitmap_info & kCGBitmapAlphaInfoMask;
-    assert_eq!(alpha_info | byte_order, bitmap_info); // TODO
-    match byte_order {
-        kCGImageByteOrderDefault | kCGImageByteOrder32Big => {
-            assert_eq!(alpha_info, kCGImageAlphaPremultipliedLast); // TODO
-        }
-        kCGImageByteOrder32Little => {
-            // TODO: fix CGImageGetAlphaInfo()
-            assert_eq!(alpha_info, kCGImageAlphaNoneSkipFirst); // TODO
-            for chunk in pixels.as_chunks_mut::<4>().0 {
-                // XRGB in 32 little endian -> RGBX in 32 big endian
-                chunk.swap(0, 2);
-                // Assume opaque, even though it is undefined
-                chunk[3] = 0xFF;
-            }
-        }
-        _ => unimplemented!("{byte_order}"),
-    }
+    assert_eq!(alpha_info | byte_order, bitmap_info); // TODO: float formats
+    let bytes = cg_data_provider::borrow_bytes(env, provider);
+    let pixels = convert_to_rgba(
+        bytes,
+        (width, height),
+        (bits_per_component, bits_per_pixel, bytes_per_row),
+        alpha_info,
+        byte_order,
+    );
 
     let image = Image::from_pixel_vec(pixels, (width, height));
     from_image(env, image)
+}
+
+/// Reads `CGImageCreate`'s pixels into premultiplied RGBA, 8 bits each:
+/// 8-bit components in 24 or 32 bits, or 5-bit ones in 16 bits.
+fn convert_to_rgba(
+    bytes: &[u8],
+    (width, height): (GuestUSize, GuestUSize),
+    (bpc, bpp, bytes_per_row): (GuestUSize, GuestUSize, GuestUSize),
+    alpha_info: CGImageAlphaInfo,
+    byte_order: CGImageByteOrderInfo,
+) -> Vec<u8> {
+    let alpha_first = matches!(
+        alpha_info,
+        kCGImageAlphaPremultipliedFirst | kCGImageAlphaFirst | kCGImageAlphaNoneSkipFirst
+    );
+    let alpha_last = matches!(
+        alpha_info,
+        kCGImageAlphaPremultipliedLast | kCGImageAlphaLast | kCGImageAlphaNoneSkipLast
+    );
+    let has_alpha = matches!(
+        alpha_info,
+        kCGImageAlphaPremultipliedFirst
+            | kCGImageAlphaPremultipliedLast
+            | kCGImageAlphaFirst
+            | kCGImageAlphaLast
+    );
+    let straight = matches!(alpha_info, kCGImageAlphaFirst | kCGImageAlphaLast);
+    let bytes_per_pixel = (bpp / 8) as usize;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height as usize {
+        let row = &bytes[y * bytes_per_row as usize..];
+        for x in 0..width as usize {
+            let p = &row[x * bytes_per_pixel..][..bytes_per_pixel];
+            // Components in memory order: alpha (or the skipped bits) first
+            // or last, then red, green and blue.
+            let [r, g, b, a] = match (bpc, bpp) {
+                (8, 32) => {
+                    let mut p: [u8; 4] = p.try_into().unwrap();
+                    if byte_order == kCGImageByteOrder32Little {
+                        p.reverse();
+                    }
+                    match (alpha_first, alpha_last) {
+                        (true, _) => [p[1], p[2], p[3], p[0]],
+                        (_, true) => p,
+                        _ => panic!("32 bits per pixel without alpha"),
+                    }
+                }
+                (8, 24) if alpha_info == kCGImageAlphaNone => [p[0], p[1], p[2], 255],
+                (5, 16) if !has_alpha => {
+                    let v = if byte_order == kCGImageByteOrder16Little {
+                        u16::from_le_bytes([p[0], p[1]])
+                    } else {
+                        u16::from_be_bytes([p[0], p[1]])
+                    };
+                    // The unused bit is first (the top one) or last.
+                    let v = if alpha_last { v >> 1 } else { v };
+                    let c = |shift: u16| {
+                        let c = ((v >> shift) & 31) as u8;
+                        (c << 3) | (c >> 2)
+                    };
+                    [c(10), c(5), c(0), 255]
+                }
+                _ => unimplemented!(
+                    "CGImageCreate: {bpc} bits per component, {bpp} per pixel, alpha {alpha_info}"
+                ),
+            };
+            let a = if has_alpha { a } else { 255 };
+            let pm = |c: u8| {
+                if straight {
+                    ((c as u32 * a as u32 + 127) / 255) as u8
+                } else {
+                    c
+                }
+            };
+            pixels.extend_from_slice(&[pm(r), pm(g), pm(b), a]);
+        }
+    }
+    pixels
 }
 
 fn CGImageCreateCopyWithColorSpace(
