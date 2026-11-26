@@ -20,6 +20,8 @@ pub struct State {
     /// Temporary static storage for the return value of `gmtime` or
     /// `localtime`. The standard allows calls to either to overwrite it.
     gmtime_tmp: Option<MutPtr<tm>>,
+    /// Static storage for `asctime` and `ctime`'s string.
+    asctime_tmp: Option<MutPtr<u8>>,
     /// Time zone abbreviations for `tm_zone`, which must stay valid.
     zone_names: std::collections::HashMap<String, ConstPtr<u8>>,
 }
@@ -488,6 +490,41 @@ fn localtime_r(env: &mut Environment, timestamp: ConstPtr<time_t>, res: MutPtr<t
     env.mem.write(res, calendar_date);
     res
 }
+/// C's fixed format, e.g. "Thu Nov 26 16:53:00 2026\n".
+fn asctime(env: &mut Environment, time: ConstPtr<tm>) -> MutPtr<u8> {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let t = env.mem.read(time);
+    let text = format!(
+        "{} {}{:3} {:02}:{:02}:{:02} {}\n",
+        DAYS.get(t.tm_wday as usize).unwrap_or(&"???"),
+        MONTHS.get(t.tm_mon as usize).unwrap_or(&"???"),
+        { t.tm_mday },
+        { t.tm_hour },
+        { t.tm_min },
+        { t.tm_sec },
+        1900 + t.tm_year,
+    );
+    // 26 bytes is enough for any year up to 9999, as the standard assumes.
+    let tmp = *env
+        .libc_state
+        .time
+        .asctime_tmp
+        .get_or_insert_with(|| env.mem.alloc(64).cast());
+    let bytes = &text.as_bytes()[..text.len().min(63)];
+    env.mem
+        .bytes_at_mut(tmp, bytes.len() as GuestUSize)
+        .copy_from_slice(bytes);
+    env.mem.write(tmp + bytes.len() as GuestUSize, b'\0');
+    tmp
+}
+fn ctime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<u8> {
+    let time = localtime(env, timestamp);
+    asctime(env, time.cast_const())
+}
+
 fn localtime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<tm> {
     // This doesn't have to be a unique temporary, gmtime and localtime are
     // allowed to share it.
@@ -874,6 +911,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(mktime(_)),
     export_c_func!(localtime_r(_, _)),
     export_c_func!(localtime(_)),
+    export_c_func!(asctime(_)),
+    export_c_func!(ctime(_)),
     export_c_func!(gettimeofday(_, _)),
     export_c_func!(nanosleep(_, _)),
     export_c_func!(strptime(_, _, _)),

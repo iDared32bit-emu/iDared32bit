@@ -7692,6 +7692,16 @@ int test_AudioQueueGetCurrentTime() {
 }
 #endif
 
+int test_asctime() {
+  time_t t = 1764175980; // 2025-11-26 16:53:00 UTC, a Wednesday
+  if (strcmp(asctime(gmtime(&t)), "Wed Nov 26 16:53:00 2025\n") != 0)
+    return -1;
+  t = 0;
+  if (strcmp(asctime(gmtime(&t)), "Thu Jan  1 00:00:00 1970\n") != 0)
+    return -2;
+  return 0;
+}
+
 int test_strftime() {
   struct tm tm;
   char buf[64];
@@ -9512,6 +9522,7 @@ struct {
 #ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_AudioQueueGetCurrentTime),
 #endif
+    FUNC_DEF(test_asctime),
     FUNC_DEF(test_strftime),
     FUNC_DEF(test_wcsftime),
     FUNC_DEF(test_RespondsToSelector),
