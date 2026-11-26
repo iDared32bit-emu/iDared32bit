@@ -75,9 +75,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 + (id)imageNamed:(id)name { // NSString*
-    // As on iOS, there's no image without a name.
-    if name == nil {
-        log!("Warning: [UIImage imageNamed:nil] => nil");
+    // As on iOS, there's no image without a name. (pathForResource: would
+    // give the bundle's first file for an empty one.)
+    let len: crate::frameworks::foundation::NSUInteger = msg![env; name length];
+    if len == 0 {
+        log!("Warning: [UIImage imageNamed:] with no name => nil");
         return nil;
     }
     // TODO: figure out whether this is actually correct in all cases
