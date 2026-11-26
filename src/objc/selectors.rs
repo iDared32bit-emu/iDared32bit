@@ -296,3 +296,8 @@ pub(super) fn sel_registerName(env: &mut Environment, name: ConstPtr<u8>) -> SEL
     let name = name.to_string();
     env.objc.register_host_selector(name, &mut env.mem)
 }
+
+/// The same as [sel_registerName] on iPhone OS.
+pub(super) fn sel_getUid(env: &mut Environment, name: ConstPtr<u8>) -> SEL {
+    sel_registerName(env, name)
+}
