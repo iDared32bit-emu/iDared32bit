@@ -546,6 +546,11 @@ fn CGContextSetInterpolationQuality(
         quality
     );
 }
+/// How colours map between colour spaces. Colours are all device RGB here,
+/// with no colour management, so no intent changes what's drawn.
+fn CGContextSetRenderingIntent(_env: &mut Environment, context: CGContextRef, intent: i32) {
+    log_dbg!("CGContextSetRenderingIntent({:?}, {})", context, intent);
+}
 fn CGContextSetAllowsAntialiasing(_env: &mut Environment, context: CGContextRef, allow: bool) {
     log!(
         "TODO: CGContextSetAllowsAntialiasing({:?}, {})",
@@ -961,6 +966,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextSaveGState(_)),
     export_c_func!(CGContextRestoreGState(_)),
     export_c_func!(CGContextSetInterpolationQuality(_, _)),
+    export_c_func!(CGContextSetRenderingIntent(_, _)),
     export_c_func!(CGContextSetAllowsAntialiasing(_, _)),
     export_c_func!(CGContextSetShouldSmoothFonts(_, _)),
     export_c_func!(CGContextSetAlpha(_, _)),
