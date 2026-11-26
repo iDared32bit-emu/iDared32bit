@@ -105,7 +105,15 @@ pub fn objc_exception_throw(env: &mut Environment, exception: id) {
     let (name, reason) = if msg![env; exception isKindOfClass:ns_exception] {
         let name: id = msg![env; exception name];
         let reason: id = msg![env; exception reason];
-        (to_rust_string(env, name), to_rust_string(env, reason))
+        // Either can be nil.
+        let [name, reason] = [name, reason].map(|s| {
+            if s == nil {
+                "(null)".into()
+            } else {
+                to_rust_string(env, s)
+            }
+        });
+        (name, reason)
     } else {
         let class: Class = msg![env; exception class];
         let class_name = env.objc.get_class_name(class).to_owned();
