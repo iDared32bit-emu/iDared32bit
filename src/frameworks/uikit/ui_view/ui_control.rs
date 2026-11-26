@@ -111,7 +111,9 @@ pub(super) fn send_actions(
     for (target, action) in action_targets {
         assert!(target != nil); // TODO
 
-        () = msg![env; this sendAction:action to:target forEvent:event];
+        if !action.is_null() {
+            () = msg![env; this sendAction:action to:target forEvent:event];
+        }
     }
     any
 }
@@ -342,10 +344,13 @@ forControlEvents:(UIControlEvents)events {
     }
     // The target is a *weak* reference!
 
-    // The selector must be for a method with zero to two arguments
-    let sel_str = action.as_str(&env.mem);
-    let colon_count = sel_str.bytes().filter(|&b| b == b':').count();
-    assert!([0, 1, 2].contains(&colon_count));
+    // The selector must be for a method with zero to two arguments. A NULL
+    // one is kept, but sends nothing.
+    if !action.is_null() {
+        let sel_str = action.as_str(&env.mem);
+        let colon_count = sel_str.bytes().filter(|&b| b == b':').count();
+        assert!([0, 1, 2].contains(&colon_count));
+    }
 
     env.objc.borrow_mut::<UIControlHostObject>(this).action_targets.push((target, action, events));
 }
