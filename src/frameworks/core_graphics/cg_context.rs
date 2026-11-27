@@ -891,6 +891,23 @@ fn CGContextAddCurveToPoint(
     }
 }
 
+/// A move to the first point, then lines to the others.
+fn CGContextAddLines(
+    env: &mut Environment,
+    context: CGContextRef,
+    points: ConstPtr<CGPoint>,
+    count: GuestUSize,
+) {
+    for i in 0..count {
+        let CGPoint { x, y } = env.mem.read(points + i);
+        if i == 0 {
+            CGContextMoveToPoint(env, context, x, y);
+        } else {
+            CGContextAddLineToPoint(env, context, x, y);
+        }
+    }
+}
+
 fn CGContextClosePath(env: &mut Environment, context: CGContextRef) {
     path(env, context).close();
 }
@@ -1125,6 +1142,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextAddLineToPoint(_, _, _)),
     export_c_func!(CGContextAddCurveToPoint(_, _, _, _, _, _, _)),
     export_c_func!(CGContextAddArcToPoint(_, _, _, _, _, _)),
+    export_c_func!(CGContextAddLines(_, _, _)),
     export_c_func!(CGContextAddRect(_, _)),
     export_c_func!(CGContextAddEllipseInRect(_, _)),
     export_c_func!(CGContextClosePath(_)),
