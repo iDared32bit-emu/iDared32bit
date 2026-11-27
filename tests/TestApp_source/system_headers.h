@@ -786,6 +786,7 @@ void CGContextClipToRects(CGContextRef c, const CGRect *rects, size_t count);
 void CGContextClip(CGContextRef c);
 CGRect CGContextGetClipBoundingBox(CGContextRef c);
 void CGContextDrawImage(CGContextRef c, CGRect rect, CGImageRef image);
+void CGContextClipToMask(CGContextRef c, CGRect rect, CGImageRef mask);
 
 // `CGLayer.h`
 

@@ -428,26 +428,72 @@ fn intersect_clip(
     rule: tiny_skia::FillRule,
     transform: tiny_skia::Transform,
 ) {
-    let width = CGBitmapContextGetWidth(env, context);
-    let height = CGBitmapContextGetHeight(env, context);
-    let host_obj = env.objc.borrow_mut::<CGContextHostObject>(context);
-    let mut mask = match host_obj.clip.take() {
-        Some(clip) => Rc::unwrap_or_clone(clip),
-        None => {
-            // An empty bitmap, which nothing can be drawn in anyway.
-            let Some(mut mask) = tiny_skia::Mask::new(width, height) else {
-                return;
-            };
-            mask.data_mut().fill(255);
-            mask
-        }
+    let Some(mut mask) = take_clip(env, context) else {
+        return;
     };
     match path {
         Some(path) => mask.intersect_path(path, rule, true, transform),
         // Nothing (e.g. only empty rects): nothing can be drawn.
         None => mask.data_mut().fill(0),
     }
-    host_obj.clip = Some(Rc::new(mask));
+    env.objc.borrow_mut::<CGContextHostObject>(context).clip = Some(Rc::new(mask));
+}
+
+/// Takes the clip out of the context to be narrowed, or makes one where all
+/// can be drawn (none for an empty bitmap, where nothing can be anyway).
+fn take_clip(env: &mut Environment, context: CGContextRef) -> Option<tiny_skia::Mask> {
+    let width = CGBitmapContextGetWidth(env, context);
+    let height = CGBitmapContextGetHeight(env, context);
+    let host_obj = env.objc.borrow_mut::<CGContextHostObject>(context);
+    if let Some(clip) = host_obj.clip.take() {
+        return Some(Rc::unwrap_or_clone(clip));
+    }
+    let mut mask = tiny_skia::Mask::new(width, height)?;
+    mask.data_mut().fill(255);
+    Some(mask)
+}
+
+/// Limits drawing to inside `rect`, scaled by the mask: an image mask's
+/// painted amount, or another image's grey level.
+fn CGContextClipToMask(
+    env: &mut Environment,
+    context: CGContextRef,
+    rect: CGRect,
+    image: CGImageRef,
+) {
+    super::cg_image::refresh(env, image);
+    let Some(mut mask) = take_clip(env, context) else {
+        return;
+    };
+    let inverse = env
+        .objc
+        .borrow::<CGContextHostObject>(context)
+        .transform
+        .invert();
+    let is_mask = super::cg_image::is_mask(&env.objc, image);
+    let image = super::cg_image::borrow_image(&env.objc, image);
+    let (image_width, image_height) = image.dimensions();
+    let width = mask.width() as usize;
+    for (i, coverage) in mask.data_mut().iter_mut().enumerate() {
+        let p = inverse.apply_to_point(CGPoint {
+            x: (i % width) as CGFloat + 0.5,
+            y: (i / width) as CGFloat + 0.5,
+        });
+        let u = (p.x - rect.origin.x) / rect.size.width;
+        let v = (p.y - rect.origin.y) / rect.size.height;
+        // As in drawing: the image's first row is at the top of the rect.
+        let x = (image_width as CGFloat * u).floor() as usize;
+        let y = (image_height as CGFloat * (1.0 - v)).floor() as usize;
+        let inside = (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v);
+        let amount = if inside && x < image_width as usize && y < image_height as usize {
+            let pixel = &image.pixels()[(y * image_width as usize + x) * 4..][..4];
+            pixel[if is_mask { 3 } else { 0 }]
+        } else {
+            0
+        };
+        *coverage = (*coverage as u32 * amount as u32 / 255) as u8;
+    }
+    env.objc.borrow_mut::<CGContextHostObject>(context).clip = Some(Rc::new(mask));
 }
 
 fn CGContextClip(env: &mut Environment, context: CGContextRef) {
@@ -1050,6 +1096,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextClip(_)),
     export_c_func!(CGContextEOClip(_)),
     export_c_func!(CGContextGetClipBoundingBox(_)),
+    export_c_func!(CGContextClipToMask(_, _, _)),
     export_c_func!(CGContextConcatCTM(_, _)),
     export_c_func!(CGContextGetCTM(_)),
     export_c_func!(CGContextGetUserSpaceToDeviceSpaceTransform(_)),
