@@ -407,6 +407,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     () = msg_send(env, (this, sel, value, key));
 }
 
+// The first key's value gets the rest of the path.
+- (())setValue:(id)value
+    forKeyPath:(id)key_path { // NSString*
+    let path = to_rust_string(env, key_path);
+    let Some((first, rest)) = path.split_once('.') else {
+        () = msg![env; this setValue:value forKey:key_path];
+        return;
+    };
+    let first = from_rust_string(env, first.to_string());
+    let object: id = msg![env; this valueForKey:first];
+    release(env, first);
+    let rest = from_rust_string(env, rest.to_string());
+    () = msg![env; object setValue:value forKeyPath:rest];
+    release(env, rest);
+}
+
 - (id)valueForKey:(id)key { // NSString*
     let key_string = to_rust_string(env, key); // TODO: avoid copy?
     assert!(key_string.is_ascii()); // TODO: do we have to handle non-ASCII keys?

@@ -308,6 +308,7 @@ typedef enum {
 @interface NSObject (NSKeyValueCoding)
 - (id)valueForKey:(id)key;
 - (NSDictionary *)dictionaryWithValuesForKeys:(NSArray *)keys;
+- (void)setValue:(id)value forKeyPath:(NSString *)keyPath;
 @end
 
 typedef enum {

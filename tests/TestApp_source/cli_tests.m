@@ -967,6 +967,25 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+// Each key but the last is looked up, and the last one set.
+int test_setValue_forKeyPath() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+#define S(x) [NSString stringWithUTF8String:x]
+  NSMutableDictionary *inner = [NSMutableDictionary dictionary];
+  NSMutableDictionary *outer = [NSMutableDictionary dictionary];
+  [outer setObject:inner forKey:S("a")];
+  [outer setValue:S("x") forKeyPath:S("a.b")];
+  [outer setValue:S("y") forKeyPath:S("c")];
+  int res = 0;
+  if (![[inner objectForKey:S("b")] isEqual:S("x")])
+    res = -1;
+  else if (![[outer objectForKey:S("c")] isEqual:S("y")])
+    res = -2;
+#undef S
+  [pool drain];
+  return res;
+}
+
 int test_valueForKey() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   KVCGetterTest *obj = [KVCGetterTest new];
@@ -9517,6 +9536,7 @@ struct {
     FUNC_DEF(test_NSError),
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
+    FUNC_DEF(test_setValue_forKeyPath),
     FUNC_DEF(test_valueForKey),
     FUNC_DEF(test_NSString_ranges_and_encodings),
     FUNC_DEF(test_NSData_description),
