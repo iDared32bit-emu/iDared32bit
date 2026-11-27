@@ -1031,6 +1031,9 @@ typedef enum {
 - (UIWindow *)window;
 - (void)addSubview:(UIView *)view;
 - (void)removeFromSuperview;
+- (void)didMoveToSuperview;
+- (void)didAddSubview:(UIView *)subview;
+- (void)willRemoveSubview:(UIView *)subview;
 - (NSArray<UIView *> *)subviews;
 - (void)layoutSubviews;
 - (void)setBackgroundColor:(UIColor *)color;

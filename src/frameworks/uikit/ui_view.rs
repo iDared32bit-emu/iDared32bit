@@ -251,6 +251,74 @@ fn animation_selector(
     responds.then_some(selector)
 }
 
+/// The window a view is in, or the view itself if it's a window.
+fn window_of(env: &mut Environment, view: id) -> id {
+    if view == nil {
+        return nil;
+    }
+    let window_class = env.objc.get_known_class("UIWindow", &mut env.mem);
+    let class: Class = msg![env; view class];
+    if env.objc.class_is_subclass_of(class, window_class) {
+        view
+    } else {
+        msg![env; view window]
+    }
+}
+
+/// Sends `willMoveToWindow:` or `didMoveToWindow` to a view and all of its
+/// subviews, parents first.
+fn notify_window_move(env: &mut Environment, view: id, new_window: Option<id>) {
+    match new_window {
+        Some(window) => () = msg![env; view willMoveToWindow:window],
+        None => () = msg![env; view didMoveToWindow],
+    }
+    let subviews = env.objc.borrow::<UIViewHostObject>(view).subviews.clone();
+    for subview in subviews {
+        notify_window_move(env, subview, new_window);
+    }
+}
+
+/// What changes as `view` moves to `new_superview` (nil: removed): whether
+/// its superview does, and whether its window does.
+struct Move {
+    superview_changes: bool,
+    window_changes: bool,
+}
+
+/// The `will...` notifications, sent before a view moves.
+fn will_move(env: &mut Environment, new_superview: id, view: id) -> Move {
+    let old_superview = env.objc.borrow::<UIViewHostObject>(view).superview;
+    let old_window = window_of(env, view);
+    let new_window = window_of(env, new_superview);
+    let moving = Move {
+        superview_changes: old_superview != new_superview,
+        window_changes: old_window != new_window,
+    };
+    if moving.superview_changes {
+        () = msg![env; view willMoveToSuperview:new_superview];
+        if old_superview != nil && new_superview != nil {
+            () = msg![env; old_superview willRemoveSubview:view];
+        }
+    }
+    if moving.window_changes {
+        notify_window_move(env, view, Some(new_window));
+    }
+    moving
+}
+
+/// The `did...` notifications, sent after a view has moved.
+fn did_move(env: &mut Environment, new_superview: id, view: id, moving: Move) {
+    if moving.superview_changes {
+        () = msg![env; view didMoveToSuperview];
+    }
+    if moving.window_changes {
+        notify_window_move(env, view, None);
+    }
+    if moving.superview_changes && new_superview != nil {
+        () = msg![env; new_superview didAddSubview:view];
+    }
+}
+
 pub const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
@@ -711,8 +779,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     if env.objc.borrow::<UIViewHostObject>(view).superview == this {
         () = msg![env; this bringSubviewToFront:view];
     } else {
+        let moving = will_move(env, this, view);
         retain(env, view);
-        () = msg![env; view removeFromSuperview];
+        () = msg![env; view _touchHLE_removeFromSuperview];
         let subview_obj = env.objc.borrow_mut::<UIViewHostObject>(view);
         subview_obj.superview = this;
         let subview_layer = subview_obj.layer;
@@ -720,6 +789,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         this_obj.subviews.push(view);
         let this_layer = this_obj.layer;
         () = msg![env; this_layer addSublayer:subview_layer];
+        did_move(env, this, view, moving);
     }
     () = msg![env; this setNeedsLayout];
     () = msg![env; view setNeedsLayout];
@@ -727,8 +797,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())insertSubview:(id)view atIndex:(NSInteger)index {
     assert!(view != nil);
+    let moving = will_move(env, this, view);
     retain(env, view);
-    () = msg![env; view removeFromSuperview];
+    () = msg![env; view _touchHLE_removeFromSuperview];
 
     let subview_obj = env.objc.borrow_mut::<UIViewHostObject>(view);
     subview_obj.superview = this;
@@ -746,13 +817,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     subviews.insert(index, view);
 
     () = msg![env; this_layer insertSublayer:subview_layer atIndex:(index as u32)];
+    did_move(env, this, view, moving);
     () = msg![env; this setNeedsLayout];
     () = msg![env; view setNeedsLayout];
 }
 
 - (())insertSubview:(id)view belowSubview:(id)sibling {
+    let moving = will_move(env, this, view);
     retain(env, view);
-    () = msg![env; view removeFromSuperview];
+    () = msg![env; view _touchHLE_removeFromSuperview];
 
     let subview_obj = env.objc.borrow_mut::<UIViewHostObject>(view);
     subview_obj.superview = this;
@@ -770,13 +843,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     subviews.insert(idx, view);
 
     () = msg![env; this_layer insertSublayer:subview_layer below:sibling_layer];
+    did_move(env, this, view, moving);
     () = msg![env; this setNeedsLayout];
     () = msg![env; view setNeedsLayout];
 }
 
 - (())insertSubview:(id)view aboveSubview:(id)sibling {
+    let moving = will_move(env, this, view);
     retain(env, view);
-    () = msg![env; view removeFromSuperview];
+    () = msg![env; view _touchHLE_removeFromSuperview];
 
     let subview_obj = env.objc.borrow_mut::<UIViewHostObject>(view);
     subview_obj.superview = this;
@@ -794,6 +869,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     subviews.insert(idx + 1, view);
 
     () = msg![env; this_layer insertSublayer:subview_layer above:sibling_layer];
+    did_move(env, this, view, moving);
     () = msg![env; this setNeedsLayout];
     () = msg![env; view setNeedsLayout];
 }
@@ -851,6 +927,20 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())removeFromSuperview {
+    let superview = env.objc.borrow::<UIViewHostObject>(this).superview;
+    if superview == nil {
+        return;
+    }
+    () = msg![env; superview willRemoveSubview:this];
+    let moving = will_move(env, nil, this);
+    // Kept alive for the notifications that follow.
+    retain(env, this);
+    () = msg![env; this _touchHLE_removeFromSuperview];
+    did_move(env, nil, this, moving);
+    release(env, this);
+}
+// Without notifications, for when a view moves to another superview.
+- (())_touchHLE_removeFromSuperview {
     let &mut UIViewHostObject {
         ref mut superview,
         layer: this_layer,
@@ -868,6 +958,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     assert!(subview == this);
     release(env, this);
 }
+
+// Notifications for subclasses, sent as views are added and removed.
+- (())willMoveToSuperview:(id)_new_superview {}
+- (())didMoveToSuperview {}
+- (())willMoveToWindow:(id)_new_window {}
+- (())didMoveToWindow {}
+- (())didAddSubview:(id)_subview {}
+- (())willRemoveSubview:(id)_subview {}
 
 - (())dealloc {
     let UIViewHostObject {

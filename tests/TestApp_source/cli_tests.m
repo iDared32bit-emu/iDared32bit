@@ -967,6 +967,43 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+@interface MoveTestView : UIView {
+@public
+  int moves, adds, removes;
+}
+@end
+@implementation MoveTestView
+- (void)didMoveToSuperview {
+  moves++;
+}
+- (void)didAddSubview:(UIView *)subview {
+  adds++;
+}
+- (void)willRemoveSubview:(UIView *)subview {
+  removes++;
+}
+@end
+
+// Views are told when they move, once per move, and so is the superview.
+int test_UIView_move_notifications() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  MoveTestView *a = [[MoveTestView new] autorelease];
+  MoveTestView *b = [[MoveTestView new] autorelease];
+  MoveTestView *child = [[MoveTestView new] autorelease];
+  [a addSubview:child];
+  [b addSubview:child];
+  [child removeFromSuperview];
+  int res = 0;
+  if (child->moves != 3)
+    res = -1;
+  else if (a->adds != 1 || a->removes != 1)
+    res = -2;
+  else if (b->adds != 1 || b->removes != 1)
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 @interface DrawingLayer : CALayer
 @end
 @implementation DrawingLayer
@@ -9630,6 +9667,7 @@ struct {
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
+    FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_setValue_forKeyPath),
