@@ -338,7 +338,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())addSublayer:(id)layer {
     if env.objc.borrow::<CALayerHostObject>(layer).superlayer == this {
-        () = msg![env; this bringSublayerToFront:layer];
+        // Already a sublayer: it moves to the top.
+        let sublayers = &mut env.objc.borrow_mut::<CALayerHostObject>(this).sublayers;
+        sublayers.retain(|&sublayer| sublayer != layer);
+        sublayers.push(layer);
     } else {
         retain(env, layer);
         () = msg![env; layer removeFromSuperlayer];
