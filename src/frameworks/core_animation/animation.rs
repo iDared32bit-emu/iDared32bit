@@ -629,15 +629,20 @@ fn apply_keyframes(
     keyframes: Keyframes,
     time: f32,
 ) {
+    // A path's curves are split into lines (see [path_points]): the points'
+    // vertex numbers, as times are per vertex unless paced.
+    let mut vertices: Option<Vec<f32>> = None;
     let values: Vec<Components> = if keyframes.path != nil {
         assert!(
             matches!(key_path, "position" | "anchorPoint"),
             "Keyframe path for key {}",
             key_path
         );
-        path_points(env, keyframes.path)
+        let points = path_points(env, keyframes.path);
+        vertices = Some(points.iter().map(|&(_, vertex)| vertex).collect());
+        points
             .into_iter()
-            .map(|CGPoint { x, y }| vec![x, y])
+            .map(|(CGPoint { x, y }, _)| vec![x, y])
             .collect()
     } else if key_path == "contents" {
         // Images can't be interpolated, so use their indices.
@@ -682,6 +687,11 @@ fn apply_keyframes(
     }
     let paced = mode == kCAAnimationPaced;
     let discrete = mode == kCAAnimationDiscrete;
+    let vertices = vertices.filter(|_| !paced);
+    let n = match &vertices {
+        Some(vertices) => *vertices.last().unwrap() as usize + 1,
+        None => n,
+    };
 
     // When each keyframe is reached, from 0 to 1.
     let even = |count: usize| -> Vec<f32> {
@@ -729,8 +739,9 @@ fn apply_keyframes(
         .iter()
         .rposition(|&key_time| key_time <= time)
         .unwrap_or(0);
-    let value = if discrete || index + 1 >= n {
-        values[index].clone()
+    // Where it is: a keyframe, plus how far it is to the next one.
+    let position = if discrete || index + 1 >= n {
+        index as f32
     } else {
         let span = key_times[index + 1] - key_times[index];
         let mut amount = if span > 0.0 {
@@ -743,11 +754,29 @@ fn apply_keyframes(
                 amount = msg![env; function _solveForInput: amount];
             }
         }
-        values[index]
+        index as f32 + amount
+    };
+    // The split point at or before that vertex position.
+    let (index, amount) = match &vertices {
+        Some(vertices) => {
+            let i = vertices.iter().rposition(|&v| v <= position).unwrap_or(0);
+            let span = vertices.get(i + 1).map_or(0.0, |&next| next - vertices[i]);
+            let amount = if span > 0.0 {
+                (position - vertices[i]) / span
+            } else {
+                0.0
+            };
+            (i, amount)
+        }
+        None => (position as usize, position.fract()),
+    };
+    let value: Components = match values.get(index + 1) {
+        Some(next) if amount > 0.0 => values[index]
             .iter()
-            .zip(&values[index + 1])
+            .zip(next)
             .map(|(a, b)| a + (b - a) * amount)
-            .collect()
+            .collect(),
+        _ => values[index].clone(),
     };
 
     match key_path {
