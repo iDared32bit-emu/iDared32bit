@@ -592,7 +592,9 @@ fn keyframe_components(env: &mut Environment, key_path: &str, value: id) -> Comp
         | "transform.rotation.z"
         | "transform.scale"
         | "transform.scale.x"
-        | "transform.scale.y" => {
+        | "transform.scale.y"
+        | "transform.translation.x"
+        | "transform.translation.y" => {
             let value: f32 = msg![env; value floatValue];
             vec![value]
         }
@@ -814,6 +816,8 @@ fn apply_keyframes(
         "transform.scale" | "transform.scale.x" | "transform.scale.y" => {
             set_scale(presentation, key_path, value[0])
         }
+        "transform.translation.x" => presentation.affine_transform.tx = value[0],
+        "transform.translation.y" => presentation.affine_transform.ty = value[0],
         "transform" => presentation.affine_transform = transform_from_components(&value),
         "contents" => presentation.contents = keyframes.values[value[0] as usize],
         _ => unreachable!(),
