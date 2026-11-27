@@ -908,6 +908,32 @@ pub fn get_transition(
     } else {
         to_rust_string(env, transition_type).into_owned()
     };
+    // Other names (e.g. a subtype by mistake) aren't effects: iOS fades.
+    // Private effects we lack still stop as unimplemented when used.
+    const PRIVATE: &[&str] = &[
+        "cube",
+        "suckEffect",
+        "rippleEffect",
+        "pageCurl",
+        "pageUnCurl",
+        "cameraIrisHollowOpen",
+        "cameraIrisHollowClose",
+    ];
+    let known = [
+        kCATransitionFade,
+        kCATransitionPush,
+        kCATransitionMoveIn,
+        kCATransitionReveal,
+        kCATransitionOglFlip,
+    ];
+    let transition_type =
+        if known.contains(&&*transition_type) || PRIVATE.contains(&&*transition_type) {
+            transition_type
+        } else {
+            log_dbg!("CATransition type {transition_type:?} is unknown");
+            log_once!("A CATransition of an unknown type fades, as on iOS");
+            kCATransitionFade.to_string()
+        };
     let transition_subtype =
         (transition_subtype != nil).then(|| to_rust_string(env, transition_subtype).into_owned());
     Some((
