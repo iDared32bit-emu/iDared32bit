@@ -394,9 +394,6 @@ fn CGContextClipToRects(
 /// Limits drawing to where it's already allowed and inside one of the rects.
 fn clip_to_rects(env: &mut Environment, context: CGContextRef, rects: &[CGRect]) {
     log_dbg!("Clipping {:?} to {:?}", context, rects);
-    let width = CGBitmapContextGetWidth(env, context);
-    let height = CGBitmapContextGetHeight(env, context);
-    let host_obj = env.objc.borrow_mut::<CGContextHostObject>(context);
     let mut builder = PathBuilder::new();
     for rect in rects {
         if let Some(rect) = tiny_skia::Rect::from_xywh(
@@ -408,7 +405,32 @@ fn clip_to_rects(env: &mut Environment, context: CGContextRef, rects: &[CGRect])
             builder.push_rect(rect);
         }
     }
-    let transform = cg_bitmap_context::to_skia_transform(host_obj.transform);
+    let transform = env.objc.borrow::<CGContextHostObject>(context).transform;
+    let transform = cg_bitmap_context::to_skia_transform(transform);
+    let rule = tiny_skia::FillRule::Winding;
+    intersect_clip(env, context, builder.finish().as_ref(), rule, transform);
+}
+
+/// Limits drawing to where it's already allowed and inside the current
+/// path, which is then cleared, as on iOS.
+fn clip_to_path(env: &mut Environment, context: CGContextRef, rule: tiny_skia::FillRule) {
+    let path = std::mem::take(path(env, context)).finish();
+    // Paths are kept in device space.
+    let transform = tiny_skia::Transform::identity();
+    intersect_clip(env, context, path.as_ref(), rule, transform);
+}
+
+/// Intersects the clip with a path (none: nothing can be drawn).
+fn intersect_clip(
+    env: &mut Environment,
+    context: CGContextRef,
+    path: Option<&tiny_skia::Path>,
+    rule: tiny_skia::FillRule,
+    transform: tiny_skia::Transform,
+) {
+    let width = CGBitmapContextGetWidth(env, context);
+    let height = CGBitmapContextGetHeight(env, context);
+    let host_obj = env.objc.borrow_mut::<CGContextHostObject>(context);
     let mut mask = match host_obj.clip.take() {
         Some(clip) => Rc::unwrap_or_clone(clip),
         None => {
@@ -420,14 +442,20 @@ fn clip_to_rects(env: &mut Environment, context: CGContextRef, rects: &[CGRect])
             mask
         }
     };
-    match builder.finish() {
-        Some(path) => {
-            mask.intersect_path(&path, tiny_skia::FillRule::Winding, true, transform);
-        }
+    match path {
+        Some(path) => mask.intersect_path(path, rule, true, transform),
         // Nothing (e.g. only empty rects): nothing can be drawn.
         None => mask.data_mut().fill(0),
     }
     host_obj.clip = Some(Rc::new(mask));
+}
+
+fn CGContextClip(env: &mut Environment, context: CGContextRef) {
+    clip_to_path(env, context, tiny_skia::FillRule::Winding);
+}
+
+fn CGContextEOClip(env: &mut Environment, context: CGContextRef) {
+    clip_to_path(env, context, tiny_skia::FillRule::EvenOdd);
 }
 
 pub fn CGContextConcatCTM(
@@ -973,6 +1001,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextClearRect(_, _)),
     export_c_func!(CGContextClipToRect(_, _)),
     export_c_func!(CGContextClipToRects(_, _, _)),
+    export_c_func!(CGContextClip(_)),
+    export_c_func!(CGContextEOClip(_)),
     export_c_func!(CGContextConcatCTM(_, _)),
     export_c_func!(CGContextGetCTM(_)),
     export_c_func!(CGContextGetUserSpaceToDeviceSpaceTransform(_)),
