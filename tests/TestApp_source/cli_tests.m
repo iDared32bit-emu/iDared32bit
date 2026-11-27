@@ -7708,6 +7708,16 @@ int test_CGFontCreateWithFontName() {
   if (font == NULL)
     return -1;
   int res = CGFontGetUnitsPerEm(font) > 0 ? 0 : -2;
+  CFStringRef full = CGFontCopyFullName(font);
+  CFStringRef ps = CGFontCopyPostScriptName(font);
+  if (res == 0 &&
+      (full == NULL || ps == NULL || [(NSString *)full length] == 0 ||
+       [(NSString *)ps length] == 0))
+    res = -3;
+  if (full)
+    CFRelease(full);
+  if (ps)
+    CFRelease(ps);
   CGFontRelease(font);
   return res;
 }

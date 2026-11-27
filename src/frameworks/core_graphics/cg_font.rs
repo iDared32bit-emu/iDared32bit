@@ -14,9 +14,10 @@ use crate::frameworks::core_foundation::cf_data::CFDataRef;
 use crate::frameworks::core_foundation::cf_string::CFStringRef;
 use crate::frameworks::core_foundation::{CFRelease, CFRetain, CFTypeRef};
 use crate::frameworks::core_graphics::cg_geometry::CGRectZero;
+use crate::frameworks::foundation::ns_string::from_rust_string;
 use crate::frameworks::foundation::unichar;
 use crate::mem::{ConstPtr, GuestUSize, MutPtr};
-use crate::objc::{id, msg, msg_class, objc_classes, ClassExports, HostObject};
+use crate::objc::{id, msg, msg_class, nil, objc_classes, ClassExports, HostObject};
 use crate::Environment;
 
 // Note: on iOS SDK side this type is defined as a pointer to an opaque struct
@@ -55,6 +56,18 @@ fn CGFontCreateWithFontName(env: &mut Environment, name: CFStringRef) -> CGFontR
     let host_obj = Box::new(CGFontHostObject { font });
     let class = env.objc.get_known_class("_touchHLE_CGFont", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
+}
+
+/// A name from the font's `name` table as a new CFString, or NULL.
+fn copy_name(env: &mut Environment, font: CGFontRef, name_id: u16) -> CFStringRef {
+    let name = env.objc.borrow::<CGFontHostObject>(font).font.name(name_id);
+    name.map_or(nil, |name| from_rust_string(env, name))
+}
+fn CGFontCopyFullName(env: &mut Environment, font: CGFontRef) -> CFStringRef {
+    copy_name(env, font, owned_ttf_parser::name_id::FULL_NAME)
+}
+fn CGFontCopyPostScriptName(env: &mut Environment, font: CGFontRef) -> CFStringRef {
+    copy_name(env, font, owned_ttf_parser::name_id::POST_SCRIPT_NAME)
 }
 
 pub fn CGFontRetain(env: &mut Environment, font: CGFontRef) -> CGFontRef {
@@ -198,6 +211,8 @@ fn CGFontGetNumberOfGlyphs(env: &mut Environment, font: CGFontRef) -> GuestUSize
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGFontCreateWithDataProvider(_)),
     export_c_func!(CGFontCreateWithFontName(_)),
+    export_c_func!(CGFontCopyFullName(_)),
+    export_c_func!(CGFontCopyPostScriptName(_)),
     export_c_func!(CGFontRetain(_)),
     export_c_func!(CGFontRelease(_)),
     export_c_func!(CGFontGetGlyphsForUnichars(_, _, _, _)),

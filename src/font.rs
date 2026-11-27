@@ -267,6 +267,16 @@ impl Font {
         }
     }
 
+    /// A name from the font's `name` table, e.g. the full or PostScript
+    /// name, if it has one that can be read.
+    pub fn name(&self, name_id: u16) -> Option<String> {
+        self.as_face_ref()
+            .names()
+            .into_iter()
+            .filter(|name| name.name_id == name_id)
+            .find_map(|name| name.to_string())
+    }
+
     pub fn global_bounding_box(&self) -> (i16, i16, i16, i16) {
         let rect = self.as_face_ref().global_bounding_box();
         (rect.x_min, rect.y_min, rect.x_max, rect.y_max)
