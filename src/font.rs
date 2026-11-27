@@ -238,6 +238,12 @@ impl Font {
     pub fn ascent_unscaled(&self) -> f32 {
         self.font.v_metrics_unscaled().ascent
     }
+    /// The height of capital letters, in font units, from the OS/2 table
+    /// (older fonts lack it: then the ascent, which is close).
+    pub fn cap_height_unscaled(&self) -> f32 {
+        let cap_height = self.as_face_ref().capital_height();
+        cap_height.map_or_else(|| self.ascent_unscaled(), f32::from)
+    }
     pub fn descent_unscaled(&self) -> f32 {
         self.font.v_metrics_unscaled().descent
     }

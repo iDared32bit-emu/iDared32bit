@@ -812,6 +812,7 @@ typedef unsigned short CGGlyph;
 CGFontRef CGFontCreateWithDataProvider(CGDataProviderRef name);
 CGFontRef CGFontCreateWithFontName(CFStringRef name);
 int CGFontGetUnitsPerEm(CGFontRef font);
+int CGFontGetCapHeight(CGFontRef font);
 CFStringRef CGFontCopyFullName(CGFontRef font);
 CFStringRef CGFontCopyPostScriptName(CGFontRef font);
 void CGFontRelease(CGFontRef font);

@@ -7707,7 +7707,9 @@ int test_CGFontCreateWithFontName() {
   CGFontRef font = CGFontCreateWithFontName((CFStringRef)name);
   if (font == NULL)
     return -1;
-  int res = CGFontGetUnitsPerEm(font) > 0 ? 0 : -2;
+  int em = CGFontGetUnitsPerEm(font);
+  int cap = CGFontGetCapHeight(font);
+  int res = em > 0 && cap > 0 && cap < em ? 0 : -2;
   CFStringRef full = CGFontCopyFullName(font);
   CFStringRef ps = CGFontCopyPostScriptName(font);
   if (res == 0 &&
