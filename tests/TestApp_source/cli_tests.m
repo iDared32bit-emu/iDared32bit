@@ -967,6 +967,43 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+// A layer's background is drawn, then its sublayers where they are.
+int test_CALayer_renderInContext() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CALayer *root = [[CALayer new] autorelease];
+  CALayer *sub = [[CALayer new] autorelease];
+  [root setBounds:CGRectMake(0, 0, 4, 4)];
+  [sub setBounds:CGRectMake(0, 0, 2, 4)];
+  [sub setPosition:CGPointMake(3, 2)];
+  CGColorRef red = CGColorCreateGenericRGB(1, 0, 0, 1);
+  CGColorRef green = CGColorCreateGenericRGB(0, 1, 0, 1);
+  [root setBackgroundColor:red];
+  [sub setBackgroundColor:green];
+  [root addSublayer:sub];
+  uint8_t pixels[4 * 4 * 4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 4, 4, 8, 4 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  [root renderInContext:c];
+  int res = 0;
+  for (int y = 0; y < 4 && res == 0; y++) {
+    for (int x = 0; x < 4; x++) {
+      uint8_t *p = &pixels[(y * 4 + x) * 4];
+      bool want_green = x >= 2;
+      if (p[0] != (want_green ? 0 : 255) || p[1] != (want_green ? 255 : 0)) {
+        res = -1 - y * 4 - x;
+        break;
+      }
+    }
+  }
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  CGColorRelease(red);
+  CGColorRelease(green);
+  [pool drain];
+  return res;
+}
+
 // Layers' key paths reach into their position, bounds and transform.
 int test_CALayer_setValue_forKeyPath() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -9560,6 +9597,7 @@ struct {
     FUNC_DEF(test_NSError),
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
+    FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_setValue_forKeyPath),
     FUNC_DEF(test_valueForKey),

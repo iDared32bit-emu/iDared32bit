@@ -930,6 +930,8 @@ CFTimeInterval CACurrentMediaTime();
 - (void)setFrame:(CGRect)frame;
 - (CGColorRef)backgroundColor;
 - (void)setBackgroundColor:(CGColorRef)newColorRef;
+- (void)addSublayer:(CALayer *)layer;
+- (void)renderInContext:(CGContextRef)ctx;
 - (CGPoint)convertPoint:(CGPoint)point fromLayer:(CALayer *)layer;
 - (CGPoint)convertPoint:(CGPoint)point toLayer:(CALayer *)layer;
 - (CGRect)convertRect:(CGRect)point fromLayer:(CALayer *)layer;

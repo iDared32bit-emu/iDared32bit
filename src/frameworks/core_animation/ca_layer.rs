@@ -14,20 +14,23 @@ use crate::frameworks::core_graphics::cg_affine_transform::{
     CGAffineTransform, CGAffineTransformIdentity,
 };
 use crate::frameworks::core_graphics::cg_bitmap_context::{
-    CGBitmapContextCreate, CGBitmapContextGetHeight, CGBitmapContextGetWidth,
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetHeight,
+    CGBitmapContextGetWidth,
 };
 use crate::frameworks::core_graphics::cg_color::{CGColorHostObject, CGColorRef};
 use crate::frameworks::core_graphics::cg_color_space::CGColorSpaceCreateDeviceRGB;
 use crate::frameworks::core_graphics::cg_context::{
-    set_ctm, CGContextClearRect, CGContextGetCTM, CGContextRef, CGContextRelease,
-    CGContextScaleCTM, CGContextTranslateCTM,
+    set_ctm, CGContextClearRect, CGContextClipToRect, CGContextConcatCTM, CGContextDrawImage,
+    CGContextFillRect, CGContextGetCTM, CGContextRef, CGContextRelease, CGContextRestoreGState,
+    CGContextSaveGState, CGContextScaleCTM, CGContextSetRGBFillColor, CGContextTranslateCTM,
 };
 use crate::frameworks::core_graphics::cg_image::{
-    kCGImageAlphaPremultipliedLast, kCGImageByteOrder32Big,
+    self, kCGImageAlphaPremultipliedLast, kCGImageByteOrder32Big, CGImageRelease,
 };
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::{self, get_static_str, to_rust_string};
 use crate::frameworks::uikit::ui_view::touchHLE_kCATransactionAnimationBeginsFromCurrentState;
+use crate::image::Image;
 use crate::mem::{GuestUSize, Ptr};
 use crate::objc::{
     autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain,
@@ -234,6 +237,105 @@ const GRAVITY_NAMES: [(&str, ContentsGravity); 12] = [
     ("resizeAspect", ContentsGravity::ResizeAspect),
     ("resizeAspectFill", ContentsGravity::ResizeAspectFill),
 ];
+
+/// `renderInContext:` for one layer and its sublayers, in the context's
+/// user space as UIKit sets it up (y down), with the root's own bounds.
+fn render_layer(env: &mut Environment, layer: id, context: CGContextRef, is_root: bool) {
+    () = msg![env; layer displayIfNeeded];
+    let host_obj = env.objc.borrow::<CALayerHostObject>(layer);
+    if host_obj.hidden || host_obj.opacity <= 0.0 {
+        return;
+    }
+    if host_obj.opacity < 1.0 || host_obj.corner_radius > 0.0 {
+        log_once!("TODO: renderInContext: ignores opacity and corner radius");
+    }
+    let &CALayerHostObject {
+        bounds,
+        position,
+        anchor_point,
+        affine_transform,
+        masks_to_bounds,
+        contents,
+        contents_gravity,
+        cg_context,
+        ..
+    } = host_obj;
+    let background = host_obj
+        .background_color
+        .as_ref()
+        .map(|c| (c.r, c.g, c.b, c.a));
+    let presented = host_obj
+        .presented_pixels
+        .as_ref()
+        .map(|(pixels, w, h)| Image::from_pixel_vec(pixels.clone(), (*w, *h)));
+
+    CGContextSaveGState(env, context);
+    if !is_root {
+        CGContextTranslateCTM(env, context, position.x, position.y);
+        CGContextConcatCTM(env, context, affine_transform);
+        CGContextTranslateCTM(
+            env,
+            context,
+            -(bounds.origin.x + anchor_point.x * bounds.size.width),
+            -(bounds.origin.y + anchor_point.y * bounds.size.height),
+        );
+    }
+    if masks_to_bounds {
+        CGContextClipToRect(env, context, bounds);
+    }
+    if let Some((r, g, b, a)) = background {
+        CGContextSetRGBFillColor(env, context, r, g, b, a);
+        CGContextFillRect(env, context, bounds);
+    }
+    if contents != nil {
+        // Upright images, turned over to draw the right way up.
+        let image = cg_image::borrow_image(&env.objc, contents);
+        let (w, h) = image.dimensions();
+        let size = CGSize {
+            width: w as CGFloat,
+            height: h as CGFloat,
+        };
+        let rect = contents_gravity.rect(bounds, size);
+        CGContextSaveGState(env, context);
+        CGContextTranslateCTM(env, context, 0.0, rect.origin.y + rect.size.height);
+        CGContextScaleCTM(env, context, 1.0, -1.0);
+        let rect = CGRect {
+            origin: CGPoint {
+                x: rect.origin.x,
+                y: 0.0,
+            },
+            size: rect.size,
+        };
+        CGContextDrawImage(env, context, rect, contents);
+        CGContextRestoreGState(env, context);
+    } else {
+        // Drawn and GL pictures are kept bottom-up, so need no turning.
+        let image = if let Some(image) = presented {
+            Some(cg_image::from_image(env, image))
+        } else {
+            cg_context.map(|cg_context| CGBitmapContextCreateImage(env, cg_context))
+        };
+        if let Some(image) = image {
+            CGContextDrawImage(env, context, bounds, image);
+            CGImageRelease(env, image);
+        }
+    }
+    let mut sublayers = env
+        .objc
+        .borrow::<CALayerHostObject>(layer)
+        .sublayers
+        .clone();
+    // Higher zPosition is drawn on top, as when compositing.
+    sublayers.sort_by(|&a, &b| {
+        let a = env.objc.borrow::<CALayerHostObject>(a).z_position;
+        let b = env.objc.borrow::<CALayerHostObject>(b).z_position;
+        a.total_cmp(&b)
+    });
+    for sublayer in sublayers {
+        render_layer(env, sublayer, context, /* is_root: */ false);
+    }
+    CGContextRestoreGState(env, context);
+}
 
 pub const CLASSES: ClassExports = objc_classes! {
 
@@ -475,6 +577,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         }
         _ => () = msg_super![env; this setValue:value forKeyPath:key_path],
     }
+}
+
+// Draws from the model layer tree, ignoring animations, as on iOS.
+- (())renderInContext:(CGContextRef)context {
+    render_layer(env, this, context, /* is_root: */ true);
 }
 
 - (CGAffineTransform)affineTransform {

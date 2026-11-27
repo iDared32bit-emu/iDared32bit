@@ -377,7 +377,7 @@ pub fn CGContextFillEllipseInRect(env: &mut Environment, context: CGContextRef, 
     cg_bitmap_context::fill_ellipse(env, context, rect);
 }
 
-fn CGContextClipToRect(env: &mut Environment, context: CGContextRef, rect: CGRect) {
+pub fn CGContextClipToRect(env: &mut Environment, context: CGContextRef, rect: CGRect) {
     clip_to_rects(env, context, &[rect]);
 }
 
