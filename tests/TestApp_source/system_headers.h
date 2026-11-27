@@ -778,6 +778,8 @@ void CGContextStrokeLineSegments(CGContextRef c, const CGPoint *points,
                                  size_t count);
 void CGContextClipToRect(CGContextRef c, CGRect rect);
 void CGContextClipToRects(CGContextRef c, const CGRect *rects, size_t count);
+void CGContextClip(CGContextRef c);
+CGRect CGContextGetClipBoundingBox(CGContextRef c);
 
 // `CGLayer.h`
 

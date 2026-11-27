@@ -458,6 +458,52 @@ fn CGContextEOClip(env: &mut Environment, context: CGContextRef) {
     clip_to_path(env, context, tiny_skia::FillRule::EvenOdd);
 }
 
+fn CGContextGetClipBoundingBox(env: &mut Environment, context: CGContextRef) -> CGRect {
+    let width = CGBitmapContextGetWidth(env, context);
+    let height = CGBitmapContextGetHeight(env, context);
+    let host_obj = env.objc.borrow::<CGContextHostObject>(context);
+    // The bounds of the pixels that can be drawn, in device space.
+    let (x0, y0, x1, y1) = match &host_obj.clip {
+        None => (0, 0, width, height),
+        Some(mask) => {
+            let w = mask.width();
+            let mut bounds: Option<(u32, u32, u32, u32)> = None;
+            for (i, _) in mask.data().iter().enumerate().filter(|(_, &a)| a != 0) {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                let (x0, y0, x1, y1) = bounds.unwrap_or((x, y, x, y));
+                bounds = Some((x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)));
+            }
+            match bounds {
+                Some(bounds) => bounds,
+                // Nothing can be drawn.
+                None => {
+                    return CGRect {
+                        origin: CGPoint {
+                            x: CGFloat::INFINITY,
+                            y: CGFloat::INFINITY,
+                        },
+                        size: CGSize {
+                            width: 0.0,
+                            height: 0.0,
+                        },
+                    }
+                }
+            }
+        }
+    };
+    let rect = CGRect {
+        origin: CGPoint {
+            x: x0 as CGFloat,
+            y: y0 as CGFloat,
+        },
+        size: CGSize {
+            width: (x1 - x0) as CGFloat,
+            height: (y1 - y0) as CGFloat,
+        },
+    };
+    host_obj.transform.invert().apply_to_rect(rect)
+}
+
 pub fn CGContextConcatCTM(
     env: &mut Environment,
     context: CGContextRef,
@@ -1003,6 +1049,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextClipToRects(_, _, _)),
     export_c_func!(CGContextClip(_)),
     export_c_func!(CGContextEOClip(_)),
+    export_c_func!(CGContextGetClipBoundingBox(_)),
     export_c_func!(CGContextConcatCTM(_, _)),
     export_c_func!(CGContextGetCTM(_)),
     export_c_func!(CGContextGetUserSpaceToDeviceSpaceTransform(_)),

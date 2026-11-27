@@ -7129,6 +7129,26 @@ int test_CGContext_clip() {
   }
   CGContextRestoreGState(c);
 
+  // The current path, and the clip's bounds in user space.
+  memset(pixels, 0, sizeof(pixels));
+  CGContextSaveGState(c);
+  CGContextTranslateCTM(c, 1, 0);
+  CGContextAddRect(c, CGRectMake(0, 2, 3, 4));
+  CGContextClip(c);
+  CGContextFillRect(c, all);
+  CGRect box = CGContextGetClipBoundingBox(c);
+  if (!CLIP_RED(2, 3) || !CLIP_EMPTY(0, 3) || !CLIP_EMPTY(5, 3) ||
+      !CGRectEqualToRect(box, CGRectMake(0, 2, 3, 4))) {
+    res = -5;
+    goto done;
+  }
+  CGContextRestoreGState(c);
+  box = CGContextGetClipBoundingBox(c);
+  if (!CGRectEqualToRect(box, all)) {
+    res = -6;
+    goto done;
+  }
+
 done:
 #undef CLIP_RED
 #undef CLIP_EMPTY
