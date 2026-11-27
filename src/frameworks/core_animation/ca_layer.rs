@@ -34,7 +34,7 @@ use crate::image::Image;
 use crate::mem::{GuestUSize, Ptr};
 use crate::objc::{
     autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain,
-    todo_objc_setter, ClassExports, HostObject, ObjC,
+    todo_objc_setter, ClassExports, HostObject, ObjC, IMP,
 };
 use crate::Environment;
 use std::collections::{HashMap, HashSet};
@@ -755,27 +755,32 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // TODO: support setNeedsDisplayInRect:
 - (())displayIfNeeded {
-    let &mut CALayerHostObject {
-        ref mut needs_display,
-        delegate,
-        ..
-    } = env.objc.borrow_mut(this);
-    if !std::mem::take(needs_display) {
-        return;
+    let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
+    if std::mem::take(&mut host_obj.needs_display) {
+        () = msg![env; this display];
     }
+}
 
-    if delegate == nil {
-        return;
-    }
-
-    let delegate_class = ObjC::read_isa(delegate, &env.mem);
+- (())display {
+    let delegate = env.objc.borrow::<CALayerHostObject>(this).delegate;
+    let delegate_class = (delegate != nil).then(|| ObjC::read_isa(delegate, &env.mem));
+    let delegate_has = |env: &Environment, name| {
+        delegate_class.is_some_and(|class| env.objc.class_has_method_named(class, name))
+    };
 
     // According to the Core Animation Programming Guide, a layer delegate must
     // provide either displayLayer: or drawLayer:inContext:, and the former is
     // called if both are defined.
 
-    if env.objc.class_has_method_named(delegate_class, "displayLayer:") {
+    if delegate_has(env, "displayLayer:") {
         () = msg![env; delegate displayLayer:this];
+        return;
+    }
+    // Without a delegate that draws, only a subclass's drawInContext: does.
+    let class = ObjC::read_isa(this, &env.mem);
+    let sel = env.objc.lookup_selector("drawInContext:").unwrap();
+    let overridden = matches!(env.objc.get_class_method(class, sel).imp, IMP::Guest(_));
+    if !overridden && !delegate_has(env, "drawLayer:inContext:") {
         return;
     }
 
@@ -830,8 +835,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     CGContextTranslateCTM(env, cg_context, -origin.x, -origin.y);
     // TODO: move clearing to UIKit (clearsContextBeforeDrawing)?
     CGContextClearRect(env, cg_context, CGRect { origin, size });
-    () = msg![env; delegate drawLayer:this inContext:cg_context];
+    () = msg![env; this drawInContext:cg_context];
     set_ctm(env, cg_context, ctm);
+}
+
+- (())drawInContext:(CGContextRef)context {
+    let delegate = env.objc.borrow::<CALayerHostObject>(this).delegate;
+    if delegate != nil {
+        let class = ObjC::read_isa(delegate, &env.mem);
+        if env.objc.class_has_method_named(class, "drawLayer:inContext:") {
+            () = msg![env; delegate drawLayer:this inContext:context];
+        }
+    }
 }
 
 // CGImageRef*

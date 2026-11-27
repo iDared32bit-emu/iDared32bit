@@ -967,6 +967,38 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+@interface DrawingLayer : CALayer
+@end
+@implementation DrawingLayer
+- (void)drawInContext:(CGContextRef)ctx {
+  CGContextSetRGBFillColor(ctx, 0, 0, 1, 1);
+  CGContextFillRect(ctx, CGRectMake(0, 0, 2, 2));
+}
+@end
+
+// A layer subclass's drawInContext: draws it, without a delegate.
+int test_CALayer_drawInContext() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CALayer *layer = [[DrawingLayer new] autorelease];
+  [layer setBounds:CGRectMake(0, 0, 2, 2)];
+  [layer setNeedsDisplay];
+  [layer displayIfNeeded];
+  uint8_t pixels[2 * 2 * 4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 2, 2, 8, 2 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  [layer renderInContext:c];
+  int res = 0;
+  for (int i = 0; i < 4; i++) {
+    if (pixels[i * 4 + 2] != 255 || pixels[i * 4 + 3] != 255)
+      res = -1 - i;
+  }
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  [pool drain];
+  return res;
+}
+
 // A layer's background is drawn, then its sublayers where they are.
 int test_CALayer_renderInContext() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -9597,6 +9629,7 @@ struct {
     FUNC_DEF(test_NSError),
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
+    FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_setValue_forKeyPath),
