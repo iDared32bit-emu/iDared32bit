@@ -692,6 +692,9 @@ typedef struct _CGDataProvider *CGDataProviderRef;
 
 CGDataProviderRef CGDataProviderCreateWithCFData(CFDataRef);
 CFDataRef CGDataProviderCopyData(CGDataProviderRef);
+CGDataProviderRef CGDataProviderCreateWithData(void *, const void *, size_t,
+                                               void *);
+void CGDataProviderRelease(CGDataProviderRef);
 
 // `CGGeometry.h`
 
@@ -712,6 +715,8 @@ size_t CGImageGetWidth(CGImageRef);
 size_t CGImageGetHeight(CGImageRef);
 CGDataProviderRef CGImageGetDataProvider(CGImageRef);
 void CGImageRelease(CGImageRef image);
+CGImageRef CGImageMaskCreate(size_t, size_t, size_t, size_t, size_t,
+                             CGDataProviderRef, const CGFloat *, bool);
 
 // `CGColor.h`
 
@@ -780,6 +785,7 @@ void CGContextClipToRect(CGContextRef c, CGRect rect);
 void CGContextClipToRects(CGContextRef c, const CGRect *rects, size_t count);
 void CGContextClip(CGContextRef c);
 CGRect CGContextGetClipBoundingBox(CGContextRef c);
+void CGContextDrawImage(CGContextRef c, CGRect rect, CGImageRef image);
 
 // `CGLayer.h`
 

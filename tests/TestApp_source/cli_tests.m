@@ -7157,6 +7157,34 @@ done:
   return res;
 }
 
+// An image mask is drawn in the fill colour where its samples are 0.
+int test_CGImageMaskCreate() {
+  // 1-bit samples: 0, 1, 0, 1.
+  static const uint8_t samples[1] = {0x50};
+  CGDataProviderRef provider =
+      CGDataProviderCreateWithData(NULL, samples, sizeof(samples), NULL);
+  CGImageRef mask = CGImageMaskCreate(4, 1, 1, 1, 1, provider, NULL, false);
+  CGDataProviderRelease(provider);
+  uint8_t pixels[4 * 4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 4, 1, 8, 4 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  CGContextDrawImage(c, CGRectMake(0, 0, 4, 1), mask);
+  int res = 0;
+  for (int x = 0; x < 4; x++) {
+    uint8_t want = (x & 1) ? 0 : 255;
+    if (pixels[x * 4] != want || pixels[x * 4 + 3] != want) {
+      res = -1 - x;
+      break;
+    }
+  }
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  CGImageRelease(mask);
+  return res;
+}
+
 // UIKit's top-left origin: the top half filled is the image's first rows.
 int test_UIGraphicsImageContext() {
   UIGraphicsBeginImageContext(CGSizeMake(4, 4));
@@ -9560,6 +9588,7 @@ struct {
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
+    FUNC_DEF(test_CGImageMaskCreate),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),
     FUNC_DEF(test_NSMutableString_insertString_atIndex),

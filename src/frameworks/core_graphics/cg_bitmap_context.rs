@@ -823,6 +823,7 @@ pub(super) fn draw_image(
     rect: CGRect,
     image: CGImageRef,
 ) {
+    let is_mask = cg_image::is_mask(&env.objc, image);
     let image = cg_image::borrow_image(&env.objc, image);
 
     let mut drawer = CGBitmapContextDrawer::new(&env.objc, &mut env.mem, context);
@@ -855,6 +856,12 @@ pub(super) fn draw_image(
         let texel_y = (image_height as f32 * (1.0 - texel_y)) as i32;
         // FIXME: might need alpha format conversion here
         if let Some(color) = image.get_pixel((texel_x, texel_y)) {
+            let color = if is_mask {
+                let coverage = (color.3 * 255.0).round() as u8;
+                drawer.with_coverage(drawer.rgb_fill_color(), coverage)
+            } else {
+                color
+            };
             drawer.put_pixel((x, y), color, /* blend: */ true)
         }
     }

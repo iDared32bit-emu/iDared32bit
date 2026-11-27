@@ -72,6 +72,9 @@ struct CGImageHostObject {
     image: Image,
     /// For an image over memory the app can change, where to read it again.
     source: Option<ImageSource>,
+    /// An image mask (`CGImageMaskCreate`): only its alpha is used, and it's
+    /// drawn in the fill colour.
+    is_mask: bool,
 }
 
 /// `CGImageCreate`'s arguments, for an image made over a data provider
@@ -125,6 +128,7 @@ pub fn from_image(env: &mut Environment, image: Image) -> CGImageRef {
     let host_obj = Box::new(CGImageHostObject {
         image,
         source: None,
+        is_mask: false,
     });
     let class = env.objc.get_known_class("_touchHLE_CGImage", &mut env.mem);
     env.objc.alloc_object(class, host_obj, &mut env.mem)
@@ -134,6 +138,11 @@ pub fn from_image(env: &mut Environment, image: Image) -> CGImageRef {
 /// `CGImage` instance.
 pub fn borrow_image(objc: &ObjC, image: CGImageRef) -> &Image {
     &objc.borrow::<CGImageHostObject>(image).image
+}
+
+/// Whether an image is an image mask (`CGImageMaskCreate`).
+pub fn is_mask(objc: &ObjC, image: CGImageRef) -> bool {
+    objc.borrow::<CGImageHostObject>(image).is_mask
 }
 
 /// Shortcut used by the app picker, counterpart to [borrow_image].
@@ -273,6 +282,48 @@ fn convert_to_rgba(
         }
     }
     pixels
+}
+
+/// Samples of 1, 2, 4 or 8 bits, where 0 is painted and the maximum isn't
+/// (or the other way round with a decode array of `[1, 0]`). Kept as black
+/// with the painted amount as alpha.
+fn CGImageMaskCreate(
+    env: &mut Environment,
+    width: GuestUSize,
+    height: GuestUSize,
+    bits_per_component: GuestUSize,
+    bits_per_pixel: GuestUSize,
+    bytes_per_row: GuestUSize,
+    provider: CGDataProviderRef,
+    decode: ConstPtr<CGFloat>,
+    _should_interpolate: bool, // TODO
+) -> CGImageRef {
+    let bpc = bits_per_component;
+    assert!(matches!(bpc, 1 | 2 | 4 | 8) && bits_per_pixel == bpc);
+    let inverted = if decode.is_null() {
+        false
+    } else {
+        let decode = [env.mem.read(decode), env.mem.read(decode + 1)];
+        assert!(matches!(decode, [0.0, 1.0] | [1.0, 0.0]), "{decode:?}");
+        decode == [1.0, 0.0]
+    };
+    let max = (1u32 << bpc) - 1;
+    let bytes = cg_data_provider::borrow_bytes(env, provider);
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height as usize {
+        let row = &bytes[y * bytes_per_row as usize..];
+        for x in 0..width as usize {
+            let bit = x * bpc as usize;
+            let byte = row[bit / 8] as u32;
+            let sample = (byte >> (8 - bpc as usize - bit % 8)) & max;
+            let painted = if inverted { sample } else { max - sample };
+            pixels.extend_from_slice(&[0, 0, 0, (painted * 255 / max) as u8]);
+        }
+    }
+    let image = Image::from_pixel_vec(pixels, (width, height));
+    let image = from_image(env, image);
+    env.objc.borrow_mut::<CGImageHostObject>(image).is_mask = true;
+    image
 }
 
 fn CGImageCreateCopy(env: &mut Environment, image: CGImageRef) -> CGImageRef {
@@ -443,6 +494,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGImageRelease(_)),
     export_c_func!(CGImageRetain(_)),
     export_c_func!(CGImageCreate(_, _, _, _, _, _, _, _, _, _, _)),
+    export_c_func!(CGImageMaskCreate(_, _, _, _, _, _, _, _)),
     export_c_func!(CGImageCreateCopy(_)),
     export_c_func!(CGImageCreateCopyWithColorSpace(_, _)),
     export_c_func!(CGImageCreateWithPNGDataProvider(_, _, _, _)),
