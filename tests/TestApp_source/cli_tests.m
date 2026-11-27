@@ -967,6 +967,30 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+// Layers' key paths reach into their position, bounds and transform.
+int test_CALayer_setValue_forKeyPath() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+#define S(x) [NSString stringWithUTF8String:x]
+  CALayer *layer = [[CALayer new] autorelease];
+  [layer setValue:[NSNumber numberWithFloat:5] forKeyPath:S("position.x")];
+  [layer setValue:[NSNumber numberWithFloat:7]
+       forKeyPath:S("bounds.size.width")];
+  [layer setValue:[NSNumber numberWithFloat:2] forKeyPath:S("transform.scale")];
+  [layer setValue:[NSNumber numberWithFloat:3]
+       forKeyPath:S("transform.translation.y")];
+#undef S
+  CGAffineTransform t = [layer affineTransform];
+  int res = 0;
+  if ([layer position].x != 5 || [layer position].y != 0)
+    res = -1;
+  else if ([layer bounds].size.width != 7)
+    res = -2;
+  else if (t.a != 2 || t.d != 2 || t.b != 0 || t.tx != 0 || t.ty != 3)
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 // Each key but the last is looked up, and the last one set.
 int test_setValue_forKeyPath() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -9536,6 +9560,7 @@ struct {
     FUNC_DEF(test_NSError),
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
+    FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_setValue_forKeyPath),
     FUNC_DEF(test_valueForKey),
     FUNC_DEF(test_NSString_ranges_and_encodings),

@@ -384,10 +384,18 @@ fn apply_animation(
                 get_from_and_by_values(Some(current), from_value, to_value, by_value);
             let scale = from_value + by_value * interpolation_amount;
             if key_path != "transform.scale.y" {
-                set_scale(presentation, "transform.scale.x", scale.x);
+                set_scale(
+                    &mut presentation.affine_transform,
+                    "transform.scale.x",
+                    scale.x,
+                );
             }
             if key_path != "transform.scale.x" {
-                set_scale(presentation, "transform.scale.y", scale.y);
+                set_scale(
+                    &mut presentation.affine_transform,
+                    "transform.scale.y",
+                    scale.y,
+                );
             }
         }
         "transform.translation.x" | "transform.translation.y" => {
@@ -814,7 +822,7 @@ fn apply_keyframes(
             presentation.affine_transform = current.rotate(value[0] - current_angle);
         }
         "transform.scale" | "transform.scale.x" | "transform.scale.y" => {
-            set_scale(presentation, key_path, value[0])
+            set_scale(&mut presentation.affine_transform, key_path, value[0])
         }
         "transform.translation.x" => presentation.affine_transform.tx = value[0],
         "transform.translation.y" => presentation.affine_transform.ty = value[0],
@@ -846,10 +854,24 @@ fn get_scale(presentation: &CALayerHostObject, key_path: &str) -> f32 {
     }
 }
 
+/// Replace the part of a transform a `transform.` key path refers to
+/// (`setValue:forKeyPath:`), or false for other key paths.
+pub(super) fn set_transform_key(t: &mut CGAffineTransform, key_path: &str, value: f32) -> bool {
+    match key_path {
+        "transform.rotation" | "transform.rotation.z" => *t = t.rotate(value - t.b.atan2(t.a)),
+        "transform.scale" | "transform.scale.x" | "transform.scale.y" => {
+            set_scale(t, key_path, value)
+        }
+        "transform.translation.x" => t.tx = value,
+        "transform.translation.y" => t.ty = value,
+        _ => return false,
+    }
+    true
+}
+
 /// Replace the scale a `transform.scale` key path refers to, keeping the
 /// rotation and translation.
-fn set_scale(presentation: &mut CALayerHostObject, key_path: &str, scale: f32) {
-    let t = &mut presentation.affine_transform;
+fn set_scale(t: &mut CGAffineTransform, key_path: &str, scale: f32) {
     let angle = t.b.atan2(t.a);
     let (sin, cos) = angle.sin_cos();
     let mut scale_x = t.a.hypot(t.b);

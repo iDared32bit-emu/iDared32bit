@@ -30,8 +30,8 @@ use crate::frameworks::foundation::ns_string::{self, get_static_str, to_rust_str
 use crate::frameworks::uikit::ui_view::touchHLE_kCATransactionAnimationBeginsFromCurrentState;
 use crate::mem::{GuestUSize, Ptr};
 use crate::objc::{
-    autorelease, id, msg, msg_class, nil, objc_classes, release, retain, todo_objc_setter,
-    ClassExports, HostObject, ObjC,
+    autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain,
+    todo_objc_setter, ClassExports, HostObject, ObjC,
 };
 use crate::Environment;
 use std::collections::{HashMap, HashSet};
@@ -434,6 +434,46 @@ pub const CLASSES: ClassExports = objc_classes! {
         let old_anchor_point: id = msg_class![env; NSValue valueWithCGPoint:old_anchor_point];
         let anchor_point: id = msg_class![env; NSValue valueWithCGPoint:anchor_point];
         add_default_implied_basic_animation(env, this, "anchorPoint", old_anchor_point, anchor_point);
+    }
+}
+
+// Layers' key paths reach into their transform, position and bounds.
+- (())setValue:(id)value
+    forKeyPath:(id)key_path { // NSString*
+    let path = to_rust_string(env, key_path);
+    let (head, field) = path.split_once('.').unwrap_or((&path, ""));
+    match head {
+        "position" if matches!(field, "x" | "y") => {
+            let number: CGFloat = msg![env; value floatValue];
+            let mut position: CGPoint = msg![env; this position];
+            if field == "x" {
+                position.x = number;
+            } else {
+                position.y = number;
+            }
+            () = msg![env; this setPosition:position];
+        }
+        "bounds" if matches!(field, "origin.x" | "origin.y" | "size.width" | "size.height") => {
+            let number: CGFloat = msg![env; value floatValue];
+            let mut bounds: CGRect = msg![env; this bounds];
+            match field {
+                "origin.x" => bounds.origin.x = number,
+                "origin.y" => bounds.origin.y = number,
+                "size.width" => bounds.size.width = number,
+                _ => bounds.size.height = number,
+            }
+            () = msg![env; this setBounds:bounds];
+        }
+        "transform" if !field.is_empty() => {
+            let number: CGFloat = msg![env; value floatValue];
+            let mut transform: CGAffineTransform = msg![env; this affineTransform];
+            assert!(
+                super::animation::set_transform_key(&mut transform, &path, number),
+                "Layer key path {path}"
+            );
+            () = msg![env; this setAffineTransform:transform];
+        }
+        _ => () = msg_super![env; this setValue:value forKeyPath:key_path],
     }
 }
 
