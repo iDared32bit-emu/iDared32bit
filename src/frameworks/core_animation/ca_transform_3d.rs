@@ -127,6 +127,10 @@ fn CATransform3DMakeAffineTransform(_env: &mut Environment, t: CGAffineTransform
     t.into()
 }
 
+fn CATransform3DIsIdentity(_env: &mut Environment, t: CATransform3D) -> bool {
+    t == CATransform3D::from(CGAffineTransformIdentity)
+}
+
 fn CATransform3DIsAffine(_env: &mut Environment, t: CATransform3D) -> bool {
     t.is_affine()
 }
@@ -195,6 +199,7 @@ pub const CONSTANTS: ConstantExports = &[(
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CATransform3DMakeAffineTransform(_)),
+    export_c_func!(CATransform3DIsIdentity(_)),
     export_c_func!(CATransform3DIsAffine(_)),
     export_c_func!(CATransform3DGetAffineTransform(_)),
     export_c_func!(CATransform3DMakeScale(_, _, _)),
