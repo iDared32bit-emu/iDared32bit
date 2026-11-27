@@ -784,6 +784,8 @@ void CGContextStrokeLineSegments(CGContextRef c, const CGPoint *points,
 void CGContextClipToRect(CGContextRef c, CGRect rect);
 void CGContextClipToRects(CGContextRef c, const CGRect *rects, size_t count);
 void CGContextClip(CGContextRef c);
+void CGContextAddArc(CGContextRef c, CGFloat x, CGFloat y, CGFloat radius,
+                     CGFloat startAngle, CGFloat endAngle, int clockwise);
 CGRect CGContextGetClipBoundingBox(CGContextRef c);
 void CGContextDrawImage(CGContextRef c, CGRect rect, CGImageRef image);
 void CGContextClipToMask(CGContextRef c, CGRect rect, CGImageRef mask);

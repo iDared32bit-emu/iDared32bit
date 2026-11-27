@@ -7157,6 +7157,36 @@ done:
   return res;
 }
 
+// Arcs go the right way round: the left half counterclockwise from the top,
+// the right half clockwise, and a whole circle for 2π.
+int test_CGContextAddArc() {
+  uint8_t pixels[8 * 8 * 4];
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 8, 8, 8, 8 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  const float pi = 3.14159265f;
+  int res = 0;
+#define ARC_RED(x, y) (pixels[((y) * 8 + (x)) * 4 + 3] == 255)
+  for (int i = 0; i < 3; i++) {
+    memset(pixels, 0, sizeof(pixels));
+    if (i < 2)
+      CGContextAddArc(c, 4, 4, 3, pi / 2, 3 * pi / 2, i);
+    else
+      CGContextAddArc(c, 4, 4, 3, 0, 2 * pi, 0);
+    CGContextFillPath(c);
+    bool left = ARC_RED(2, 4), right = ARC_RED(5, 4);
+    if (left != (i != 1) || right != (i != 0) || ARC_RED(0, 0)) {
+      res = -1 - i;
+      break;
+    }
+  }
+#undef ARC_RED
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return res;
+}
+
 // An image mask is drawn in the fill colour where its samples are 0, and
 // clipping to it allows drawing there.
 int test_CGImageMaskCreate() {
@@ -9597,6 +9627,7 @@ struct {
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
+    FUNC_DEF(test_CGContextAddArc),
     FUNC_DEF(test_CGImageMaskCreate),
     FUNC_DEF(test_CGLayer),
     FUNC_DEF(test_NSMutableString_deleteCharactersInRange),

@@ -17,7 +17,7 @@ use super::cg_color_space::{
 use super::cg_font::{CGFontHostObject, CGFontRef, CGFontRelease, CGFontRetain, CGGlyph};
 use super::cg_gradient::CGGradientRef;
 use super::cg_image::CGImageRef;
-use super::cg_path::{kCGLineCapButt, kCGLineCapRound, kCGLineCapSquare, CGLineCap};
+use super::cg_path::{arc_curves, kCGLineCapButt, kCGLineCapRound, kCGLineCapSquare, CGLineCap};
 use super::{cg_bitmap_context, cg_color, CGFloat, CGPoint, CGRect, CGSize};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_foundation::{CFRelease, CFRetain, CFTypeRef};
@@ -891,6 +891,31 @@ fn CGContextAddCurveToPoint(
     }
 }
 
+/// A line from the current point to the arc's start (a move without one),
+/// then the arc.
+#[allow(clippy::too_many_arguments)]
+fn CGContextAddArc(
+    env: &mut Environment,
+    context: CGContextRef,
+    x: CGFloat,
+    y: CGFloat,
+    radius: CGFloat,
+    start_angle: CGFloat,
+    end_angle: CGFloat,
+    clockwise: i32,
+) {
+    let center = CGPoint { x, y };
+    let (start, curves) = arc_curves(center, radius, start_angle, end_angle, clockwise != 0);
+    if path(env, context).is_empty() {
+        CGContextMoveToPoint(env, context, start.x, start.y);
+    } else {
+        CGContextAddLineToPoint(env, context, start.x, start.y);
+    }
+    for [cp1, cp2, p] in curves {
+        CGContextAddCurveToPoint(env, context, cp1.x, cp1.y, cp2.x, cp2.y, p.x, p.y);
+    }
+}
+
 /// A move to the first point, then lines to the others.
 fn CGContextAddLines(
     env: &mut Environment,
@@ -1142,6 +1167,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextAddLineToPoint(_, _, _)),
     export_c_func!(CGContextAddCurveToPoint(_, _, _, _, _, _, _)),
     export_c_func!(CGContextAddArcToPoint(_, _, _, _, _, _)),
+    export_c_func!(CGContextAddArc(_, _, _, _, _, _, _)),
     export_c_func!(CGContextAddLines(_, _, _)),
     export_c_func!(CGContextAddRect(_, _)),
     export_c_func!(CGContextAddEllipseInRect(_, _)),

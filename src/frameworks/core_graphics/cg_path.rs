@@ -5,7 +5,7 @@
  */
 //! `CGPath`
 use super::cg_affine_transform::CGAffineTransform;
-use super::CGPoint;
+use super::{CGFloat, CGPoint};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_foundation::{CFRelease, CFRetain, CFTypeRef};
 use crate::mem::{ConstPtr, GuestUSize};
@@ -130,6 +130,53 @@ pub fn CGPathAddLines(
         };
         add_element(env, path, type_, point);
     }
+}
+
+/// An arc as cubic Béziers of at most 90° each: its start point, then each
+/// one's control points and end. Angles are in radians from the x axis;
+/// `clockwise` means they decrease, as in Core Graphics' unflipped space.
+pub fn arc_curves(
+    center: CGPoint,
+    radius: CGFloat,
+    start_angle: CGFloat,
+    end_angle: CGFloat,
+    clockwise: bool,
+) -> (CGPoint, Vec<[CGPoint; 3]>) {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    // Going round at most once, and the whole way for 2π or more.
+    let d = if clockwise {
+        start_angle - end_angle
+    } else {
+        end_angle - start_angle
+    };
+    let d = if d >= TAU { TAU } else { d.rem_euclid(TAU) };
+    let sweep = if clockwise { -d } else { d };
+    let point = |a: CGFloat| CGPoint {
+        x: center.x + radius * a.cos(),
+        y: center.y + radius * a.sin(),
+    };
+    let count = (sweep.abs() / FRAC_PI_2).ceil();
+    let step = if count > 0.0 { sweep / count } else { 0.0 };
+    let k = 4.0 / 3.0 * (step / 4.0).tan() * radius;
+    let curves = (0..count as u32)
+        .map(|i| {
+            let a = start_angle + step * i as f32;
+            let b = a + step;
+            let (p_a, p_b) = (point(a), point(b));
+            [
+                CGPoint {
+                    x: p_a.x - k * a.sin(),
+                    y: p_a.y + k * a.cos(),
+                },
+                CGPoint {
+                    x: p_b.x + k * b.sin(),
+                    y: p_b.y - k * b.cos(),
+                },
+                p_b,
+            ]
+        })
+        .collect();
+    (point(start_angle), curves)
 }
 
 /// The points of a path made only of moves and lines, for keyframe
