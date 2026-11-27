@@ -208,6 +208,26 @@ pub const CLASSES: ClassExports = objc_classes! {
     from_rust_ordering(host_object.time_interval.total_cmp(&another_date_host_object.time_interval))
 }
 
+// Of two equal dates, the receiver.
+- (id)earlierDate:(id)anotherDate { // NSDate *
+    let this_time: NSTimeInterval = msg![env; this timeIntervalSinceReferenceDate];
+    let other_time: NSTimeInterval = msg![env; anotherDate timeIntervalSinceReferenceDate];
+    if other_time < this_time { anotherDate } else { this }
+}
+- (id)laterDate:(id)anotherDate { // NSDate *
+    let this_time: NSTimeInterval = msg![env; this timeIntervalSinceReferenceDate];
+    let other_time: NSTimeInterval = msg![env; anotherDate timeIntervalSinceReferenceDate];
+    if other_time > this_time { anotherDate } else { this }
+}
+- (bool)isEqualToDate:(id)anotherDate { // NSDate *
+    if anotherDate == nil {
+        return false;
+    }
+    let this_time: NSTimeInterval = msg![env; this timeIntervalSinceReferenceDate];
+    let other_time: NSTimeInterval = msg![env; anotherDate timeIntervalSinceReferenceDate];
+    this_time == other_time
+}
+
 // NSCopying implementation
 - (id)copyWithZone:(NSZonePtr)_zone {
     retain(env, this)
