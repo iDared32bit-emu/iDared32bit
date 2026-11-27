@@ -148,6 +148,13 @@ fn AudioServicesGetProperty(
     }
 }
 
+/// Plays the sound like `AudioServicesPlaySystemSound` (which vibrates for
+/// `kSystemSoundID_Vibrate`); iOS may also vibrate for other sounds,
+/// depending on the user's settings, which isn't done here.
+fn AudioServicesPlayAlertSound(env: &mut Environment, sys_sound_id: SystemSoundID) {
+    AudioServicesPlaySystemSound(env, sys_sound_id);
+}
+
 fn AudioServicesPlaySystemSound(env: &mut Environment, sys_sound_id: SystemSoundID) {
     if sys_sound_id == kSystemSoundID_Vibrate {
         if let Some(window) = env.window.as_mut() {
@@ -285,5 +292,6 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(AudioServicesCreateSystemSoundID(_, _)),
     export_c_func!(AudioServicesGetProperty(_, _, _, _, _)),
     export_c_func!(AudioServicesPlaySystemSound(_)),
+    export_c_func!(AudioServicesPlayAlertSound(_)),
     export_c_func!(AudioServicesDisposeSystemSoundID(_)),
 ];
