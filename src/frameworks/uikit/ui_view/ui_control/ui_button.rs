@@ -70,6 +70,7 @@ pub struct UIButtonHostObject {
     /// Values are `UIImage*`
     background_images_for_states: HashMap<UIControlState, id>,
     title_edge_insets: UIEdgeInsets,
+    image_edge_insets: UIEdgeInsets,
     reverses_title_shadow_when_highlighted: bool,
     /// Whether the title label's shadow offset is reversed right now.
     title_shadow_reversed: bool,
@@ -89,6 +90,7 @@ impl Default for UIButtonHostObject {
             images_for_states: HashMap::new(),
             background_images_for_states: HashMap::new(),
             title_edge_insets: Default::default(),
+            image_edge_insets: Default::default(),
             reverses_title_shadow_when_highlighted: false,
             title_shadow_reversed: false,
         }
@@ -287,6 +289,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         images_for_states,
         background_images_for_states,
         title_edge_insets: _,
+        image_edge_insets: _,
         reverses_title_shadow_when_highlighted: _,
         title_shadow_reversed: _,
     } = std::mem::take(env.objc.borrow_mut(this));
@@ -358,10 +361,20 @@ pub const CLASSES: ClassExports = objc_classes! {
     if old_alignment != text_alignment {
         () = msg![env; title_label setTextAlignment:text_alignment];
     }
+    // The image's insets move it within the space it's aligned in.
+    let image_insets = env.objc.borrow::<UIButtonHostObject>(this).image_edge_insets;
+    let image_dx = match alignment {
+        UIControlContentHorizontalAlignmentLeft => image_insets.left,
+        UIControlContentHorizontalAlignmentRight => -image_insets.right,
+        _ => (image_insets.left - image_insets.right) / 2.0,
+    };
+    let image_dy = (image_insets.top - image_insets.bottom) / 2.0;
     let image_frame = CGRect {
         origin: CGPoint {
-            x,
-            y: bounds.origin.y + ((bounds.size.height - image_size.height) / 2.0).round(),
+            x: x + image_dx,
+            y: bounds.origin.y
+                + ((bounds.size.height - image_size.height) / 2.0).round()
+                + image_dy,
         },
         size: image_size,
     };
@@ -383,6 +396,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())setTitleEdgeInsets:(UIEdgeInsets)insets {
     env.objc.borrow_mut::<UIButtonHostObject>(this).title_edge_insets = insets;
+    () = msg![env; this setNeedsLayout];
+}
+- (())setImageEdgeInsets:(UIEdgeInsets)insets {
+    env.objc.borrow_mut::<UIButtonHostObject>(this).image_edge_insets = insets;
     () = msg![env; this setNeedsLayout];
 }
 
