@@ -1011,6 +1011,39 @@ int test_UIView_move_notifications() {
   return res;
 }
 
+@interface LayoutLayer : CALayer {
+@public
+  int layouts;
+}
+@end
+@implementation LayoutLayer
+- (void)layoutSublayers {
+  layouts++;
+}
+@end
+
+// A new size, or setNeedsLayout, lays the layer out once when asked.
+int test_CALayer_layoutSublayers() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  LayoutLayer *layer = [[LayoutLayer new] autorelease];
+  [layer setBounds:CGRectMake(0, 0, 10, 10)];
+  [layer layoutIfNeeded];
+  [layer layoutIfNeeded];
+  int res = 0;
+  if (layer->layouts != 1)
+    res = -1;
+  [layer setBounds:CGRectMake(5, 5, 10, 10)];
+  [layer layoutIfNeeded];
+  if (res == 0 && layer->layouts != 1)
+    res = -2;
+  [layer setNeedsLayout];
+  [layer layoutIfNeeded];
+  if (res == 0 && layer->layouts != 2)
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 @interface DrawingLayer : CALayer
 @end
 @implementation DrawingLayer
@@ -9705,6 +9738,7 @@ struct {
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
+    FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),

@@ -58,6 +58,7 @@ pub(super) struct CALayerHostObject {
     pub(super) background_color: Option<CGColorHostObject>,
     pub(super) corner_radius: CGFloat,
     pub(super) needs_display: bool,
+    pub(super) needs_layout: bool,
     pub(super) needs_display_on_bounds_change: bool,
     /// `CGImageRef*`
     pub(super) contents: id,
@@ -362,6 +363,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         background_color: None, // transparency
         corner_radius: 0.0,
         needs_display: false,
+        needs_layout: false,
         needs_display_on_bounds_change: false,
         contents: nil,
         contents_rect: CGRect {
@@ -503,6 +505,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setBounds:(CGRect)bounds {
     let host_object = env.objc.borrow_mut::<CALayerHostObject>(this);
     let old_bounds = std::mem::replace(&mut host_object.bounds, bounds);
+    // A new size needs its sublayers laid out again.
+    if old_bounds.size != bounds.size {
+        host_object.needs_layout = true;
+    }
     if is_implicit_animation_enabled(env, this) && old_bounds != bounds {
         let old_bounds: id = msg_class![env; NSValue valueWithCGRect:old_bounds];
         let bounds: id = msg_class![env; NSValue valueWithCGRect:bounds];
@@ -744,6 +750,29 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())setNeedsDisplay {
     env.objc.borrow_mut::<CALayerHostObject>(this).needs_display = true;
+}
+
+- (bool)needsLayout {
+    env.objc.borrow::<CALayerHostObject>(this).needs_layout
+}
+- (())setNeedsLayout {
+    env.objc.borrow_mut::<CALayerHostObject>(this).needs_layout = true;
+}
+- (())layoutIfNeeded {
+    let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
+    if std::mem::take(&mut host_obj.needs_layout) {
+        () = msg![env; this layoutSublayers];
+    }
+}
+// Subclasses lay out their sublayers here; by default the delegate may.
+- (())layoutSublayers {
+    let delegate = env.objc.borrow::<CALayerHostObject>(this).delegate;
+    if delegate != nil {
+        let class = ObjC::read_isa(delegate, &env.mem);
+        if env.objc.class_has_method_named(class, "layoutSublayersOfLayer:") {
+            () = msg![env; delegate layoutSublayersOfLayer:this];
+        }
+    }
 }
 
 - (bool)needsDisplayOnBoundsChange {

@@ -210,7 +210,8 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
         .into_iter()
         .map(|window| {
             let layer: id = msg![env; window layer];
-            // Ensure layer bitmaps are up to date.
+            // Ensure layers are laid out and their bitmaps up to date.
+            layout_layers(env, layer);
             display_layers(env, layer);
             layer
         })
@@ -581,6 +582,22 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     animation_state.update_started_and_finished_animations(env);
 
     new_recomposite_next
+}
+
+/// Call `layoutIfNeeded` on the layers in the tree, parents first, as layout
+/// can resize or add sublayers.
+fn layout_layers(env: &mut Environment, layer: id) {
+    if env.objc.borrow::<CALayerHostObject>(layer).needs_layout {
+        () = msg![env; layer layoutIfNeeded];
+    }
+    let sublayers = env
+        .objc
+        .borrow::<CALayerHostObject>(layer)
+        .sublayers
+        .clone();
+    for sublayer in sublayers {
+        layout_layers(env, sublayer);
+    }
 }
 
 /// Call `displayIfNeeded` on all relevant layers in the tree, so their bitmaps
