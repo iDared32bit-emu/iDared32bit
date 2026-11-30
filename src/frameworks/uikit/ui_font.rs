@@ -567,13 +567,14 @@ pub fn draw_in_rect(
 }
 
 fn get_equivalent_font(system_font: &str) -> Option<FontKind> {
-    // Maps every font found in every font family in an iOS 2 Simulator
+    // Maps every font found in every font family in an iOS 2 Simulator,
+    // and some that iPhone OS 3 added
     match system_font {
         // Font Family: Courier
-        "Courier" => None,
-        "Courier-BoldOblique" => None,
-        "Courier-Oblique" => None,
-        "Courier-Bold" => None,
+        "Courier" => Some(FontKind::MonoRegular),
+        "Courier-BoldOblique" => Some(FontKind::MonoBoldItalic),
+        "Courier-Oblique" => Some(FontKind::MonoItalic),
+        "Courier-Bold" => Some(FontKind::MonoBold),
         // Font Family: AppleGothic
         "AppleGothic" => None,
         // Font Family: Arial (iOS also takes the family name)
@@ -603,17 +604,17 @@ fn get_equivalent_font(system_font: &str) -> Option<FontKind> {
         "AmericanTypewriter" => Some(FontKind::MonoRegular),
         "AmericanTypewriter-Bold" => Some(FontKind::MonoBold),
         // Font Family: Helvetica
-        "Helvetica-Oblique" => None,
-        "Helvetica-BoldOblique" => None,
-        "Helvetica" => None,
-        "Helvetica-Bold" => None,
+        "Helvetica-Oblique" => Some(FontKind::SansItalic),
+        "Helvetica-BoldOblique" => Some(FontKind::SansBoldItalic),
+        "Helvetica" => Some(FontKind::SansRegular),
+        "Helvetica-Bold" => Some(FontKind::SansBold),
         // Font Family: Marker Felt
         "Marker Felt" => Some(FontKind::MarkerFelt),
         "MarkerFelt-Thin" => Some(FontKind::MarkerFelt),
         "MarkerFelt-Wide" => Some(FontKind::MarkerFelt),
         // Font Family: Helvetica Neue
-        "HelveticaNeue" => None,
-        "HelveticaNeue-Bold" => None,
+        "HelveticaNeue" => Some(FontKind::SansRegular),
+        "HelveticaNeue-Bold" => Some(FontKind::SansBold),
         // Font Family: DB LCD Temp
         "DBLCDTempBlack" => None,
         // Font Family: Verdana
@@ -627,10 +628,19 @@ fn get_equivalent_font(system_font: &str) -> Option<FontKind> {
         "TimesNewRomanPS-BoldItalicMT" => Some(FontKind::SerifBoldItalic),
         "TimesNewRomanPS-ItalicMT" => Some(FontKind::SerifItalic),
         // Font Family: Georgia
-        "Georgia-Bold" => None,
-        "Georgia" => None,
-        "Georgia-BoldItalic" => None,
-        "Georgia-Italic" => None,
+        "Georgia-Bold" => Some(FontKind::SerifBold),
+        "Georgia" => Some(FontKind::SerifRegular),
+        "Georgia-BoldItalic" => Some(FontKind::SerifBoldItalic),
+        "Georgia-Italic" => Some(FontKind::SerifItalic),
+        // Added in iPhone OS 3.0, with no free equivalent: the right style
+        // of our sans serif, so bold and italic stay so.
+        // Font Family: Trebuchet MS
+        "TrebuchetMS" => Some(FontKind::SansRegular),
+        "TrebuchetMS-Bold" => Some(FontKind::SansBold),
+        "TrebuchetMS-Italic" => Some(FontKind::SansItalic),
+        "Trebuchet-BoldItalic" => Some(FontKind::SansBoldItalic),
+        // Font Family: Arial Rounded MT Bold
+        "ArialRoundedMTBold" => Some(FontKind::SansBold),
         _ => None,
     }
 }
