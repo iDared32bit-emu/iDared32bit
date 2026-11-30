@@ -479,6 +479,23 @@ impl ClassHostObject {
     // See methods.rs for binary method parsing
 }
 
+/// Mobclix's classes without its prefix (exact names, as `MC` alone is too
+/// common to fake by prefix).
+const MOBCLIX_HELPERS: &[&str] = &[
+    "MCBrowserViewController",
+    "MCConfig",
+    "MCCrashReportController",
+    "MCEGOHTTPFormRequest",
+    "MCEGOHTTPRequest",
+    "MCEnvironment",
+    "MCHTTPFormRequest",
+    "MCHTTPRequest",
+    "MCLogs",
+    "MCResourcesController",
+    "MCSession",
+    "MCSessionTracking",
+];
+
 /// Decide whether a certain class/metaclass pair from the guest app should use
 /// fake class host objects and return the substitutions if so.
 ///
@@ -510,6 +527,8 @@ fn substitute_classes(
         || name.starts_with("Mobclix")
         || name.starts_with("OpenFeint")
         || name.starts_with("FLStat")
+        || name.starts_with("InMobi")
+        || MOBCLIX_HELPERS.contains(&name)
         || name.starts_with("Tapjoy"))
     {
         return None;
