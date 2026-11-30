@@ -29,6 +29,8 @@ pub struct UIScrollViewHostObject {
     tracking: bool,
     /// That finger has scrolled the content.
     dragging: bool,
+    delays_content_touches: bool,
+    can_cancel_content_touches: bool,
 }
 impl_HostObject_with_superclass!(UIScrollViewHostObject);
 impl Default for UIScrollViewHostObject {
@@ -44,6 +46,8 @@ impl Default for UIScrollViewHostObject {
             },
             tracking: false,
             dragging: false,
+            delays_content_touches: true,
+            can_cancel_content_touches: true,
         }
     }
 }
@@ -66,15 +70,25 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<UIScrollViewHostObject>(this).delegate = delegate;
 }
 
-- (())setDelaysContentTouches:(id)_delay_content_touches{
-    // TODO
+- (bool)delaysContentTouches {
+    env.objc.borrow::<UIScrollViewHostObject>(this).delays_content_touches
+}
+- (())setDelaysContentTouches:(bool)delays {
+    env.objc.borrow_mut::<UIScrollViewHostObject>(this).delays_content_touches = delays;
 }
 - (())setBounces:(id)_bounces {
     // TODO
 }
-// TODO: touches on subviews are never cancelled when a drag starts.
+- (bool)canCancelContentTouches {
+    env.objc.borrow::<UIScrollViewHostObject>(this).can_cancel_content_touches
+}
 - (())setCanCancelContentTouches:(bool)can_cancel {
-    todo_objc_setter!(this, can_cancel);
+    env.objc.borrow_mut::<UIScrollViewHostObject>(this).can_cancel_content_touches = can_cancel;
+}
+- (bool)touchesShouldCancelInContentView:(id)view {
+    let control = env.objc.get_known_class("UIControl", &mut env.mem);
+    let class = msg![env; view class];
+    !env.objc.class_is_subclass_of(class, control)
 }
 
 - (bool)scrollEnabled {

@@ -226,5 +226,10 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
         }
     }
 
-    ui_accelerometer::handle_accelerometer(env)
+    let touch_due = ui_touch::handle_delayed_touches(env);
+    let accelerometer_due = ui_accelerometer::handle_accelerometer(env);
+    match (touch_due, accelerometer_due) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }

@@ -8,7 +8,7 @@
 //! Touches reach a view's recognizers (and its superviews') before the view
 //! itself, through [deliver], called by `ui_touch`.
 
-use super::ui_touch::{touch_recognizers, touch_view_cancelled, UITouchPhase};
+use super::ui_touch::{touch_delayed, touch_recognizers, touch_view_cancelled, UITouchPhase};
 use super::ui_touch::{UITouchPhaseBegan, UITouchPhaseEnded};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval, NSUInteger};
@@ -480,7 +480,7 @@ pub fn deliver(env: &mut Environment, phase: UITouchPhase, by_view: &[(id, id)],
         let count: NSUInteger = msg![env; all count];
         for i in 0..count {
             let touch: id = msg![env; all objectAtIndex:i];
-            if !touch_view_cancelled(env, touch) {
+            if !touch_view_cancelled(env, touch) && !touch_delayed(env, touch) {
                 () = msg![env; view_touches addObject:touch];
             }
         }
@@ -571,7 +571,8 @@ fn cancel_in_view(env: &mut Environment, touches: &[id], event: id) {
         }
         super::ui_touch::set_touch_view_cancelled(env, touch);
         let view: id = msg![env; touch view];
-        if view == nil {
+        // A held-back touch never began there.
+        if view == nil || touch_delayed(env, touch) {
             continue;
         }
         let set = match by_view.iter().find(|&&(v, _)| v == view) {

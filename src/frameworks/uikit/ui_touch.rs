@@ -6,7 +6,7 @@
 //! `UITouch`.
 
 use super::{ui_event, ui_gesture_recognizer};
-use crate::frameworks::core_graphics::{CGPoint, CGRect};
+use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval, NSUInteger};
 use crate::objc::{
     autorelease, id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,
@@ -16,6 +16,7 @@ use crate::window::{Coords, Event, FingerId};
 use crate::Environment;
 use std::collections::hash_map::{Entry, HashMap};
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 pub type UITouchPhase = NSInteger;
 pub const UITouchPhaseBegan: UITouchPhase = 0;
@@ -39,11 +40,15 @@ pub(super) struct UITouchHostObject {
     /// Relative to the screen
     previous_location: CGPoint,
     timestamp: NSTimeInterval,
+    /// Where and when it began, relative to the screen.
+    began: (CGPoint, NSTimeInterval),
     phase: UITouchPhase,
     /// The gesture recognizers tracking it. Retained.
     recognizers: Vec<id>,
     /// A recognizer cancelled it in its view, which gets no more of it.
     view_cancelled: bool,
+    /// Held back from its view, a scroll view's content, for now.
+    delayed: bool,
 }
 impl HostObject for UITouchHostObject {}
 
@@ -55,6 +60,9 @@ pub fn touch_recognizers(env: &Environment, touch: id) -> Vec<id> {
 }
 pub fn touch_view_cancelled(env: &Environment, touch: id) -> bool {
     env.objc.borrow::<UITouchHostObject>(touch).view_cancelled
+}
+pub fn touch_delayed(env: &Environment, touch: id) -> bool {
+    env.objc.borrow::<UITouchHostObject>(touch).delayed
 }
 pub fn set_touch_view_cancelled(env: &mut Environment, touch: id) {
     env.objc
@@ -75,9 +83,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         location: CGPoint { x: 0.0, y: 0.0 },
         previous_location: CGPoint { x: 0.0, y: 0.0 },
         timestamp: 0.0,
+        began: (CGPoint { x: 0.0, y: 0.0 }, 0.0),
         phase: UITouchPhaseBegan,
         recognizers: Vec::new(),
         view_cancelled: false,
+        delayed: false,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -193,9 +203,11 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             location,
             previous_location: location,
             timestamp,
+            began: (location, timestamp),
             phase: UITouchPhaseBegan,
             recognizers: Vec::new(),
             view_cancelled: false,
+            delayed: false,
         };
         autorelease(env, new_touch);
 
@@ -350,10 +362,15 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
 
         retain(env, view);
         retain(env, window);
+        let delayed = {
+            let scroll_view = enclosing_scroll_view(env, view);
+            scroll_view != nil && msg![env; scroll_view delaysContentTouches]
+        };
         {
             let new_touch = env.objc.borrow_mut::<UITouchHostObject>(touch);
             new_touch.view = view;
             new_touch.window = window;
+            new_touch.delayed = delayed;
         }
     }
 
@@ -383,6 +400,8 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
 
     // view to set of touches for this view
     let mut view_touches: HashMap<id, id> = HashMap::new();
+    // Touches a scroll view took from its content: (touch, from, to).
+    let mut taken = Vec::new();
 
     for (finger_id, coords) in map {
         let Some(&touch) = env
@@ -421,6 +440,13 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
 
         let _: () = msg![env; touches addObject:touch];
 
+        let view = match scroll_view_taking(env, touch, view) {
+            Some(scroll_view) => {
+                taken.push((touch, view, scroll_view));
+                scroll_view
+            }
+            None => view,
+        };
         if let Entry::Vacant(e) = view_touches.entry(view) {
             let touches: id = msg_class![env; NSMutableSet set];
             e.insert(touches);
@@ -443,6 +469,19 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
 
     let event = ui_event::new_event(env, all_touches);
     autorelease(env, event);
+
+    for (touch, from, to) in taken {
+        let set: id = msg_class![env; NSSet setWithObject:touch];
+        if !touch_delayed(env, touch) {
+            () = msg![env; from touchesCancelled:set withEvent:event];
+        }
+        retain(env, to);
+        let host = env.objc.borrow_mut::<UITouchHostObject>(touch);
+        host.view = to;
+        host.delayed = false;
+        release(env, from);
+        () = msg![env; to touchesBegan:set withEvent:event];
+    }
 
     let view_touches: Vec<(id, id)> = view_touches.into_iter().collect();
     for &(view, touches) in &view_touches {
@@ -536,6 +575,16 @@ fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let event = ui_event::new_event(env, all_touches);
     autorelease(env, event);
 
+    // A tap ends before its delay does: its view gets all of it now.
+    for &touches in view_touches.values() {
+        let all: id = msg![env; touches allObjects];
+        let count: NSUInteger = msg![env; all count];
+        for i in 0..count {
+            let touch: id = msg![env; all objectAtIndex:i];
+            begin_delayed(env, touch, event);
+        }
+    }
+
     let view_touches: Vec<(id, id)> = view_touches.into_iter().collect();
     for &(view, touches) in &view_touches {
         log_dbg!(
@@ -548,4 +597,124 @@ fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     ui_gesture_recognizer::deliver(env, UITouchPhaseEnded, &view_touches, event);
 
     release(env, pool);
+}
+
+/// How far (in points) a touch moves before a scroll view drags.
+const SCROLL_HYSTERESIS: CGFloat = 10.0;
+/// How long a scroll view holds back touches on its content.
+const CONTENT_TOUCH_DELAY: NSTimeInterval = 0.15;
+
+/// The nearest scroll view `view` is inside, if it can scroll now.
+fn enclosing_scroll_view(env: &mut Environment, view: id) -> id {
+    let scroll_view_class = env.objc.get_known_class("UIScrollView", &mut env.mem);
+    let mut scroll_view: id = if view == nil {
+        nil
+    } else {
+        msg![env; view superview]
+    };
+    while scroll_view != nil {
+        let class = msg![env; scroll_view class];
+        if env.objc.class_is_subclass_of(class, scroll_view_class) {
+            break;
+        }
+        scroll_view = msg![env; scroll_view superview];
+    }
+    if scroll_view != nil && msg![env; scroll_view scrollEnabled] {
+        scroll_view
+    } else {
+        nil
+    }
+}
+
+/// Gives a held-back touch to its view.
+fn begin_delayed(env: &mut Environment, touch: id, event: id) {
+    let host = env.objc.borrow_mut::<UITouchHostObject>(touch);
+    if !std::mem::take(&mut host.delayed) || host.view_cancelled {
+        return;
+    }
+    let view = host.view;
+    let set: id = msg_class![env; NSSet setWithObject:touch];
+    () = msg![env; view touchesBegan:set withEvent:event];
+}
+
+/// For use by [super::handle_events]: gives held-back touches to their
+/// views once the delay has passed. Returns when the next one is due.
+pub fn handle_delayed_touches(env: &mut Environment) -> Option<Instant> {
+    let touches: Vec<id> = env
+        .framework_state
+        .uikit
+        .ui_touch
+        .current_touches
+        .values()
+        .copied()
+        .filter(|&touch| touch_delayed(env, touch))
+        .collect();
+    if touches.is_empty() {
+        return None;
+    }
+    let pool: id = msg_class![env; NSAutoreleasePool new];
+    let now: NSTimeInterval = {
+        let process_info = msg_class![env; NSProcessInfo processInfo];
+        msg![env; process_info systemUptime]
+    };
+    let mut next_due: Option<NSTimeInterval> = None;
+    for touch in touches {
+        let due = env.objc.borrow::<UITouchHostObject>(touch).began.1 + CONTENT_TOUCH_DELAY;
+        if due > now {
+            next_due = Some(next_due.map_or(due, |next: f64| next.min(due)));
+            continue;
+        }
+        let all_touches: id = msg_class![env; NSMutableSet set];
+        for &touch in env
+            .framework_state
+            .uikit
+            .ui_touch
+            .current_touches
+            .clone()
+            .values()
+        {
+            let _: () = msg![env; all_touches addObject:touch];
+        }
+        let event = ui_event::new_event(env, all_touches);
+        autorelease(env, event);
+        begin_delayed(env, touch, event);
+    }
+    release(env, pool);
+    next_due.map(|due| Instant::now() + Duration::from_secs_f64(due - now))
+}
+
+/// The scroll view that takes a moving touch from `view`, its content, as
+/// on iOS: once it moves far enough along a direction the scroll view can
+/// scroll, while the touch is held back from the content, or else if the
+/// scroll view may cancel the content's touches.
+fn scroll_view_taking(env: &mut Environment, touch: id, view: id) -> Option<id> {
+    let &UITouchHostObject {
+        location,
+        began: (began_location, _),
+        delayed,
+        ..
+    } = env.objc.borrow(touch);
+    let (dx, dy) = (
+        (location.x - began_location.x).abs(),
+        (location.y - began_location.y).abs(),
+    );
+    if dx < SCROLL_HYSTERESIS && dy < SCROLL_HYSTERESIS {
+        return None;
+    }
+    let scroll_view = enclosing_scroll_view(env, view);
+    if scroll_view == nil {
+        return None;
+    }
+    let bounds: CGRect = msg![env; scroll_view bounds];
+    let content_size: CGSize = msg![env; scroll_view contentSize];
+    let scrolls = (dy >= SCROLL_HYSTERESIS && content_size.height > bounds.size.height)
+        || (dx >= SCROLL_HYSTERESIS && content_size.width > bounds.size.width);
+    if !scrolls {
+        return None;
+    }
+    let takes = delayed || {
+        msg![env; scroll_view canCancelContentTouches]
+            && msg![env; scroll_view touchesShouldCancelInContentView:view]
+    };
+    takes.then_some(scroll_view)
 }
