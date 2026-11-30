@@ -27,6 +27,7 @@ const KERN_OSREV: i32 = 3;
 const KERN_VERSION: i32 = 4;
 const KERN_HOSTNAME: i32 = 10;
 const KERN_PROC: i32 = 14;
+const KERN_BOOTTIME: i32 = 21;
 const KERN_OSVERSION: i32 = 65;
 
 /// `MAXCOMLEN`, the longest `p_comm`.
@@ -165,6 +166,9 @@ fn sysctl(
     match name_len {
         2 => {
             let (name0, name1) = (env.mem.read(name), env.mem.read(name + 1));
+            if (name0, name1) == (CTL_KERN, KERN_BOOTTIME) {
+                return kern_boottime(env, oldp, oldlenp);
+            }
             sysctl_generic(
                 env,
                 |_| {
@@ -229,6 +233,27 @@ fn sysctl(
         }
         _ => unimplemented!("sysctl() for name length {name_len} is unimplemented!"),
     }
+}
+
+/// `kern.boottime`: a `struct timeval`. The device "booted" when we started,
+/// as `mach_absolute_time()` counts from then, so uptimes agree.
+fn kern_boottime(env: &mut Environment, oldp: MutVoidPtr, oldlenp: MutPtr<GuestUSize>) -> i32 {
+    const SIZE: GuestUSize = 8;
+    if oldp.is_null() {
+        env.mem.write(oldlenp, SIZE);
+        return 0;
+    }
+    if env.mem.read(oldlenp) < SIZE {
+        set_errno(env, ENOMEM);
+        return -1;
+    }
+    let boot = SystemTime::now() - env.startup_time.elapsed();
+    let boot = boot.duration_since(UNIX_EPOCH).unwrap();
+    let oldp: MutPtr<i32> = oldp.cast();
+    env.mem.write(oldp, boot.as_secs() as i32);
+    env.mem.write(oldp + 1, boot.subsec_micros() as i32);
+    env.mem.write(oldlenp, SIZE);
+    0
 }
 
 /// `kern.proc.pid.<pid>`: a `struct kinfo_proc` for our own process, which
@@ -310,6 +335,9 @@ fn sysctlbyname(
         "hw.optional.aes",
         "hw.optional.avx",
     ];
+    if name_str == "kern.boottime" {
+        return kern_boottime(env, oldp, oldlenp);
+    }
     if X86_FEATURES.iter().any(|f| name_str.starts_with(f)) {
         log!("sysctlbyname({name_str:?}): no such name on ARM");
         set_errno(env, ENOENT);
