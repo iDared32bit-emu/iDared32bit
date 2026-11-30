@@ -593,6 +593,15 @@ impl ObjC {
         self.link_class_inner(name, /* is_metaclass: */ false, mem, false)
     }
 
+    /// Like [Self::get_known_class], but `None` if there's no such class,
+    /// either in the app or implemented by us.
+    pub fn try_get_known_class(&mut self, name: &str, mem: &mut Mem) -> Option<Class> {
+        if self.get_class(name, false, mem).is_none() && Self::find_template(name).is_none() {
+            return None;
+        }
+        Some(self.get_known_class(name, mem))
+    }
+
     fn link_class_inner(
         &mut self,
         name: &str,

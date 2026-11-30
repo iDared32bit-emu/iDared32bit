@@ -33,12 +33,14 @@ fn NSClassFromString(env: &mut Environment, string: id) -> Class {
     // TODO: avoid copy?
     let string = ns_string::to_rust_string(env, string);
 
-    // While this method is supposed to return nil if the class is not found,
-    // touchHLE is missing many classes that apps might expect to be present,
-    // so this could be troublesome. So, let's use get_known_class, which panics
-    // when it can't find the class. We could except certain classes or apps if
-    // we need to.
-    env.objc.get_known_class(&string, &mut env.mem)
+    // nil for no such class, as on iOS: games check for newer iOS classes
+    // (e.g. iAd's ADBannerView). Logged, as it may be an iOS class we lack.
+    env.objc
+        .try_get_known_class(&string, &mut env.mem)
+        .unwrap_or_else(|| {
+            log!("NSClassFromString({string:?}): no such class, returning nil");
+            nil
+        })
 }
 
 pub const FUNCTIONS: FunctionExports = &[

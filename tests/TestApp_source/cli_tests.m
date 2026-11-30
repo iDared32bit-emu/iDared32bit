@@ -1104,6 +1104,19 @@ int test_CALayer_setValue_forKeyPath() {
   return res;
 }
 
+// Classes we have are found, others give nil, as on iOS.
+int test_NSClassFromString() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  int res = 0;
+  if (NSClassFromString([NSString stringWithUTF8String:"NSArray"]) !=
+      [NSArray class])
+    res = -1;
+  else if (NSClassFromString([NSString stringWithUTF8String:"NoSuchClass"]))
+    res = -2;
+  [pool drain];
+  return res;
+}
+
 // Each key but the last is looked up, and the last one set.
 int test_setValue_forKeyPath() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -9690,6 +9703,7 @@ struct {
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
+    FUNC_DEF(test_NSClassFromString),
     FUNC_DEF(test_setValue_forKeyPath),
     FUNC_DEF(test_valueForKey),
     FUNC_DEF(test_NSString_ranges_and_encodings),

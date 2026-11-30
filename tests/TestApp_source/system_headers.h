@@ -1086,6 +1086,7 @@ NSString *NSStringFromCGPoint(CGPoint);
 NSString *NSStringFromCGSize(CGSize);
 NSString *NSStringFromCGRect(CGRect);
 
+Class NSClassFromString(NSString *);
 void NSLog(NSString *, ...);
 
 #endif // TOUCHHLE_SYSTEM_HEADERS_H
