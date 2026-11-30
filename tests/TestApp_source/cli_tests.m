@@ -164,6 +164,13 @@ int test_vsnprintf() {
     return -3;
   }
   free(str);
+  // Test %Lf (long double is double on ARM)
+  str = str_format("%.2Lf", (long double)1.5);
+  if (strcmp(str, "1.50") != 0) {
+    free(str);
+    return -30;
+  }
+  free(str);
   // Test %x
   str = str_format("%x", 2042);
   if (strcmp(str, "7fa") != 0) {

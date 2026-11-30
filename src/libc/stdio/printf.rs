@@ -146,7 +146,13 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 format_char_idx += 1;
                 Some("ll")
             }
-            b'j' | b'z' | b't' | b'L' => unimplemented!(),
+            // long double: the same as double on iPhone OS (ARM), so only
+            // floating-point conversions accept it, as plain doubles.
+            b'L' => {
+                format_char_idx += 1;
+                Some("L")
+            }
+            b'j' | b'z' | b't' => unimplemented!(),
             _ => None,
         };
 
