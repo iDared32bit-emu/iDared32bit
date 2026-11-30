@@ -1113,6 +1113,11 @@ int test_NSClassFromString() {
     res = -1;
   else if (NSClassFromString([NSString stringWithUTF8String:"NoSuchClass"]))
     res = -2;
+  // Also classes nothing has used yet.
+  else if (objc_getClass("NSXMLParser") == nil)
+    res = -3;
+  else if (objc_getClass("NoSuchClass") != nil)
+    res = -4;
   [pool drain];
   return res;
 }

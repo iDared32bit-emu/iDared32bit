@@ -1087,6 +1087,7 @@ NSString *NSStringFromCGSize(CGSize);
 NSString *NSStringFromCGRect(CGRect);
 
 Class NSClassFromString(NSString *);
+id objc_getClass(const char *name);
 void NSLog(NSString *, ...);
 
 #endif // TOUCHHLE_SYSTEM_HEADERS_H

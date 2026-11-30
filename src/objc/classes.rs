@@ -1187,8 +1187,9 @@ pub(super) fn objc_getClass(env: &mut Environment, name: ConstPtr<u8>) -> id {
     let name_str = env.mem.cstr_at_utf8(name).unwrap();
     // nil for no such class, as on iOS: games check for their own classes.
     // Logged, as it may be an iOS class we lack.
+    let name_str = name_str.to_string();
     env.objc
-        .get_class(name_str, false, &env.mem)
+        .try_get_known_class(&name_str, &mut env.mem)
         .unwrap_or_else(|| {
             log!(
                 "objc_getClass({:?}): no such class, returning nil",
