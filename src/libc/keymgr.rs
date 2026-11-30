@@ -8,6 +8,7 @@
 //! KeyMgr's only documentation seems to be in its [public source code](https://github.com/apple-opensource/keymgr).
 
 use crate::dyld::{export_c_func, FunctionExports};
+use crate::libc::errno::EDEADLK;
 use crate::mem::{MutPtr, MutVoidPtr, Ptr};
 use crate::{Environment, ThreadId};
 use std::collections::hash_map::{Entry, HashMap};
@@ -26,6 +27,11 @@ fn get_and_lock_processwide_ptr_inner(env: &mut Environment, key: i32) -> Result
         Entry::Occupied(mut entry) => {
             let entry = entry.get_mut();
 
+            // Apple's locks are error-checking mutexes: relocking from the
+            // same thread fails instead of deadlocking.
+            if entry.1 == Some(env.current_thread) {
+                return Err(EDEADLK);
+            }
             // TODO: waiting to unlock. This should share code with whatever
             // solution we eventually pick for mutexes.
             assert!(entry.1.is_none());
