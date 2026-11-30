@@ -54,7 +54,10 @@ struct AVAudioPlayerHostObject {
     set_current_time: NSTimeInterval,
     volume: f32,
     is_playing: bool,
+    /// Loops still to play, counting down.
     num_of_loops: NSInteger,
+    /// `numberOfLoops` as set.
+    number_of_loops: NSInteger,
 }
 impl HostObject for AVAudioPlayerHostObject {}
 
@@ -89,7 +92,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         set_current_time: 0.0,
         volume: 1.0,
         is_playing: false,
-        num_of_loops: 0
+        num_of_loops: 0,
+        number_of_loops: 0,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -309,7 +313,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.mem.free(audio_queue_buffers.unwrap().cast());
 
     let &AVAudioPlayerHostObject {
-        audio_file_url, output_callback, is_running_callback, delegate, num_of_loops, audio_file_id, ..
+        audio_file_url, output_callback, is_running_callback, delegate, num_of_loops, audio_file_id,
+        number_of_loops, ..
     } = env.objc.borrow(this);
     *env.objc.borrow_mut::<AVAudioPlayerHostObject>(this) = AVAudioPlayerHostObject {
         audio_file_url,
@@ -318,6 +323,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         delegate,
         finishing: false,
         num_of_loops,
+        number_of_loops,
         audio_file_id,
         audio_desc: None,
         audio_queue: None,
@@ -330,9 +336,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     };
 }
 
+- (NSInteger)numberOfLoops {
+    env.objc.borrow::<AVAudioPlayerHostObject>(this).number_of_loops
+}
 - (())setNumberOfLoops:(NSInteger)numberOfLoops {
     log_dbg!("[(AVAudioPlayer *) {:?} setNumberOfLoops:{:?}]", this, numberOfLoops);
-    env.objc.borrow_mut::<AVAudioPlayerHostObject>(this).num_of_loops = numberOfLoops;
+    let host_obj = env.objc.borrow_mut::<AVAudioPlayerHostObject>(this);
+    host_obj.num_of_loops = numberOfLoops;
+    host_obj.number_of_loops = numberOfLoops;
 }
 
 - (())dealloc {
