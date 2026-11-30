@@ -52,6 +52,11 @@ fn CFBundleGetValueForInfoDictionaryKey(
     msg![env; dict objectForKey:key]
 }
 
+/// Follows the Get rule: not retained for the caller.
+fn CFBundleGetIdentifier(env: &mut Environment, bundle: CFBundleRef) -> CFStringRef {
+    msg![env; bundle bundleIdentifier]
+}
+
 fn CFBundleGetVersionNumber(env: &mut Environment, bundle: CFBundleRef) -> u32 {
     let version_key: id = ns_string::get_static_str(env, kCFBundleVersionKey);
     let vers: id = CFBundleGetValueForInfoDictionaryKey(env, bundle, version_key);
@@ -215,6 +220,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFBundleGetMainBundle()),
     export_c_func!(CFBundleGetInfoDictionary(_)),
     export_c_func!(CFBundleGetValueForInfoDictionaryKey(_, _)),
+    export_c_func!(CFBundleGetIdentifier(_)),
     export_c_func!(CFBundleGetVersionNumber(_)),
     export_c_func!(CFBundleCopyBundleURL(_)),
     export_c_func!(CFBundleCopyExecutableURL(_)),
