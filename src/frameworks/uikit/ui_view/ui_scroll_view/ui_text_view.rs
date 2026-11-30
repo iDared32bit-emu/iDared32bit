@@ -5,10 +5,11 @@
  */
 //! `UITextView`.
 
+use crate::dyld::{ConstantExports, HostConstant};
 use crate::frameworks::core_graphics::cg_context::CGContextSetRGBFillColor;
 use crate::frameworks::core_graphics::cg_geometry::CGPointZero;
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
-use crate::frameworks::foundation::ns_string::{get_static_str, to_rust_string};
+use crate::frameworks::foundation::ns_string::{from_rust_string, get_static_str, to_rust_string};
 use crate::frameworks::foundation::{NSInteger, NSRange, NSUInteger};
 use crate::frameworks::uikit::ui_color;
 use crate::frameworks::uikit::ui_font::{
@@ -20,17 +21,44 @@ use crate::frameworks::uikit::ui_view::ui_control::ui_text_field::{
     UIKeyboardAppearance, UIKeyboardType, UIReturnKeyType, UITextAutocapitalizationType,
     UITextAutocorrectionType,
 };
+use crate::frameworks::uikit::ui_view::ui_window::{
+    UIKeyboardDidHideNotification, UIKeyboardDidShowNotification, UIKeyboardWillHideNotification,
+    UIKeyboardWillShowNotification,
+};
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_send, msg_super, nil, objc_classes,
-    release, retain, todo_objc_setter, ClassExports, NSZonePtr,
+    release, retain, todo_objc_setter, ClassExports, NSZonePtr, SEL,
 };
 use crate::Environment;
 
 type UIDataDetectorTypes = NSUInteger;
 
+const UITextViewTextDidBeginEditingNotification: &str = "UITextViewTextDidBeginEditingNotification";
+const UITextViewTextDidChangeNotification: &str = "UITextViewTextDidChangeNotification";
+const UITextViewTextDidEndEditingNotification: &str = "UITextViewTextDidEndEditingNotification";
+
+/// `NSNotificationName` values.
+pub const CONSTANTS: ConstantExports = &[
+    (
+        "_UITextViewTextDidBeginEditingNotification",
+        HostConstant::NSString(UITextViewTextDidBeginEditingNotification),
+    ),
+    (
+        "_UITextViewTextDidChangeNotification",
+        HostConstant::NSString(UITextViewTextDidChangeNotification),
+    ),
+    (
+        "_UITextViewTextDidEndEditingNotification",
+        HostConstant::NSString(UITextViewTextDidEndEditingNotification),
+    ),
+];
+
 pub struct UITextViewHostObject {
     superclass: super::UIScrollViewHostObject,
     editable: bool,
+    editing: bool,
+    /// The cursor or selection: location and length.
+    selected_range: (NSUInteger, NSUInteger),
     /// `NSString*`
     text: id,
     /// `UIFont*`
@@ -44,7 +72,10 @@ impl Default for UITextViewHostObject {
     fn default() -> Self {
         UITextViewHostObject {
             superclass: Default::default(),
-            editable: false,
+            // Text views are editable unless told otherwise.
+            editable: true,
+            editing: false,
+            selected_range: (0, 0),
             font: nil,
             text: nil,
             text_color: nil,
@@ -130,6 +161,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     let UITextViewHostObject {
         superclass: _,
         editable: _,
+        editing: _,
+        selected_range: _,
         font,
         text,
         text_color,
@@ -150,6 +183,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     let old_text = std::mem::replace(&mut hostobj.text, new_text);
     retain(env, new_text);
     release(env, old_text);
+    // The cursor goes to the end, as on iOS.
+    let length = text_length(env, this);
+    env.objc.borrow_mut::<UITextViewHostObject>(this).selected_range = (length, 0);
     update_scroll(env,this);
     () = msg![env; this setNeedsDisplay];
 }
@@ -203,12 +239,84 @@ pub const CLASSES: ClassExports = objc_classes! {
     // TODO
 }
 
-// TODO: Make editable actually do something
+- (NSRange)selectedRange {
+    let (location, length) = env.objc.borrow::<UITextViewHostObject>(this).selected_range;
+    NSRange { location, length }
+}
+- (())setSelectedRange:(NSRange)range {
+    let text_length = text_length(env, this);
+    let location = range.location.min(text_length);
+    let length = range.length.min(text_length - location);
+    env.objc.borrow_mut::<UITextViewHostObject>(this).selected_range = (location, length);
+}
+
 - (bool)isEditable {
     env.objc.borrow::<UITextViewHostObject>(this).editable
 }
 - (())setEditable:(bool)editable {
     env.objc.borrow_mut::<UITextViewHostObject>(this).editable = editable;
+}
+
+// UIResponder implementation
+
+- (bool)canBecomeFirstResponder {
+    env.objc.borrow::<UITextViewHostObject>(this).editable
+}
+- (bool)isFirstResponder {
+    env.objc.borrow::<UITextViewHostObject>(this).editing
+}
+
+- (bool)becomeFirstResponder {
+    let host = env.objc.borrow::<UITextViewHostObject>(this);
+    if host.editing {
+        return true;
+    }
+    if !host.editable || !delegate_allows(env, this, "textViewShouldBeginEditing:") {
+        return false;
+    }
+    let previous = env.framework_state.uikit.ui_responder.first_responder;
+    if previous != nil && !msg![env; previous resignFirstResponder] {
+        return false;
+    }
+
+    post(env, this, UIKeyboardWillShowNotification);
+    env.framework_state.uikit.ui_responder.first_responder = this;
+    env.on_parent_stack_in_coroutine(|window, _| window.start_text_input());
+    post(env, this, UIKeyboardDidShowNotification);
+
+    env.objc.borrow_mut::<UITextViewHostObject>(this).editing = true;
+    tell_delegate(env, this, "textViewDidBeginEditing:");
+    post(env, this, UITextViewTextDidBeginEditingNotification);
+    true
+}
+
+- (bool)resignFirstResponder {
+    if !env.objc.borrow::<UITextViewHostObject>(this).editing {
+        return true;
+    }
+    if !delegate_allows(env, this, "textViewShouldEndEditing:") {
+        return false;
+    }
+
+    post(env, this, UIKeyboardWillHideNotification);
+    env.framework_state.uikit.ui_responder.first_responder = nil;
+    env.on_parent_stack_in_coroutine(|window, _| window.stop_text_input());
+    post(env, this, UIKeyboardDidHideNotification);
+
+    env.objc.borrow_mut::<UITextViewHostObject>(this).editing = false;
+    tell_delegate(env, this, "textViewDidEndEditing:");
+    post(env, this, UITextViewTextDidEndEditingNotification);
+    true
+}
+
+// A tap (not a scroll) on an editable text view starts editing.
+- (())touchesEnded:(id)touches // NSSet* of UITouch*
+         withEvent:(id)event { // UIEvent*
+    let dragging: bool = msg![env; this isDragging];
+    () = msg_super![env; this touchesEnded:touches withEvent:event];
+    if !dragging {
+        let _: bool = msg![env; this becomeFirstResponder];
+    }
 }
 
 - (())scrollRangeToVisible:(NSRange)range {
@@ -299,6 +407,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     let &mut UITextViewHostObject {
         superclass: _,
         editable: _,
+        editing: _,
+        selected_range: _,
         font,
         text,
         text_color,
@@ -329,3 +439,91 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+fn post(env: &mut Environment, this: id, name: &'static str) {
+    let center: id = msg_class![env; NSNotificationCenter defaultCenter];
+    let name = get_static_str(env, name);
+    // TODO: userInfo
+    () = msg![env; center postNotificationName:name object:this userInfo:nil];
+}
+
+fn delegate_sel(env: &mut Environment, this: id, name: &str) -> Option<(id, SEL)> {
+    let delegate: id = msg![env; this delegate];
+    let sel = env
+        .objc
+        .register_host_selector(name.to_string(), &mut env.mem);
+    let responds: bool = delegate != nil && msg![env; delegate respondsToSelector:sel];
+    responds.then_some((delegate, sel))
+}
+
+fn delegate_allows(env: &mut Environment, this: id, name: &str) -> bool {
+    match delegate_sel(env, this, name) {
+        Some((delegate, sel)) => msg_send(env, (delegate, sel, this)),
+        None => true,
+    }
+}
+
+fn tell_delegate(env: &mut Environment, this: id, name: &str) {
+    if let Some((delegate, sel)) = delegate_sel(env, this, name) {
+        () = msg_send(env, (delegate, sel, this));
+    }
+}
+
+/// Replaces `range` of the text with what the user typed, if the delegate
+/// lets it, as the keyboard does.
+fn edit(env: &mut Environment, this: id, range: NSRange, replacement: id) {
+    let location = range.location;
+    let sel = "textView:shouldChangeTextInRange:replacementText:";
+    if let Some((delegate, sel)) = delegate_sel(env, this, sel) {
+        let copy = NSRange { ..range };
+        let allowed: bool = msg_send(env, (delegate, sel, this, copy, replacement));
+        if !allowed {
+            return;
+        }
+    }
+    let mut text: id = msg![env; this text];
+    if text == nil {
+        text = get_static_str(env, "");
+    }
+    let new_text: id = msg![env; text stringByReplacingCharactersInRange:range
+                                                             withString:replacement];
+    () = msg![env; this setText:new_text];
+    let replacement_length: NSUInteger = msg![env; replacement length];
+    let cursor = location + replacement_length;
+    env.objc
+        .borrow_mut::<UITextViewHostObject>(this)
+        .selected_range = (cursor, 0);
+    tell_delegate(env, this, "textViewDidChange:");
+    post(env, this, UITextViewTextDidChangeNotification);
+}
+
+fn text_length(env: &mut Environment, this: id) -> NSUInteger {
+    let text: id = msg![env; this text];
+    if text == nil {
+        0
+    } else {
+        msg![env; text length]
+    }
+}
+
+/// Typed text replaces the selection. Return types a newline, as on iOS.
+pub fn handle_text(env: &mut Environment, this: id, text: String) {
+    let (location, length) = env.objc.borrow::<UITextViewHostObject>(this).selected_range;
+    let text = from_rust_string(env, text);
+    edit(env, this, NSRange { location, length }, text);
+    release(env, text);
+}
+
+/// Deletes the selection, or else the character before the cursor.
+pub fn handle_backspace(env: &mut Environment, this: id) {
+    let range = match env.objc.borrow::<UITextViewHostObject>(this).selected_range {
+        (0, 0) => return,
+        (location, 0) => NSRange {
+            location: location - 1,
+            length: 1,
+        },
+        (location, length) => NSRange { location, length },
+    };
+    let empty = get_static_str(env, "");
+    edit(env, this, range, empty);
+}

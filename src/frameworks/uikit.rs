@@ -89,6 +89,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
         ui_application::CONSTANTS,
         ui_device::CONSTANTS,
         ui_view::ui_control::ui_text_field::CONSTANTS,
+        ui_view::ui_scroll_view::ui_text_view::CONSTANTS,
         ui_view::ui_window::CONSTANTS,
     ],
     function_exports: &[
@@ -207,6 +208,17 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
                         }
                         TextInputEvent::Return => {
                             ui_view::ui_control::ui_text_field::handle_return(env, responder)
+                        }
+                    }
+                } else if !responder.is_null() {
+                    use ui_view::ui_scroll_view::ui_text_view;
+                    match text_event {
+                        TextInputEvent::Text(text) => {
+                            ui_text_view::handle_text(env, responder, text)
+                        }
+                        TextInputEvent::Backspace => ui_text_view::handle_backspace(env, responder),
+                        TextInputEvent::Return => {
+                            ui_text_view::handle_text(env, responder, "\n".to_string())
                         }
                     }
                 }
