@@ -354,6 +354,16 @@ fn unarchive_key(env: &mut Environment, unarchiver: id, key: Uid) -> id {
             let number: id = msg_class![env; NSNumber alloc];
             msg![env; number initWithDouble:val]
         }
+        Value::Data(bytes) => {
+            let bytes = bytes.clone();
+            let len: GuestUSize = bytes.len().try_into().unwrap();
+            let guest_bytes: MutVoidPtr = env.mem.alloc(len);
+            env.mem
+                .bytes_at_mut(guest_bytes.cast(), len)
+                .copy_from_slice(&bytes);
+            let data: id = msg_class![env; NSData alloc];
+            msg![env; data initWithBytesNoCopy:guest_bytes length:len freeWhenDone:true]
+        }
         _ => unimplemented!("Unarchive: {:#?}", item),
     };
 

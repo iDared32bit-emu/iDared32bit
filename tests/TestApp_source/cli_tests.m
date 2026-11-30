@@ -8559,6 +8559,19 @@ int test_NSKeyedArchiver_NSDate() {
   return res;
 }
 
+// Data inside an array is archived and comes back with the same bytes.
+int test_NSKeyedArchiver_NSData() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  const char bytes[] = {1, 2, 3, 0, 4};
+  NSData *data = [NSData dataWithBytes:bytes length:sizeof(bytes)];
+  NSArray *array = [NSArray arrayWithObject:data];
+  NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:array];
+  NSArray *copy = [NSKeyedUnarchiver unarchiveObjectWithData:archive];
+  int res = [[copy objectAtIndex:0] isEqualToData:data] ? 0 : -1;
+  [pool drain];
+  return res;
+}
+
 int test_NSKeyedArchiver_NSKeyedUnarchiver() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   char buffer[100];
@@ -9813,6 +9826,7 @@ struct {
     FUNC_DEF(test_class_getInstanceMethod),
     FUNC_DEF(test_NSKeyedArchiver_encodeIntForKey),
     FUNC_DEF(test_NSKeyedArchiver_NSDate),
+    FUNC_DEF(test_NSKeyedArchiver_NSData),
     FUNC_DEF(test_NSKeyedArchiver_NSKeyedUnarchiver),
     FUNC_DEF(test_NSKeyedArchiver_NSDictionary_of_NSArray_of_NSStrings),
     FUNC_DEF(test_AutoreleasePool),

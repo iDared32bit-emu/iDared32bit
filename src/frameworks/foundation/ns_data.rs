@@ -9,6 +9,7 @@ use super::ns_error::NSFileWriteUnknownError;
 use super::ns_file_manager::set_file_error;
 use super::ns_string::{from_rust_string, to_rust_string};
 use super::{NSRange, NSUInteger};
+use crate::frameworks::foundation::ns_keyed_archiver::set_value_to_encode_for_current_key;
 use crate::frameworks::foundation::ns_keyed_unarchiver::decode_current_data;
 use crate::fs::GuestPath;
 use crate::mem::{ConstPtr, ConstVoidPtr, MutPtr, MutVoidPtr, Ptr};
@@ -231,6 +232,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 // NSCoding implementation
+// Written as plain data, as Apple's NSKeyedArchiver does. TODO: mutable
+// data comes back immutable.
+- (())encodeWithCoder:(id)coder {
+    let bytes: ConstVoidPtr = msg![env; this bytes];
+    let length: NSUInteger = msg![env; this length];
+    let bytes = env.mem.bytes_at(bytes.cast(), length).to_vec();
+    set_value_to_encode_for_current_key(env, coder, plist::Value::Data(bytes));
+}
 - (id)initWithCoder:(id)coder {
     release(env, this);
     // Note: Assuming NSKeyedUnarchiver as coder here
