@@ -398,6 +398,22 @@ fn apply_animation(
                 );
             }
         }
+        "position.x" | "position.y" => {
+            let from_value = id_as_option(from_value).map(|obj| msg![env; obj floatValue]);
+            let to_value = id_as_option(to_value).map(|obj| msg![env; obj floatValue]);
+            let by_value = id_as_option(by_value).map(|obj| msg![env; obj floatValue]);
+            let is_x = key_path.ends_with('x');
+            let position = presentation.position;
+            let current = if is_x { position.x } else { position.y };
+            let (from_value, by_value) =
+                get_from_and_by_values(Some(current), from_value, to_value, by_value);
+            let value = from_value + by_value * interpolation_amount;
+            if is_x {
+                presentation.position.x = value;
+            } else {
+                presentation.position.y = value;
+            }
+        }
         "transform.translation.x" | "transform.translation.y" => {
             let from_value = id_as_option(from_value).map(|obj| msg![env; obj floatValue]);
             let to_value = id_as_option(to_value).map(|obj| msg![env; obj floatValue]);
@@ -602,7 +618,9 @@ fn keyframe_components(env: &mut Environment, key_path: &str, value: id) -> Comp
         | "transform.scale.x"
         | "transform.scale.y"
         | "transform.translation.x"
-        | "transform.translation.y" => {
+        | "transform.translation.y"
+        | "position.x"
+        | "position.y" => {
             let value: f32 = msg![env; value floatValue];
             vec![value]
         }
@@ -824,6 +842,8 @@ fn apply_keyframes(
         "transform.scale" | "transform.scale.x" | "transform.scale.y" => {
             set_scale(&mut presentation.affine_transform, key_path, value[0])
         }
+        "position.x" => presentation.position.x = value[0],
+        "position.y" => presentation.position.y = value[0],
         "transform.translation.x" => presentation.affine_transform.tx = value[0],
         "transform.translation.y" => presentation.affine_transform.ty = value[0],
         "transform" => presentation.affine_transform = transform_from_components(&value),
