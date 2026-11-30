@@ -57,12 +57,13 @@ fn dlsym(env: &mut Environment, handle: MutVoidPtr, symbol: ConstPtr<u8>) -> Mut
     );
     // For some reason, the symbols passed to dlsym() don't have the leading _.
     let symbol = format!("_{}", env.mem.cstr_at_utf8(symbol).unwrap());
-    // TODO: Symbol lookup should be scoped to the specific library requested,
-    // where appropriate!
-    // The app's own binaries come first, as on iOS.
+    // RTLD_DEFAULT searches the app's own binaries first, as on iOS. A
+    // handle is one of our system libraries, so only finds those: games look
+    // up the system's version of a function they also define themselves.
     if let Some(&addr) = env
         .bins
         .iter()
+        .filter(|_| handle == RTLD_DEFAULT)
         .find_map(|bin| bin.exported_symbols.get(&symbol))
     {
         return Ptr::from_bits(addr);
