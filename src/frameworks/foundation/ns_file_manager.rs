@@ -227,6 +227,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 
+// The name to show for a path: its last component, as iPhone OS has no
+// hidden extensions or localized folder names.
+- (id)displayNameAtPath:(id)path { // NSString*
+    msg![env; path lastPathComponent]
+}
+
 - (bool)fileExistsAtPath:(id)path { // NSString*
     let res_exists = if path == nil {
         false
