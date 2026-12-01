@@ -29,7 +29,7 @@ use crate::frameworks::core_foundation::cf_run_loop::CFRunLoopGetMain;
 use crate::frameworks::foundation::ns_run_loop;
 use crate::mem::{guest_size_of, ConstVoidPtr, MutPtr, MutVoidPtr, SafeRead};
 
-use super::audio_components::{AURenderCallbackStruct, AudioComponentInstance};
+use super::audio_components::{AURenderCallback, AURenderCallbackStruct, AudioComponentInstance};
 use super::audio_queue::decode_buffer;
 use super::audio_session;
 
@@ -89,6 +89,47 @@ fn AudioUnitUninitialize(env: &mut Environment, in_unit: AudioUnit) -> OSStatus 
         Ok(_) => 0,
         Err(_) => paramErr, // TODO: handle different errors
     }
+}
+
+const kAudioUnitRenderAction_PreRender: u32 = 1 << 2;
+const kAudioUnitRenderAction_PostRender: u32 = 1 << 3;
+
+fn AudioUnitAddRenderNotify(
+    env: &mut Environment,
+    in_unit: AudioUnit,
+    in_proc: AURenderCallback,
+    in_proc_user_data: ConstVoidPtr,
+) -> OSStatus {
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get_mut(&in_unit)
+    else {
+        return paramErr;
+    };
+    host_object.render_notifies.push(AURenderCallbackStruct {
+        input_proc: in_proc,
+        input_proc_ref_con: in_proc_user_data,
+    });
+    0 // success
+}
+
+fn AudioUnitRemoveRenderNotify(
+    env: &mut Environment,
+    in_unit: AudioUnit,
+    in_proc: AURenderCallback,
+    in_proc_user_data: ConstVoidPtr,
+) -> OSStatus {
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get_mut(&in_unit)
+    else {
+        return paramErr;
+    };
+    host_object.render_notifies.retain(|notify| {
+        let (proc_, user_data) = (notify.input_proc, notify.input_proc_ref_con);
+        proc_.to_ptr() != in_proc.to_ptr() || user_data != in_proc_user_data
+    });
+    0 // success
 }
 
 fn AudioUnitSetProperty(
@@ -459,6 +500,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         input_proc: inputProc,
         input_proc_ref_con: inputProcRefCon,
     } = audio_unit_host_object.render_callback.unwrap();
+    let render_notifies = audio_unit_host_object.render_notifies.clone();
     let frames_rendered = audio_unit_host_object.frames_rendered;
     let host_time = crate::libc::mach::time::mach_absolute_time(env);
     let time_stamp = env.mem.alloc_and_write(AudioTimeStamp {
@@ -467,6 +509,27 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         flags: kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid,
         ..Default::default()
     });
+    // Render notifies get the same arguments, with their own flags.
+    let notify = |env: &mut Environment, flags: u32| {
+        for &AURenderCallbackStruct {
+            input_proc,
+            input_proc_ref_con,
+        } in &render_notifies
+        {
+            env.mem.write(action_flags, flags);
+            let args = (
+                input_proc_ref_con,
+                action_flags,
+                time_stamp.cast_const(),
+                0u32,
+                number_frames,
+                audio_buffer_list,
+            );
+            let () = input_proc.call_from_host(env, args);
+        }
+    };
+    notify(env, kAudioUnitRenderAction_PreRender);
+    env.mem.write(action_flags, 0);
     let () = inputProc.call_from_host(
         env,
         (
@@ -478,6 +541,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
             audio_buffer_list,
         ),
     );
+    notify(env, kAudioUnitRenderAction_PostRender);
 
     let at_state = &mut env.framework_state.audio_toolbox;
     let context = at_state
@@ -544,6 +608,8 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(AudioUnitInitialize(_)),
+    export_c_func!(AudioUnitAddRenderNotify(_, _, _)),
+    export_c_func!(AudioUnitRemoveRenderNotify(_, _, _)),
     export_c_func!(AudioUnitUninitialize(_)),
     export_c_func!(AudioUnitSetProperty(_, _, _, _, _, _)),
     export_c_func!(AudioUnitGetProperty(_, _, _, _, _, _)),
