@@ -14,7 +14,9 @@
 //! you know, **GAMES**.
 
 use crate::dyld::{ConstantExports, HostConstant, HostDylib};
-use crate::objc::{id, objc_classes, ClassExports};
+use crate::environment::Environment;
+use crate::frameworks::foundation::{ns_string, NSInteger};
+use crate::objc::{id, msg, msg_class, nil, objc_classes, ClassExports, HostObject, NSZonePtr};
 
 pub const DYLIB: HostDylib = HostDylib {
     path: "/System/Library/Frameworks/CoreLocation.framework/CoreLocation",
@@ -28,18 +30,50 @@ type CLLocationAccuracy = f64;
 type CLLocationDegrees = f64;
 type CLLocationDistance = f64;
 
+const kCLErrorDomain: &str = "kCLErrorDomain";
+const kCLErrorDenied: NSInteger = 1;
+
+/// There's no location here, so it's as if Location Services were off.
+#[derive(Default)]
+struct CLLocationManagerHostObject {
+    /// Not retained, as on iOS.
+    delegate: id,
+}
+impl HostObject for CLLocationManagerHostObject {}
+
 const CLASSES: ClassExports = objc_classes! {
 
 (env, this, _cmd);
 
 @implementation CLLocationManager: NSObject
 
++ (id)allocWithZone:(NSZonePtr)_zone {
+    let host_object = Box::<CLLocationManagerHostObject>::default();
+    env.objc.alloc_object(this, host_object, &mut env.mem)
+}
+
 + (bool)headingAvailable {
     false
 }
 
-- (())setDelegate:(id)_delegate {
-    // TODO
+// iPhone OS 4.0 made this a class method.
++ (bool)locationServicesEnabled {
+    false
+}
+- (bool)locationServicesEnabled {
+    false
+}
+
+- (id)delegate {
+    env.objc.borrow::<CLLocationManagerHostObject>(this).delegate
+}
+- (())setDelegate:(id)delegate {
+    env.objc.borrow_mut::<CLLocationManagerHostObject>(this).delegate = delegate;
+}
+
+- (id)location {
+    // No location has ever been found.
+    nil
 }
 
 - (bool)headingAvailable {
@@ -54,7 +88,13 @@ const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())startUpdatingLocation {
-    // TODO
+    log!(
+        "[(CLLocationManager*){:?} startUpdatingLocation]: there's no location, so it fails as if Location Services were off",
+        this,
+    );
+    // As on iOS, the delegate hears of it later, from the run loop.
+    let sel = env.objc.lookup_selector("_touchHLE_didFail").unwrap();
+    () = msg![env; this performSelector:sel withObject:nil afterDelay:0.0f64];
 }
 - (())stopUpdatingLocation {
     // TODO
@@ -70,6 +110,11 @@ const CLASSES: ClassExports = objc_classes! {
     // TODO
 }
 
+- (())_touchHLE_didFail {
+    let delegate = env.objc.borrow::<CLLocationManagerHostObject>(this).delegate;
+    did_fail(env, this, delegate);
+}
+
 @end
 
 @implementation CLHeading: NSObject
@@ -78,7 +123,26 @@ const CLASSES: ClassExports = objc_classes! {
 
 };
 
+fn did_fail(env: &mut Environment, manager: id, delegate: id) {
+    if delegate == nil {
+        return;
+    }
+    let sel = env
+        .objc
+        .lookup_selector("locationManager:didFailWithError:")
+        .unwrap();
+    if !env.objc.object_has_method(&env.mem, delegate, sel) {
+        return;
+    }
+    let domain = ns_string::get_static_str(env, kCLErrorDomain);
+    let error: id = msg_class![env; NSError errorWithDomain:domain
+                                                      code:kCLErrorDenied
+                                                  userInfo:nil];
+    () = msg![env; delegate performSelector:sel withObject:manager withObject:error];
+}
+
 const CONSTANTS: ConstantExports = &[
+    ("_kCLErrorDomain", HostConstant::NSString(kCLErrorDomain)),
     (
         "_kCLHeadingFilterNone",
         HostConstant::Custom(|env| env.mem.alloc_and_write(-1f64).cast().cast_const()),
