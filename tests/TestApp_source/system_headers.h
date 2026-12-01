@@ -843,6 +843,11 @@ UIImage *UIGraphicsGetImageFromCurrentImageContext(void);
 void UIGraphicsEndImageContext(void);
 void UIRectFill(CGRect rect);
 
+// `UIImage.h`
+
+NSData *UIImagePNGRepresentation(UIImage *image);
+NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
+
 // AudioToolbox
 
 typedef struct AudioStreamBasicDescription {

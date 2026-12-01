@@ -60,6 +60,57 @@ impl Image {
         png
     }
 
+    /// Encodes the image as a PNG with straight alpha, as image files have
+    /// it. Empty if encoding failed.
+    pub fn to_png_straight(&self) -> Vec<u8> {
+        let mut rgba = self.pixels().to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            let alpha = pixel[3] as u32;
+            if alpha != 0 && alpha != 255 {
+                for channel in &mut pixel[..3] {
+                    let straight = (*channel as u32 * 255 + alpha / 2) / alpha;
+                    *channel = straight.min(255) as u8;
+                }
+            }
+        }
+        let mut png = Vec::new();
+        let (width, height) = self.dimensions;
+        let ok = write_png(
+            (&mut png as *mut Vec<u8>).cast(),
+            width.try_into().unwrap(),
+            height.try_into().unwrap(),
+            &rgba,
+            (width * 4).try_into().unwrap(),
+        );
+        if ok == 0 {
+            png.clear();
+        }
+        png
+    }
+
+    /// Encodes the image as a JPEG of `quality` (1 to 100). JPEG has no
+    /// alpha, so the premultiplied colours come out as if over black, as
+    /// on iOS. Empty if encoding failed.
+    pub fn to_jpeg(&self, quality: i32) -> Vec<u8> {
+        let mut jpeg = Vec::new();
+        let (width, height) = self.dimensions;
+        let ok = unsafe {
+            stbi_write_jpg_to_func(
+                Some(write_cb),
+                (&mut jpeg as *mut Vec<u8>).cast(),
+                width.try_into().unwrap(),
+                height.try_into().unwrap(),
+                4,
+                self.pixels().as_ptr().cast(),
+                quality,
+            )
+        };
+        if ok == 0 {
+            jpeg.clear();
+        }
+        jpeg
+    }
+
     fn decode(bytes: &[u8], premultiply_png: bool) -> Result<Image, String> {
         let len: c_int = bytes.len().try_into().unwrap();
 
@@ -217,23 +268,24 @@ impl Image {
     }
 }
 
+/// stb_image_write's callback: appends to the `Vec<u8>` at `context`.
+unsafe extern "C" fn write_cb(
+    context: *mut std::ffi::c_void,
+    data: *mut std::ffi::c_void,
+    size: std::ffi::c_int,
+) {
+    if context.is_null() || data.is_null() || size <= 0 {
+        return;
+    }
+    let out: &mut Vec<u8> = &mut *(context as *mut Vec<u8>);
+    let bytes = std::slice::from_raw_parts(data as *const u8, size as usize);
+    out.extend_from_slice(bytes);
+}
+
 /// Encodes `rgba` pixel data as PNG,
 /// writing chunks via a callback into `ctx_ptr`.
 /// Returns non-zero on success, zero on failure.
 pub fn write_png(ctx_ptr: *mut std::ffi::c_void, w: i32, h: i32, rgba: &[u8], stride: i32) -> i32 {
-    unsafe extern "C" fn write_cb(
-        context: *mut std::ffi::c_void,
-        data: *mut std::ffi::c_void,
-        size: std::ffi::c_int,
-    ) {
-        if context.is_null() || data.is_null() || size <= 0 {
-            return;
-        }
-        let out: &mut Vec<u8> = &mut *(context as *mut Vec<u8>);
-        let bytes = std::slice::from_raw_parts(data as *const u8, size as usize);
-        out.extend_from_slice(bytes);
-    }
-
     unsafe {
         stbi_write_png_to_func(
             Some(write_cb),

@@ -17,7 +17,7 @@ use crate::frameworks::foundation::{ns_data, ns_string, NSInteger};
 use crate::frameworks::uikit::ui_graphics::UIGraphicsGetCurrentContext;
 use crate::fs::GuestPath;
 use crate::image::Image;
-use crate::mem::MutVoidPtr;
+use crate::mem::{GuestUSize, MutVoidPtr};
 use crate::objc::{
     autorelease, id, msg, msg_class, msg_send, nil, objc_classes, release, retain, ClassExports,
     HostObject, NSZonePtr, SEL,
@@ -390,5 +390,41 @@ fn write_to_saved_photos_album_inner(env: &mut Environment, cg_image: CGImageRef
     );
 }
 
-pub const FUNCTIONS: FunctionExports =
-    &[export_c_func!(UIImageWriteToSavedPhotosAlbum(_, _, _, _))];
+/// The image encoded by `encode`, as an autoreleased `NSData`; nil for no
+/// image, or if encoding failed.
+fn representation(env: &mut Environment, image: id, encode: impl FnOnce(&Image) -> Vec<u8>) -> id {
+    if image == nil {
+        return nil;
+    }
+    let cg_image: CGImageRef = msg![env; image CGImage];
+    if cg_image == nil {
+        return nil;
+    }
+    cg_image::refresh(env, cg_image);
+    let bytes = encode(cg_image::borrow_image(&env.objc, cg_image));
+    if bytes.is_empty() {
+        return nil;
+    }
+    let length: GuestUSize = bytes.len().try_into().unwrap();
+    let ptr = env.mem.alloc(length);
+    env.mem
+        .bytes_at_mut(ptr.cast(), length)
+        .copy_from_slice(&bytes);
+    msg_class![env; NSData dataWithBytesNoCopy:ptr length:length]
+}
+
+fn UIImagePNGRepresentation(env: &mut Environment, image: id) -> id {
+    representation(env, image, Image::to_png_straight)
+}
+
+fn UIImageJPEGRepresentation(env: &mut Environment, image: id, quality: CGFloat) -> id {
+    // 0.0 is the most compression, 1.0 the least.
+    let quality = (quality.clamp(0.0, 1.0) * 100.0).round().max(1.0) as i32;
+    representation(env, image, |image| image.to_jpeg(quality))
+}
+
+pub const FUNCTIONS: FunctionExports = &[
+    export_c_func!(UIImageWriteToSavedPhotosAlbum(_, _, _, _)),
+    export_c_func!(UIImagePNGRepresentation(_)),
+    export_c_func!(UIImageJPEGRepresentation(_, _)),
+];

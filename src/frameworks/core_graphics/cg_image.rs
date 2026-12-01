@@ -91,7 +91,7 @@ struct ImageSource {
 }
 
 /// Reads an image over app memory again (see [ImageSource]).
-pub(super) fn refresh(env: &mut Environment, image: CGImageRef) {
+pub(crate) fn refresh(env: &mut Environment, image: CGImageRef) {
     let Some(source) = &env.objc.borrow::<CGImageHostObject>(image).source else {
         return;
     };

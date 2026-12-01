@@ -37,4 +37,13 @@ extern "C" {
         data: *const c_void,
         stride_in_bytes: c_int,
     ) -> c_int;
+    pub fn stbi_write_jpg_to_func(
+        func: Option<unsafe extern "C" fn(context: *mut c_void, data: *mut c_void, size: c_int)>,
+        context: *mut c_void,
+        x: c_int,
+        y: c_int,
+        comp: c_int,
+        data: *const c_void,
+        quality: c_int,
+    ) -> c_int;
 }

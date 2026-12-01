@@ -7552,6 +7552,71 @@ int test_UIImage_drawAtPoint() {
   return 0;
 }
 
+// Red on top, blue below, as from test_UIImage_drawAtPoint.
+static UIImage *red_over_blue(void) {
+  UIGraphicsBeginImageContext(CGSizeMake(1, 2));
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  UIRectFill(CGRectMake(0, 0, 1, 1));
+  CGContextSetRGBFillColor(c, 0, 0, 1, 1);
+  UIRectFill(CGRectMake(0, 1, 1, 1));
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  return image;
+}
+
+int test_UIImagePNGRepresentation() {
+  NSData *png = UIImagePNGRepresentation(red_over_blue());
+  if ([png length] < 8 || memcmp([png bytes], "\x89PNG", 4) != 0)
+    return -1;
+  if (!top_is_red([UIImage imageWithData:png]))
+    return -2;
+  // Half-transparent red comes back the same (straight alpha in the file).
+  UIGraphicsBeginImageContext(CGSizeMake(1, 1));
+  CGContextSetRGBFillColor(UIGraphicsGetCurrentContext(), 1, 0, 0, 0.5);
+  CGContextFillRect(UIGraphicsGetCurrentContext(), CGRectMake(0, 0, 1, 1));
+  UIImage *half = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  UIImage *back = [UIImage imageWithData:UIImagePNGRepresentation(half)];
+  CFDataRef before =
+      CGDataProviderCopyData(CGImageGetDataProvider([half CGImage]));
+  CFDataRef after =
+      CGDataProviderCopyData(CGImageGetDataProvider([back CGImage]));
+  const uint8_t *b = CFDataGetBytePtr(before);
+  const uint8_t *a = CFDataGetBytePtr(after);
+  int res = 0;
+  for (int i = 0; i < 4; i++) {
+    if (abs(a[i] - b[i]) > 1)
+      res = -3;
+  }
+  CFRelease(before);
+  CFRelease(after);
+  if (UIImagePNGRepresentation(nil) != nil)
+    return -4;
+  return res;
+}
+
+int test_UIImageJPEGRepresentation() {
+  NSData *jpeg = UIImageJPEGRepresentation(red_over_blue(), 1.0);
+  if ([jpeg length] < 2 || memcmp([jpeg bytes], "\xFF\xD8", 2) != 0)
+    return -1;
+  UIImage *back = [UIImage imageWithData:jpeg];
+  if (CGImageGetWidth([back CGImage]) != 1 ||
+      CGImageGetHeight([back CGImage]) != 2)
+    return -2;
+  // Lossy, so only roughly red over blue.
+  CFDataRef data =
+      CGDataProviderCopyData(CGImageGetDataProvider([back CGImage]));
+  const uint8_t *p = CFDataGetBytePtr(data);
+  int res = 0;
+  if (p[0] < 200 || p[2] > 60 || p[4] > 60 || p[6] < 200 || p[3] != 255)
+    res = -3;
+  CFRelease(data);
+  if (UIImageJPEGRepresentation(nil, 0.5) != nil)
+    return -4;
+  return res;
+}
+
 int test_UIProgressView() {
   UIProgressView *view =
       [[UIProgressView alloc] initWithFrame:CGRectMake(0, 0, 40, 9)];
@@ -9870,6 +9935,8 @@ struct {
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_UIImage_drawAtPoint),
+    FUNC_DEF(test_UIImagePNGRepresentation),
+    FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
