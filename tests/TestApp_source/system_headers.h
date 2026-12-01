@@ -848,6 +848,18 @@ void UIRectFill(CGRect rect);
 NSData *UIImagePNGRepresentation(UIImage *image);
 NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
 
+// `libkern/OSAtomic.h`
+
+typedef int32_t OSSpinLock;
+#define OS_SPINLOCK_INIT 0
+bool OSAtomicTestAndSetBarrier(uint32_t, volatile void *);
+bool OSAtomicTestAndClearBarrier(uint32_t, volatile void *);
+int32_t OSAtomicOr32Barrier(uint32_t, volatile uint32_t *);
+int32_t OSAtomicAnd32(uint32_t, volatile uint32_t *);
+bool OSSpinLockTry(volatile OSSpinLock *);
+void OSSpinLockLock(volatile OSSpinLock *);
+void OSSpinLockUnlock(volatile OSSpinLock *);
+
 // AudioToolbox
 
 typedef struct AudioStreamBasicDescription {

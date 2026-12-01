@@ -4871,6 +4871,27 @@ int test_AudioUnit_mixer() {
   return res;
 }
 
+int test_OSAtomic_bits_and_spin_lock() {
+  // Bit 0 is the top bit of the first byte.
+  uint8_t bytes[2] = {0, 0};
+  if (OSAtomicTestAndSetBarrier(9, bytes) || bytes[1] != 0x40)
+    return -1;
+  if (!OSAtomicTestAndClearBarrier(9, bytes) || bytes[1] != 0)
+    return -2;
+  volatile uint32_t value = 1;
+  if (OSAtomicOr32Barrier(6, &value) != 7 || OSAtomicAnd32(3, &value) != 3)
+    return -3;
+  OSSpinLock lock = OS_SPINLOCK_INIT;
+  if (!OSSpinLockTry(&lock) || OSSpinLockTry(&lock))
+    return -4;
+  OSSpinLockUnlock(&lock);
+  OSSpinLockLock(&lock);
+  if (OSSpinLockTry(&lock))
+    return -5;
+  OSSpinLockUnlock(&lock);
+  return 0;
+}
+
 int test_sbrk() {
   char *start = sbrk(0);
   if (start == (char *)-1)
@@ -9966,6 +9987,7 @@ struct {
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_sbrk),
+    FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
     FUNC_DEF(test_mbstowcs),
     FUNC_DEF(test_CFMutableString),
