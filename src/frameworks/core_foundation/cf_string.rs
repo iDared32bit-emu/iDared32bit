@@ -170,6 +170,21 @@ fn CFStringCreateWithBytes(
     msg![env; ns_string initWithBytes:bytes length:length encoding:encoding]
 }
 
+fn CFStringCreateWithCharacters(
+    env: &mut Environment,
+    allocator: CFAllocatorRef,
+    chars: ConstPtr<unichar>,
+    num_chars: CFIndex,
+) -> CFStringRef {
+    assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default()); // unimplemented
+    let length: NSUInteger = num_chars.try_into().unwrap();
+    let ns_string: id = msg_class![env; NSString alloc];
+    if length == 0 {
+        return msg![env; ns_string init];
+    }
+    msg![env; ns_string initWithCharacters:chars length:length]
+}
+
 fn __CFStringMakeConstantString(env: &mut Environment, c_string: ConstPtr<u8>) -> CFStringRef {
     ns_string::get_constant_str(env, c_string)
 }
@@ -491,6 +506,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFStringCreateMutable(_, _)),
     export_c_func!(CFStringCreateMutableCopy(_, _, _)),
     export_c_func!(CFStringCreateWithBytes(_, _, _, _, _)),
+    export_c_func!(CFStringCreateWithCharacters(_, _, _)),
     export_c_func!(CFStringCreateWithCString(_, _, _)),
     export_c_func!(__CFStringMakeConstantString(_)),
     export_c_func!(CFStringCreateWithCStringNoCopy(_, _, _, _)),

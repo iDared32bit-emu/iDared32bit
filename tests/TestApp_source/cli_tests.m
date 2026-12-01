@@ -4777,6 +4777,24 @@ int test_CFStringFind() {
   return 0;
 }
 
+int test_CFStringCreateWithCharacters() {
+  const UniChar chars[] = {'H', 'i', 0xE9};
+  CFStringRef a = CFStringCreateWithCharacters(NULL, chars, 3);
+  CFStringRef b =
+      CFStringCreateWithCString(NULL, "Hi\xC3\xA9", kCFStringEncodingUTF8);
+  if (CFStringGetLength(a) != 3 || CFStringCompare(a, b, 0) != 0) {
+    return -1;
+  }
+  CFStringRef empty = CFStringCreateWithCharacters(NULL, NULL, 0);
+  if (CFStringGetLength(empty) != 0) {
+    return -2;
+  }
+  CFRelease(a);
+  CFRelease(b);
+  CFRelease(empty);
+  return 0;
+}
+
 int test_strcspn() {
   size_t res = strcspn("abcdef", "abcd");
   if (res != 0) {
@@ -9785,6 +9803,7 @@ struct {
     FUNC_DEF(test_fscanf_eof_during_match),
     FUNC_DEF(test_fscanf_match_then_eof),
     FUNC_DEF(test_CFStringFind),
+    FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_mbstowcs),
     FUNC_DEF(test_CFMutableString),
