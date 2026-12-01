@@ -1149,6 +1149,22 @@ typedef enum {
          animated:(BOOL)animated;
 - (void)reloadAllComponents;
 @end
+typedef NSInteger UIDatePickerMode;
+@interface UIDatePicker : UIControl
+- (UIDatePickerMode)datePickerMode;
+- (void)setDatePickerMode:(UIDatePickerMode)mode;
+- (NSDate *)date;
+- (void)setDate:(NSDate *)date;
+- (NSDate *)minimumDate;
+- (void)setMinimumDate:(NSDate *)date;
+- (NSDate *)maximumDate;
+- (void)setMaximumDate:(NSDate *)date;
+- (void)setTimeZone:(NSTimeZone *)zone;
+- (NSInteger)minuteInterval;
+- (void)setMinuteInterval:(NSInteger)interval;
+- (NSTimeInterval)countDownDuration;
+- (void)setCountDownDuration:(NSTimeInterval)duration;
+@end
 @interface UIButton : UIControl
 + (instancetype)buttonWithType:(UIButtonType)type;
 - (void)setTitle:(NSString *)title forState:(UIControlState)state;

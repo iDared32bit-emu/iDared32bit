@@ -1036,6 +1036,40 @@ int test_UIPickerView_rows() {
   return res;
 }
 
+int test_UIDatePicker() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  UIDatePicker *picker =
+      [[[UIDatePicker alloc] initWithFrame:CGRectMake(0, 0, 0, 0)] autorelease];
+  int res = 0;
+  // Date and time is the default mode.
+  if ([picker datePickerMode] != 2 || [picker frame].size.height != 216)
+    res = -1;
+  [picker setTimeZone:[NSTimeZone timeZoneForSecondsFromGMT:0]];
+  [picker setDatePickerMode:1];
+  NSDate *min = [NSDate dateWithTimeIntervalSince1970:1000000000];
+  NSDate *max = [NSDate dateWithTimeIntervalSince1970:2000000000];
+  [picker setMinimumDate:min];
+  [picker setMaximumDate:max];
+  [picker setDate:[NSDate dateWithTimeIntervalSince1970:1246712709]];
+  if (!res && ([[picker date] timeIntervalSince1970] != 1246712709 ||
+               [[picker minimumDate] timeIntervalSince1970] != 1000000000 ||
+               [[picker maximumDate] timeIntervalSince1970] != 2000000000))
+    res = -2;
+  // Only divisors of 60 are taken.
+  [picker setMinuteInterval:7];
+  if (!res && [picker minuteInterval] != 1)
+    res = -3;
+  [picker setMinuteInterval:15];
+  if (!res && [picker minuteInterval] != 15)
+    res = -4;
+  [picker setDatePickerMode:3];
+  [picker setCountDownDuration:5400];
+  if (!res && [picker countDownDuration] != 5400)
+    res = -5;
+  [pool release];
+  return res;
+}
+
 // Views are told when they move, once per move, and so is the superview.
 int test_UIView_move_notifications() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10095,6 +10129,7 @@ struct {
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_UIPickerView_rows),
+    FUNC_DEF(test_UIDatePicker),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_NSClassFromString),
