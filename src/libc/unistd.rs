@@ -6,8 +6,11 @@
 //! Miscellaneous parts of `unistd.h`
 
 use crate::dyld::{export_c_func, FunctionExports};
+use crate::fs::FsError;
 use crate::fs::GuestPath;
-use crate::libc::errno::{set_errno, EACCES, EINVAL, ENOENT, ENOMEM, EROFS};
+use crate::libc::errno::{
+    set_errno, EACCES, EINVAL, EIO, ENOENT, ENOMEM, ENOTDIR, ENOTEMPTY, EROFS,
+};
 use crate::libc::posix_io::{FileDescriptor, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
 use crate::libc::pthread::thread::testcancel;
 use crate::mem::{ConstPtr, GuestISize, GuestUSize, MutPtr, MutVoidPtr, Ptr, PAGE_SIZE};
@@ -138,6 +141,28 @@ fn unlink(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
     }
 }
 
+fn rmdir(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
+    let path_str = env.mem.cstr_at_utf8(path).unwrap();
+    let guest_path = GuestPath::new(&path_str);
+    let error = if !env.fs.exists(guest_path) {
+        ENOENT
+    } else if !env.fs.is_dir(guest_path) {
+        ENOTDIR
+    } else {
+        match env.fs.remove(guest_path) {
+            Ok(()) => return 0,
+            Err(FsError::DirectoryNotEmpty) => ENOTEMPTY,
+            Err(FsError::AccessDenied | FsError::ReadonlyParentDir) => EACCES,
+            Err(err) => {
+                log!("Warning: rmdir({:?}) failed with {:?}", path_str, err);
+                EIO
+            }
+        }
+    };
+    set_errno(env, error);
+    -1
+}
+
 fn gethostname(env: &mut Environment, name: MutPtr<u8>, namelen: GuestUSize) -> i32 {
     // TODO: define unique hostname once networking is supported
     let hostname = "touchHLE";
@@ -221,6 +246,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(isatty(_)),
     export_c_func!(access(_, _)),
     export_c_func!(unlink(_)),
+    export_c_func!(rmdir(_)),
     export_c_func!(gethostname(_, _)),
     export_c_func!(getpagesize()),
     export_c_func!(sbrk(_)),

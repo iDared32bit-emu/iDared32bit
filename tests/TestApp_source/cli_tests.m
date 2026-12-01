@@ -38,6 +38,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -4936,6 +4937,37 @@ int test_sbrk() {
     return -4;
   if (sbrk(0) != start + 100)
     return -5;
+  return 0;
+}
+
+int test_chmod_rmdir() {
+  char dir[256], file[256];
+  snprintf(dir, sizeof(dir), "%s/Documents/rmd",
+           [NSHomeDirectory() UTF8String]);
+  snprintf(file, sizeof(file), "%s/f", dir);
+  rmdir(dir);
+  if (mkdir(dir, 0755) != 0)
+    return -1;
+  if (chmod(dir, 0700) != 0)
+    return -2;
+  FILE *f = fopen(file, "w");
+  if (!f)
+    return -3;
+  fclose(f);
+  errno = 0;
+  if (rmdir(dir) != -1 || errno != ENOTEMPTY)
+    return -4;
+  errno = 0;
+  if (rmdir(file) != -1 || errno != ENOTDIR)
+    return -5;
+  if (unlink(file) != 0 || rmdir(dir) != 0)
+    return -6;
+  errno = 0;
+  if (rmdir(dir) != -1 || errno != ENOENT)
+    return -7;
+  errno = 0;
+  if (chmod(dir, 0700) != -1 || errno != ENOENT)
+    return -8;
   return 0;
 }
 
@@ -10015,6 +10047,7 @@ struct {
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_sbrk),
+    FUNC_DEF(test_chmod_rmdir),
     FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
