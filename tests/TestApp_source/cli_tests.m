@@ -4795,6 +4795,82 @@ int test_CFStringCreateWithCharacters() {
   return 0;
 }
 
+static int render_callback_frames;
+
+static OSStatus half_amplitude(void *ref_con, uint32_t *flags,
+                               const AudioTimeStamp *time_stamp, uint32_t bus,
+                               uint32_t frames, AudioBufferList *data) {
+  int16_t *samples = data->mBuffers[0].mData;
+  for (uint32_t i = 0; i < frames; i++)
+    samples[i] = 16384;
+  render_callback_frames += frames;
+  return 0;
+}
+
+static AudioUnit new_unit(uint32_t type, uint32_t sub_type) {
+  AudioComponentDescription desc = {type, sub_type, 'appl', 0, 0};
+  AudioComponentInstance unit = NULL;
+  AudioComponent component = AudioComponentFindNext(NULL, &desc);
+  if (component)
+    AudioComponentInstanceNew(component, &unit);
+  return unit;
+}
+
+// A 3D mixer fed by a converter, as some games build by hand.
+int test_AudioUnit_mixer() {
+  AudioUnit mixer = new_unit('aumx', '3dem');
+  AudioUnit converter = new_unit('aufc', 'conv');
+  if (!mixer || !converter)
+    return -1;
+  uint32_t buses = 2;
+  // Property 11: element count; 8: stream format; 23: render callback;
+  // 1: connection. Scopes: 1 input, 2 output.
+  AudioUnitSetProperty(mixer, 11, 1, 0, &buses, sizeof(buses));
+  AudioStreamBasicDescription mono = {22050,
+                                      kAudioFormatLinearPCM,
+                                      kAudioFormatFlagIsSignedInteger |
+                                          kAudioFormatFlagIsPacked,
+                                      2,
+                                      1,
+                                      2,
+                                      1,
+                                      16,
+                                      0};
+  AudioUnitSetProperty(converter, 8, 1, 0, &mono, sizeof(mono));
+  AudioStreamBasicDescription bus_format;
+  uint32_t size = sizeof(bus_format);
+  AudioUnitGetProperty(mixer, 8, 1, 1, &bus_format, &size);
+  AudioUnitSetProperty(converter, 8, 2, 0, &bus_format, sizeof(bus_format));
+  AURenderCallbackStruct callback = {half_amplitude, NULL};
+  AudioUnitSetProperty(converter, 23, 1, 0, &callback, sizeof(callback));
+  // Element 0, with the bus in the struct.
+  AudioUnitConnection connection = {converter, 0, 1};
+  AudioUnitSetProperty(mixer, 1, 1, 0, &connection, sizeof(connection));
+  // 3: gain, in decibels; about half.
+  AudioUnitSetParameter(mixer, 3, 1, 1, -6.0206f, 0);
+
+  int16_t out[64 * 2];
+  AudioBufferList list = {1, {{2, sizeof(out), out}}};
+  render_callback_frames = 0;
+  AudioUnitRender(mixer, NULL, NULL, 0, 64, &list);
+  int res = 0;
+  // 44.1 kHz from 22.05 kHz: half as many frames asked for.
+  if (render_callback_frames != 32)
+    res = -2;
+  for (int i = 0; i < 64 * 2 && !res; i++) {
+    if (out[i] < 8180 || out[i] > 8200)
+      res = -3;
+  }
+  AudioUnitConnection none = {NULL, 0, 1};
+  AudioUnitSetProperty(mixer, 1, 1, 0, &none, sizeof(none));
+  AudioUnitRender(mixer, NULL, NULL, 0, 64, &list);
+  if (!res && (out[0] != 0 || out[127] != 0))
+    res = -4;
+  AudioComponentInstanceDispose(converter);
+  AudioComponentInstanceDispose(mixer);
+  return res;
+}
+
 int test_sbrk() {
   char *start = sbrk(0);
   if (start == (char *)-1)
@@ -9890,6 +9966,7 @@ struct {
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_sbrk),
+    FUNC_DEF(test_AudioUnit_mixer),
     FUNC_DEF(test_mbstowcs),
     FUNC_DEF(test_CFMutableString),
     FUNC_DEF(test_fwrite),

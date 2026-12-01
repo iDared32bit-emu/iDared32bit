@@ -22,14 +22,17 @@ use crate::frameworks::audio_toolbox::audio_queue::{
 };
 use crate::frameworks::carbon_core::{paramErr, OSStatus};
 use crate::frameworks::core_audio_types::{
-    kAudioTimeStampHostTimeValid, kAudioTimeStampSampleTimeValid, AudioStreamBasicDescription,
-    AudioTimeStamp,
+    kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked,
+    kAudioFormatFlagIsSignedInteger, kAudioFormatLinearPCM, kAudioTimeStampHostTimeValid,
+    kAudioTimeStampSampleTimeValid, AudioStreamBasicDescription, AudioTimeStamp,
 };
 use crate::frameworks::core_foundation::cf_run_loop::CFRunLoopGetMain;
 use crate::frameworks::foundation::ns_run_loop;
 use crate::mem::{guest_size_of, ConstVoidPtr, MutPtr, MutVoidPtr, SafeRead};
 
-use super::audio_components::{AURenderCallback, AURenderCallbackStruct, AudioComponentInstance};
+use super::audio_components::{
+    AURenderCallback, AURenderCallbackStruct, AudioComponentInstance, AudioUnitKind, InputBus,
+};
 use super::audio_queue::decode_buffer;
 use super::audio_session;
 
@@ -52,6 +55,7 @@ pub struct AudioBuffer {
     pub data_byte_size: u32,
     pub data: MutVoidPtr,
 }
+unsafe impl SafeRead for AudioBuffer {}
 
 // TODO: Other scopes
 const kAudioUnitScope_Global: AudioUnitScope = 0;
@@ -64,6 +68,29 @@ const kAudioUnitProperty_MaximumFramesPerSlice: AudioUnitPropertyID = 14;
 const kAudioUnitProperty_StreamFormat: AudioUnitPropertyID = 8;
 
 const kAudioUnitProperty_ShouldAllocateBuffer: AudioUnitPropertyID = 51;
+const kAudioUnitProperty_MakeConnection: AudioUnitPropertyID = 1;
+const kAudioUnitProperty_ElementCount: AudioUnitPropertyID = 11;
+const kAudioOutputUnitProperty_IsRunning: AudioUnitPropertyID = 2001;
+
+type AudioUnitParameterID = u32;
+const kMultiChannelMixerParam_Volume: AudioUnitParameterID = 0;
+const kMultiChannelMixerParam_Enable: AudioUnitParameterID = 1;
+const kMultiChannelMixerParam_Pan: AudioUnitParameterID = 2;
+const k3DMixerParam_Azimuth: AudioUnitParameterID = 0;
+/// In decibels.
+const k3DMixerParam_Gain: AudioUnitParameterID = 3;
+const k3DMixerParam_PlaybackRate: AudioUnitParameterID = 4;
+const k3DMixerParam_Enable: AudioUnitParameterID = 5;
+/// Output units' volume (from the Mac's AUHAL; games set it on RemoteIO).
+const kHALOutputParam_Volume: AudioUnitParameterID = 14;
+
+#[repr(C, packed)]
+struct AudioUnitConnection {
+    source_audio_unit: AudioUnit,
+    source_output_number: u32,
+    dest_input_number: u32,
+}
+unsafe impl SafeRead for AudioUnitConnection {}
 
 const kAudioOutputUnitProperty_EnableIO: AudioUnitPropertyID = 2003;
 const kAudioOutputUnitProperty_SetInputCallback: AudioUnitPropertyID = 2005;
@@ -77,13 +104,27 @@ const kAUVoiceIOProperty_DuckNonVoiceAudio: AudioUnitPropertyID = 2102;
 const OUTPUT_ELEMENT: AudioUnitElement = 0;
 const INPUT_ELEMENT: AudioUnitElement = 1;
 
+/// Whether `unit` is an output unit, the only kind the run loop renders.
+fn is_output(env: &mut Environment, unit: AudioUnit) -> bool {
+    audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get(&unit)
+        .is_none_or(|unit| unit.kind == AudioUnitKind::Output)
+}
+
 fn AudioUnitInitialize(env: &mut Environment, in_unit: AudioUnit) -> OSStatus {
+    if !is_output(env, in_unit) {
+        return 0; // Mixers and converters are pulled from.
+    }
     let run_loop = CFRunLoopGetMain(env);
     ns_run_loop::add_audio_unit(env, run_loop, in_unit);
     0 // success
 }
 
 fn AudioUnitUninitialize(env: &mut Environment, in_unit: AudioUnit) -> OSStatus {
+    if !is_output(env, in_unit) {
+        return 0;
+    }
     let run_loop = CFRunLoopGetMain(env);
     match ns_run_loop::remove_audio_unit(env, run_loop, in_unit) {
         Ok(_) => 0,
@@ -141,13 +182,60 @@ fn AudioUnitSetProperty(
     in_data: ConstVoidPtr,
     in_data_size: u32,
 ) -> OSStatus {
-    let host_object = audio_components::State::get(&mut env.framework_state)
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
         .audio_component_instances
         .get_mut(&in_unit)
-        .unwrap();
+    else {
+        return paramErr;
+    };
 
     let result;
     match in_id {
+        kAudioUnitProperty_MakeConnection => {
+            assert_eq!(in_data_size, guest_size_of::<AudioUnitConnection>());
+            let AudioUnitConnection {
+                source_audio_unit,
+                source_output_number,
+                dest_input_number,
+            } = env.mem.read(in_data.cast::<AudioUnitConnection>());
+            // The struct's bus is the one used; games pass element 0.
+            let bus = host_object
+                .input_buses
+                .entry(dest_input_number)
+                .or_default();
+            bus.connection =
+                (!source_audio_unit.is_null()).then_some((source_audio_unit, source_output_number));
+            result = 0;
+        }
+        kAudioUnitProperty_ElementCount if host_object.kind != AudioUnitKind::Output => {
+            assert_eq!(in_data_size, guest_size_of::<u32>());
+            if in_scope == kAudioUnitScope_Input {
+                host_object.element_count = env.mem.read(in_data.cast::<u32>());
+            }
+            result = 0;
+        }
+        kAudioUnitProperty_SetRenderCallback if host_object.kind != AudioUnitKind::Output => {
+            assert_eq!(in_data_size, guest_size_of::<AURenderCallbackStruct>());
+            let callback = env.mem.read(in_data.cast::<AURenderCallbackStruct>());
+            let input_proc = callback.input_proc;
+            let bus = host_object.input_buses.entry(in_element).or_default();
+            bus.callback = (!input_proc.to_ptr().is_null()).then_some(callback);
+            result = 0;
+        }
+        kAudioUnitProperty_StreamFormat if host_object.kind != AudioUnitKind::Output => {
+            assert_eq!(in_data_size, guest_size_of::<AudioStreamBasicDescription>());
+            let stream_format = env.mem.read(in_data.cast::<AudioStreamBasicDescription>());
+            log_if_broken_audio_format(&stream_format);
+            match in_scope {
+                kAudioUnitScope_Input => {
+                    let bus = host_object.input_buses.entry(in_element).or_default();
+                    bus.format = Some(stream_format);
+                }
+                kAudioUnitScope_Output => host_object.output_stream_format = Some(stream_format),
+                _ => host_object.global_stream_format = stream_format,
+            }
+            result = 0;
+        }
         kAudioUnitProperty_SetRenderCallback => {
             assert_eq!(in_element, OUTPUT_ELEMENT);
             // Apple's docs set it on the input scope, which is the same.
@@ -232,6 +320,60 @@ fn AudioUnitGetProperty(
     out_data: MutVoidPtr,
     io_data_size: MutPtr<u32>,
 ) -> OSStatus {
+    let hardware_rate = env
+        .framework_state
+        .audio_toolbox
+        .audio_session
+        .current_hardware_sample_rate;
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get_mut(&in_unit)
+    else {
+        return paramErr;
+    };
+    if host_object.kind != AudioUnitKind::Output {
+        let size = env.mem.read(io_data_size);
+        match in_id {
+            kAudioUnitProperty_StreamFormat => {
+                assert_eq!(size, guest_size_of::<AudioStreamBasicDescription>());
+                let format = match in_scope {
+                    kAudioUnitScope_Input => host_object
+                        .input_buses
+                        .get(&in_element)
+                        .and_then(|bus| bus.format),
+                    _ => host_object.output_stream_format,
+                };
+                let format = format.unwrap_or(stereo_16_bit(hardware_rate));
+                env.mem.write(out_data.cast(), format);
+            }
+            kAudioUnitProperty_ElementCount => {
+                assert_eq!(size, guest_size_of::<u32>());
+                let count = if in_scope == kAudioUnitScope_Input {
+                    host_object.element_count
+                } else {
+                    1
+                };
+                env.mem.write(out_data.cast(), count);
+            }
+            kAudioUnitProperty_MaximumFramesPerSlice => {
+                assert_eq!(size, guest_size_of::<u32>());
+                env.mem
+                    .write(out_data.cast(), host_object.maximum_frames_per_slice);
+            }
+            _ => unimplemented!(
+                "AudioUnitGetProperty() for property {} of a {:?}",
+                in_id,
+                host_object.kind
+            ),
+        }
+        return 0;
+    }
+    if in_id == kAudioOutputUnitProperty_IsRunning {
+        assert_eq!(env.mem.read(io_data_size), guest_size_of::<u32>());
+        env.mem
+            .write(out_data.cast(), u32::from(host_object.started));
+        return 0;
+    }
     assert!(
         in_element == OUTPUT_ELEMENT,
         "AudioUnitGetProperty() for property {}, scope {}, element {}",
@@ -239,11 +381,6 @@ fn AudioUnitGetProperty(
         in_scope,
         in_element
     );
-
-    let host_object = audio_components::State::get(&mut env.framework_state)
-        .audio_component_instances
-        .get_mut(&in_unit)
-        .unwrap();
 
     match in_id {
         kAudioUnitProperty_MaximumFramesPerSlice => {
@@ -356,6 +493,555 @@ fn AudioOutputUnitStop(env: &mut Environment, ci: AudioUnit) -> OSStatus {
     result
 }
 
+/// Interleaved 16-bit stereo: what our mixers and converters give by
+/// default (iOS's canonical format is 8.24 fixed point, but games only
+/// pass it on between units, and this is simpler to decode).
+fn stereo_16_bit(sample_rate: f64) -> AudioStreamBasicDescription {
+    AudioStreamBasicDescription {
+        sample_rate,
+        format_id: kAudioFormatLinearPCM,
+        format_flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+        bytes_per_packet: 4,
+        frames_per_packet: 1,
+        bytes_per_frame: 4,
+        channels_per_frame: 2,
+        bits_per_channel: 16,
+        _reserved: 0,
+    }
+}
+
+/// A parameter's value, or its default as on iOS.
+fn parameter(
+    host_object: &audio_components::AudioComponentInstanceHostObject,
+    id: AudioUnitParameterID,
+    scope: AudioUnitScope,
+    element: AudioUnitElement,
+) -> f32 {
+    if let Some(&value) = host_object.parameters.get(&(id, scope, element)) {
+        return value;
+    }
+    match (host_object.kind, id) {
+        (AudioUnitKind::MultiChannelMixer, kMultiChannelMixerParam_Volume)
+        | (AudioUnitKind::MultiChannelMixer, kMultiChannelMixerParam_Enable)
+        | (AudioUnitKind::Mixer3D, k3DMixerParam_PlaybackRate)
+        | (AudioUnitKind::Mixer3D, k3DMixerParam_Enable)
+        | (AudioUnitKind::Output, kHALOutputParam_Volume) => 1.0,
+        _ => 0.0,
+    }
+}
+
+fn AudioUnitSetParameter(
+    env: &mut Environment,
+    in_unit: AudioUnit,
+    in_id: AudioUnitParameterID,
+    in_scope: AudioUnitScope,
+    in_element: AudioUnitElement,
+    in_value: f32,
+    _in_buffer_offset_in_frames: u32,
+) -> OSStatus {
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get_mut(&in_unit)
+    else {
+        return paramErr;
+    };
+    host_object
+        .parameters
+        .insert((in_id, in_scope, in_element), in_value);
+    0 // success
+}
+
+fn AudioUnitGetParameter(
+    env: &mut Environment,
+    in_unit: AudioUnit,
+    in_id: AudioUnitParameterID,
+    in_scope: AudioUnitScope,
+    in_element: AudioUnitElement,
+    out_value: MutPtr<f32>,
+) -> OSStatus {
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get_mut(&in_unit)
+    else {
+        return paramErr;
+    };
+    let value = parameter(host_object, in_id, in_scope, in_element);
+    env.mem.write(out_value, value);
+    0 // success
+}
+
+/// Calls a render callback for `frames` frames in `format` and decodes
+/// them as stereo.
+fn call_render_callback(
+    env: &mut Environment,
+    callback: AURenderCallbackStruct,
+    bus: u32,
+    frames: u32,
+    format: &AudioStreamBasicDescription,
+    sample_time: f64,
+) -> Vec<[f32; 2]> {
+    let non_interleaved = format.format_flags & kAudioFormatFlagIsNonInterleaved != 0;
+    let buffer_count = if non_interleaved {
+        format.channels_per_frame
+    } else {
+        1
+    };
+    let mut buffer_format = *format;
+    if non_interleaved {
+        // Each buffer is one channel.
+        buffer_format.channels_per_frame = 1;
+        buffer_format.format_flags &= !kAudioFormatFlagIsNonInterleaved;
+    }
+    let buffer_size = frames * buffer_format.bytes_per_frame;
+    let list = env
+        .mem
+        .alloc(4 + buffer_count * guest_size_of::<AudioBuffer>());
+    env.mem.write(list.cast(), buffer_count);
+    let mut datas = Vec::new();
+    for i in 0..buffer_count {
+        let data = env.mem.calloc(buffer_size);
+        let buffer = AudioBuffer {
+            number_channels: buffer_format.channels_per_frame,
+            data_byte_size: buffer_size,
+            data,
+        };
+        let at = list.cast::<u8>() + 4 + i * guest_size_of::<AudioBuffer>();
+        env.mem.write(at.cast(), buffer);
+        datas.push(data);
+    }
+    let action_flags = env.mem.alloc_and_write(0u32);
+    let host_time = crate::libc::mach::time::mach_absolute_time(env);
+    let time_stamp = env.mem.alloc_and_write(AudioTimeStamp {
+        sample_time,
+        host_time,
+        flags: kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid,
+        ..Default::default()
+    });
+    let AURenderCallbackStruct {
+        input_proc,
+        input_proc_ref_con,
+    } = callback;
+    let _: OSStatus = input_proc.call_from_host(
+        env,
+        (
+            input_proc_ref_con,
+            action_flags,
+            time_stamp.cast_const(),
+            bus,
+            frames,
+            list,
+        ),
+    );
+
+    assert!(
+        is_supported_audio_format(&buffer_format),
+        "Render callback format {:?} isn't supported",
+        format
+    );
+    let mut out = vec![[0.0; 2]; frames as usize];
+    for (channel, &data) in datas.iter().enumerate() {
+        let (al_format, _, bytes) =
+            decode_buffer(&env.mem, &buffer_format, data.cast(), buffer_size);
+        let samples = pcm_to_stereo(al_format, &bytes);
+        for (out, sample) in out.iter_mut().zip(samples) {
+            if non_interleaved {
+                out[channel.min(1)] = sample[0];
+                if buffer_count == 1 {
+                    out[1] = sample[0];
+                }
+            } else {
+                *out = sample;
+            }
+        }
+        env.mem.free(data);
+    }
+    env.mem.free(list);
+    env.mem.free(action_flags.cast());
+    env.mem.free(time_stamp.cast());
+    out
+}
+
+/// Turns OpenAL-ready PCM from [decode_buffer] into stereo samples.
+fn pcm_to_stereo(al_format: i32, bytes: &[u8]) -> Vec<[f32; 2]> {
+    use crate::audio::openal as al;
+    let s16 = |b: &[u8]| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0;
+    let u8_ = |b: u8| (f32::from(b) - 128.0) / 128.0;
+    match al_format {
+        al::AL_FORMAT_MONO8 => bytes.iter().map(|&b| [u8_(b); 2]).collect(),
+        al::AL_FORMAT_STEREO8 => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|f| [u8_(f[0]), u8_(f[1])])
+            .collect(),
+        al::AL_FORMAT_MONO16 => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|f| [s16(f); 2])
+            .collect(),
+        al::AL_FORMAT_STEREO16 => bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|f| [s16(&f[..2]), s16(&f[2..])])
+            .collect(),
+        _ => unreachable!(),
+    }
+}
+
+/// Gets `frames` frames at `sample_rate` from what feeds `unit`'s input
+/// `bus`, its connection or render callback, resampling by `rate`
+/// (the input's own sample rate over ours, times any playback rate).
+fn pull_bus(
+    env: &mut Environment,
+    unit: AudioUnit,
+    bus_number: u32,
+    frames: u32,
+    sample_rate: f64,
+    rate: f64,
+) -> Vec<[f32; 2]> {
+    let state = audio_components::State::get(&mut env.framework_state);
+    let host_object = &state.audio_component_instances[&unit];
+    let InputBus {
+        format,
+        callback,
+        connection,
+        position,
+    } = host_object
+        .input_buses
+        .get(&bus_number)
+        .copied()
+        .unwrap_or_default();
+    let sample_time = host_object.frames_rendered as f64;
+    let format = format.unwrap_or(stereo_16_bit(sample_rate));
+    let input_rate = if connection.is_some() {
+        sample_rate
+    } else {
+        format.sample_rate
+    };
+    let step = rate * input_rate / sample_rate;
+    let wanted = position + f64::from(frames) * step;
+    let input_frames = wanted as u32;
+
+    let input = if let Some((source, _)) = connection {
+        pull(env, source, input_frames, input_rate)
+    } else if let Some(callback) = callback {
+        call_render_callback(
+            env,
+            callback,
+            bus_number,
+            input_frames,
+            &format,
+            sample_time,
+        )
+    } else {
+        return vec![[0.0; 2]; frames as usize];
+    };
+
+    let state = audio_components::State::get(&mut env.framework_state);
+    if let Some(bus) = state
+        .audio_component_instances
+        .get_mut(&unit)
+        .and_then(|unit| unit.input_buses.get_mut(&bus_number))
+    {
+        bus.position = wanted - f64::from(input_frames);
+    }
+    if input_frames == frames {
+        return input;
+    }
+    // Linear interpolation; the last frame is held past the end.
+    (0..frames)
+        .map(|i| {
+            let at = position + f64::from(i) * step;
+            let index = at as usize;
+            let fraction = (at - index as f64) as f32;
+            let a = input
+                .get(index)
+                .or(input.last())
+                .copied()
+                .unwrap_or([0.0; 2]);
+            let b = input.get(index + 1).copied().unwrap_or(a);
+            [
+                a[0] + (b[0] - a[0]) * fraction,
+                a[1] + (b[1] - a[1]) * fraction,
+            ]
+        })
+        .collect()
+}
+
+/// Renders `frames` frames of `unit`'s output at `sample_rate`, pulling
+/// from its inputs, as a mixer or converter does.
+fn pull(env: &mut Environment, unit: AudioUnit, frames: u32, sample_rate: f64) -> Vec<[f32; 2]> {
+    let state = audio_components::State::get(&mut env.framework_state);
+    let Some(host_object) = state.audio_component_instances.get_mut(&unit) else {
+        return vec![[0.0; 2]; frames as usize];
+    };
+    host_object.frames_rendered += u64::from(frames);
+    let kind = host_object.kind;
+    match kind {
+        AudioUnitKind::Output | AudioUnitKind::Converter => {
+            pull_bus(env, unit, 0, frames, sample_rate, 1.0)
+        }
+        AudioUnitKind::MultiChannelMixer | AudioUnitKind::Mixer3D => {
+            let mut mix = vec![[0.0f32; 2]; frames as usize];
+            let element_count = host_object.element_count;
+            for bus in 0..element_count {
+                let host_object = &state_of(env, unit);
+                let input = kAudioUnitScope_Input;
+                let (enabled, rate, gain, pan) = if kind == AudioUnitKind::Mixer3D {
+                    let decibels = parameter(host_object, k3DMixerParam_Gain, input, bus);
+                    let azimuth = parameter(host_object, k3DMixerParam_Azimuth, input, bus);
+                    (
+                        parameter(host_object, k3DMixerParam_Enable, input, bus),
+                        parameter(host_object, k3DMixerParam_PlaybackRate, input, bus),
+                        10f32.powf(decibels / 20.0),
+                        azimuth.to_radians().sin(),
+                    )
+                } else {
+                    (
+                        parameter(host_object, kMultiChannelMixerParam_Enable, input, bus),
+                        1.0,
+                        parameter(host_object, kMultiChannelMixerParam_Volume, input, bus),
+                        parameter(host_object, kMultiChannelMixerParam_Pan, input, bus),
+                    )
+                };
+                let has_input = host_object
+                    .input_buses
+                    .get(&bus)
+                    .is_some_and(|bus| bus.connection.is_some() || bus.callback.is_some());
+                if enabled == 0.0 || !has_input || rate <= 0.0 {
+                    continue;
+                }
+                let samples = pull_bus(env, unit, bus, frames, sample_rate, rate.into());
+                let (left, right) = (gain * (1.0 - pan).min(1.0), gain * (1.0 + pan).min(1.0));
+                for (out, sample) in mix.iter_mut().zip(samples) {
+                    out[0] += sample[0] * left;
+                    out[1] += sample[1] * right;
+                }
+            }
+            let host_object = &state_of(env, unit);
+            let output = kAudioUnitScope_Output;
+            let gain = if kind == AudioUnitKind::Mixer3D {
+                10f32.powf(parameter(host_object, k3DMixerParam_Gain, output, 0) / 20.0)
+            } else {
+                parameter(host_object, kMultiChannelMixerParam_Volume, output, 0)
+            };
+            for frame in &mut mix {
+                frame[0] *= gain;
+                frame[1] *= gain;
+            }
+            mix
+        }
+    }
+}
+
+/// Renders a mixer's or converter's output into the caller's buffers, as
+/// interleaved or non-interleaved 16-bit integers or 32-bit floats.
+fn AudioUnitRender(
+    env: &mut Environment,
+    in_unit: AudioUnit,
+    _io_action_flags: MutPtr<u32>,
+    _in_time_stamp: ConstVoidPtr,
+    _in_output_bus_number: u32,
+    in_number_frames: u32,
+    io_data: MutVoidPtr,
+) -> OSStatus {
+    let hardware_rate = env
+        .framework_state
+        .audio_toolbox
+        .audio_session
+        .current_hardware_sample_rate;
+    let Some(host_object) = audio_components::State::get(&mut env.framework_state)
+        .audio_component_instances
+        .get(&in_unit)
+    else {
+        return paramErr;
+    };
+    assert!(
+        host_object.kind != AudioUnitKind::Output,
+        "TODO: AudioUnitRender() on an output unit (microphone input)"
+    );
+    let format = host_object
+        .output_stream_format
+        .unwrap_or(stereo_16_bit(hardware_rate));
+    let samples = pull(env, in_unit, in_number_frames, format.sample_rate);
+
+    let float = format.format_flags & kAudioFormatFlagIsFloat != 0;
+    assert!(
+        format.format_id == kAudioFormatLinearPCM
+            && format.bits_per_channel == if float { 32 } else { 16 },
+        "TODO: AudioUnitRender() into {:?}",
+        format
+    );
+    let buffer_count: u32 = env.mem.read(io_data.cast());
+    let non_interleaved = format.format_flags & kAudioFormatFlagIsNonInterleaved != 0;
+    let channels = if non_interleaved {
+        1
+    } else {
+        format.channels_per_frame as usize
+    };
+    for i in 0..buffer_count {
+        let at = io_data.cast::<u8>() + 4 + i * guest_size_of::<AudioBuffer>();
+        let buffer: AudioBuffer = env.mem.read(at.cast());
+        let bytes = env
+            .mem
+            .bytes_at_mut(buffer.data.cast(), buffer.data_byte_size);
+        let sample_size = if float { 4 } else { 2 };
+        let out = bytes.chunks_exact_mut(sample_size);
+        for (j, out) in out.enumerate() {
+            let frame = samples.get(j / channels).copied().unwrap_or([0.0; 2]);
+            let channel = if non_interleaved {
+                i as usize
+            } else {
+                j % channels
+            };
+            let value = if channels == 1 && !non_interleaved {
+                (frame[0] + frame[1]) / 2.0
+            } else {
+                frame[channel.min(1)]
+            };
+            if float {
+                out.copy_from_slice(&value.to_le_bytes());
+            } else {
+                let value = (value.clamp(-1.0, 1.0) * 32767.0) as i16;
+                out.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+    0 // success
+}
+
+fn state_of(
+    env: &mut Environment,
+    unit: AudioUnit,
+) -> &audio_components::AudioComponentInstanceHostObject {
+    &audio_components::State::get(&mut env.framework_state).audio_component_instances[&unit]
+}
+
+/// For an output unit fed by a connection (a mixer) rather than a render
+/// callback: pulls a render's worth of frames and queues them.
+fn render_connected_output(env: &mut Environment, audio_unit: AudioUnit) {
+    let sample_rate = env
+        .framework_state
+        .audio_toolbox
+        .audio_session
+        .current_hardware_sample_rate;
+    let host_object = &state_of(env, audio_unit);
+    let now = Instant::now();
+    let elapsed = now.duration_since(host_object.last_render_time.unwrap());
+    // Up to 100ms at a time, as for render callbacks.
+    let frames = ((elapsed.as_secs_f64() * sample_rate) as u32).min(4410);
+    let volume = parameter(
+        host_object,
+        kHALOutputParam_Volume,
+        kAudioUnitScope_Global,
+        0,
+    );
+    let render_notifies = host_object.render_notifies.clone();
+    let sample_time = host_object.frames_rendered as f64;
+
+    // Render notifies see the output as 16-bit stereo.
+    let buffer_size = frames * 4;
+    let data = env.mem.calloc(buffer_size);
+    let list = env.mem.alloc_and_write(AudioBufferList {
+        number_buffers: 1,
+        buffers: [AudioBuffer {
+            number_channels: 2,
+            data_byte_size: buffer_size,
+            data,
+        }],
+    });
+    let action_flags = env.mem.alloc_and_write(0u32);
+    let host_time = crate::libc::mach::time::mach_absolute_time(env);
+    let time_stamp = env.mem.alloc_and_write(AudioTimeStamp {
+        sample_time,
+        host_time,
+        flags: kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid,
+        ..Default::default()
+    });
+    let notify = |env: &mut Environment, flags: u32| {
+        for &AURenderCallbackStruct {
+            input_proc,
+            input_proc_ref_con,
+        } in &render_notifies
+        {
+            env.mem.write(action_flags, flags);
+            let args = (
+                input_proc_ref_con,
+                action_flags,
+                time_stamp.cast_const(),
+                0u32,
+                frames,
+                list,
+            );
+            let _: OSStatus = input_proc.call_from_host(env, args);
+        }
+    };
+    notify(env, kAudioUnitRenderAction_PreRender);
+    let samples = pull_bus(env, audio_unit, 0, frames, sample_rate, 1.0);
+    let mut pcm = Vec::with_capacity(buffer_size as usize);
+    for sample in samples {
+        for channel in sample {
+            let value = (channel * volume).clamp(-1.0, 1.0) * 32767.0;
+            pcm.extend_from_slice(&(value as i16).to_le_bytes());
+        }
+    }
+    env.mem
+        .bytes_at_mut(data.cast(), buffer_size)
+        .copy_from_slice(&pcm);
+    notify(env, kAudioUnitRenderAction_PostRender);
+    env.mem.free(data);
+    env.mem.free(list.cast());
+    env.mem.free(action_flags.cast());
+    env.mem.free(time_stamp.cast());
+
+    let at_state = &mut env.framework_state.audio_toolbox;
+    let context = at_state
+        .al_context
+        .make_al_context_current(env.openal_manager.as_mut());
+    let host_object = at_state
+        .audio_components
+        .audio_component_instances
+        .get_mut(&audio_unit)
+        .unwrap();
+    let al_source = host_object.al_source.unwrap();
+    unsafe {
+        let mut processed = 0;
+        context.GetSourcei(al_source, AL_BUFFERS_PROCESSED, &mut processed);
+        let mut al_buffer = 0;
+        if processed > 0 {
+            context.SourceUnqueueBuffers(al_source, 1, &mut al_buffer);
+            processed -= 1;
+        } else {
+            context.GenBuffers(1, &mut al_buffer);
+        }
+        // Free any others, so they don't pile up.
+        while processed > 0 {
+            let mut extra = 0;
+            context.SourceUnqueueBuffers(al_source, 1, &mut extra);
+            context.DeleteBuffers(1, &extra);
+            processed -= 1;
+        }
+        context.BufferData(
+            al_buffer,
+            crate::audio::openal::AL_FORMAT_STEREO16,
+            pcm.as_ptr() as *const ALvoid,
+            pcm.len().try_into().unwrap(),
+            sample_rate as i32,
+        );
+        context.SourceQueueBuffers(al_source, 1, &al_buffer);
+        let mut al_source_state = 0;
+        context.GetSourcei(al_source, AL_SOURCE_STATE, &mut al_source_state);
+        if al_source_state != AL_PLAYING {
+            context.SourcePlay(al_source);
+        }
+        assert_eq!(context.GetError(), 0);
+    }
+    host_object.last_render_time = Some(now);
+    host_object.frames_rendered += u64::from(frames);
+}
+
 pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
     if env.bundle.bundle_identifier().starts_with("com.ea.simcity") {
         // If enabled, we have some random crashes inside AURenderCallback ;(
@@ -388,6 +1074,21 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
     }
 
     audio_unit_host_object.is_running_handler = true;
+
+    let connected = audio_unit_host_object.render_callback.is_none()
+        && audio_unit_host_object
+            .input_buses
+            .get(&OUTPUT_ELEMENT)
+            .is_some_and(|bus| bus.connection.is_some());
+    if connected {
+        render_connected_output(env, audio_unit);
+        audio_components::State::get(&mut env.framework_state)
+            .audio_component_instances
+            .get_mut(&audio_unit)
+            .unwrap()
+            .is_running_handler = false;
+        return;
+    }
 
     let input_stream_format = audio_unit_host_object.input_stream_format;
     let output_stream_format = audio_unit_host_object.output_stream_format;
@@ -608,6 +1309,9 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(AudioUnitInitialize(_)),
+    export_c_func!(AudioUnitSetParameter(_, _, _, _, _, _)),
+    export_c_func!(AudioUnitRender(_, _, _, _, _, _)),
+    export_c_func!(AudioUnitGetParameter(_, _, _, _, _)),
     export_c_func!(AudioUnitAddRenderNotify(_, _, _)),
     export_c_func!(AudioUnitRemoveRenderNotify(_, _, _)),
     export_c_func!(AudioUnitUninitialize(_)),

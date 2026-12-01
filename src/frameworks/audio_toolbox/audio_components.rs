@@ -25,10 +25,39 @@ const kAudioUnitType_Output: u32 = fourcc(b"auou");
 const kAudioUnitSubType_RemoteIO: u32 = fourcc(b"rioc");
 const kAudioUnitSubType_VoiceProcessingIO: u32 = fourcc(b"vpio");
 const kAudioUnitManufacturer_Apple: u32 = fourcc(b"appl");
+const kAudioUnitType_Mixer: u32 = fourcc(b"aumx");
+const kAudioUnitSubType_MultiChannelMixer: u32 = fourcc(b"mcmx");
+const kAudioUnitSubType_AU3DMixerEmbedded: u32 = fourcc(b"3dem");
+const kAudioUnitType_FormatConverter: u32 = fourcc(b"aufc");
+const kAudioUnitSubType_AUConverter: u32 = fourcc(b"conv");
+
+/// The kinds of audio unit we have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AudioUnitKind {
+    /// RemoteIO (or VoiceProcessingIO): plays what it renders.
+    #[default]
+    Output,
+    MultiChannelMixer,
+    /// The embedded 3D mixer: gain, azimuth and playback rate per input.
+    Mixer3D,
+    Converter,
+}
+
+/// A mixer's or converter's input bus.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InputBus {
+    pub format: Option<AudioStreamBasicDescription>,
+    pub callback: Option<AURenderCallbackStruct>,
+    /// `kAudioUnitProperty_MakeConnection`: (source unit, its output bus).
+    pub connection: Option<(AudioComponentInstance, u32)>,
+    /// Fractional position in the input between renders, when resampling.
+    pub position: f64,
+}
 
 #[derive(Default)]
 pub struct State {
-    pub audio_component: AudioComponent,
+    /// One component per kind, made when first found.
+    pub components: Vec<(AudioComponent, AudioUnitKind)>,
     pub audio_component_instances:
         HashMap<AudioComponentInstance, AudioComponentInstanceHostObject>,
 }
@@ -53,6 +82,14 @@ pub struct AudioComponentInstanceHostObject {
     pub frames_rendered: u64,
     pub al_source: Option<ALuint>,
     pub is_running_handler: bool,
+    pub kind: AudioUnitKind,
+    /// Input buses of mixers and converters, and the output unit's
+    /// connection on its bus 0.
+    pub input_buses: HashMap<u32, InputBus>,
+    /// Mixers' input bus count (`kAudioUnitProperty_ElementCount`).
+    pub element_count: u32,
+    /// By (parameter, scope, element).
+    pub parameters: HashMap<(u32, u32, u32), f32>,
 }
 impl Default for AudioComponentInstanceHostObject {
     fn default() -> Self {
@@ -84,6 +121,10 @@ impl Default for AudioComponentInstanceHostObject {
             frames_rendered: 0,
             al_source: None,
             is_running_handler: false,
+            kind: AudioUnitKind::Output,
+            input_buses: HashMap::new(),
+            element_count: 1,
+            parameters: HashMap::new(),
         }
     }
 }
@@ -136,14 +177,24 @@ fn AudioComponentFindNext(
     let component_type = audio_comp_descr.component_type;
     let component_sub_type = audio_comp_descr.component_sub_type;
     let component_manufacturer = audio_comp_descr.component_manufacturer;
-    // Only output is supported. VoiceProcessingIO is RemoteIO with echo
-    // cancellation for voice chat, so it's treated as RemoteIO. A field of 0
-    // matches anything.
-    let is_supported = component_type == kAudioUnitType_Output
-        && (component_sub_type == kAudioUnitSubType_RemoteIO
-            || component_sub_type == kAudioUnitSubType_VoiceProcessingIO)
-        && matches!(component_manufacturer, 0 | kAudioUnitManufacturer_Apple);
-    if !is_supported {
+    // VoiceProcessingIO is RemoteIO with echo cancellation for voice chat,
+    // so it's treated as RemoteIO. A manufacturer of 0 matches anything.
+    let kind = match (component_type, component_sub_type) {
+        (kAudioUnitType_Output, kAudioUnitSubType_RemoteIO)
+        | (kAudioUnitType_Output, kAudioUnitSubType_VoiceProcessingIO) => {
+            Some(AudioUnitKind::Output)
+        }
+        (kAudioUnitType_Mixer, kAudioUnitSubType_MultiChannelMixer) => {
+            Some(AudioUnitKind::MultiChannelMixer)
+        }
+        (kAudioUnitType_Mixer, kAudioUnitSubType_AU3DMixerEmbedded) => Some(AudioUnitKind::Mixer3D),
+        (kAudioUnitType_FormatConverter, kAudioUnitSubType_AUConverter) => {
+            Some(AudioUnitKind::Converter)
+        }
+        _ => None,
+    }
+    .filter(|_| matches!(component_manufacturer, 0 | kAudioUnitManufacturer_Apple));
+    let Some(kind) = kind else {
         // As on a device without such a component.
         log!(
             "Warning: AudioComponentFindNext() for unsupported component {} {} {}, returning NULL",
@@ -152,14 +203,18 @@ fn AudioComponentFindNext(
             debug_fourcc(component_manufacturer)
         );
         return AudioComponent::null();
-    }
+    };
 
     let state = State::get(&mut env.framework_state);
-    if state.audio_component.is_null() {
-        state.audio_component = env.mem.alloc_and_write(OpaqueAudioComponent { _pad: 0 });
-    }
-
-    let out_component: AudioComponent = state.audio_component;
+    let out_component = match state.components.iter().find(|&&(_, k)| k == kind) {
+        Some(&(component, _)) => component,
+        None => {
+            let component = env.mem.alloc_and_write(OpaqueAudioComponent { _pad: 0 });
+            let state = State::get(&mut env.framework_state);
+            state.components.push((component, kind));
+            component
+        }
+    };
 
     log!(
         "TODO: AudioComponentFindNext({:?}, {:?}) -> {:?}",
@@ -175,7 +230,18 @@ fn AudioComponentInstanceNew(
     in_component: AudioComponent,
     out_instance: MutPtr<AudioComponentInstance>,
 ) -> OSStatus {
-    let host_object = AudioComponentInstanceHostObject::default();
+    let kind = State::get(&mut env.framework_state)
+        .components
+        .iter()
+        .find(|&&(component, _)| component == in_component)
+        .map(|&(_, kind)| kind);
+    let Some(kind) = kind else {
+        return paramErr;
+    };
+    let host_object = AudioComponentInstanceHostObject {
+        kind,
+        ..Default::default()
+    };
 
     let guest_instance: AudioComponentInstance = env
         .mem

@@ -898,6 +898,48 @@ OSStatus AudioQueueCreateTimeline(AudioQueueRef, AudioQueueTimelineRef *);
 OSStatus AudioQueueDisposeTimeline(AudioQueueRef, AudioQueueTimelineRef);
 OSStatus AudioQueueGetCurrentTime(AudioQueueRef, AudioQueueTimelineRef,
                                   AudioTimeStamp *, Boolean *);
+typedef struct AudioComponentDescription {
+  uint32_t componentType;
+  uint32_t componentSubType;
+  uint32_t componentManufacturer;
+  uint32_t componentFlags;
+  uint32_t componentFlagsMask;
+} AudioComponentDescription;
+typedef struct OpaqueAudioComponent *AudioComponent;
+typedef struct ComponentInstanceRecord *AudioComponentInstance;
+typedef AudioComponentInstance AudioUnit;
+typedef struct AudioBuffer {
+  uint32_t mNumberChannels;
+  uint32_t mDataByteSize;
+  void *mData;
+} AudioBuffer;
+typedef struct AudioBufferList {
+  uint32_t mNumberBuffers;
+  AudioBuffer mBuffers[1];
+} AudioBufferList;
+typedef OSStatus (*AURenderCallback)(void *, uint32_t *, const AudioTimeStamp *,
+                                     uint32_t, uint32_t, AudioBufferList *);
+typedef struct AURenderCallbackStruct {
+  AURenderCallback inputProc;
+  void *inputProcRefCon;
+} AURenderCallbackStruct;
+typedef struct AudioUnitConnection {
+  AudioUnit sourceAudioUnit;
+  uint32_t sourceOutputNumber;
+  uint32_t destInputNumber;
+} AudioUnitConnection;
+AudioComponent AudioComponentFindNext(AudioComponent,
+                                      const AudioComponentDescription *);
+OSStatus AudioComponentInstanceNew(AudioComponent, AudioComponentInstance *);
+OSStatus AudioComponentInstanceDispose(AudioComponentInstance);
+OSStatus AudioUnitSetProperty(AudioUnit, uint32_t, uint32_t, uint32_t,
+                              const void *, uint32_t);
+OSStatus AudioUnitGetProperty(AudioUnit, uint32_t, uint32_t, uint32_t, void *,
+                              uint32_t *);
+OSStatus AudioUnitSetParameter(AudioUnit, uint32_t, uint32_t, uint32_t, float,
+                               uint32_t);
+OSStatus AudioUnitRender(AudioUnit, uint32_t *, const AudioTimeStamp *,
+                         uint32_t, uint32_t, AudioBufferList *);
 
 // Core Animation
 typedef NSString *CAMediaTimingFunctionName;
