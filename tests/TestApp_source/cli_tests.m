@@ -992,6 +992,27 @@ int test_NSNumber_objCType() {
 }
 @end
 
+// A game keeps a scheduled timer without retaining it, then invalidates it
+// twice. The run loop lets go of it later, so the second call is safe.
+int test_NSTimer_invalidate_twice() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSObject *target = [[NSObject new] autorelease];
+  // Made in an earlier pool, so only the run loop holds it.
+  NSAutoreleasePool *inner = [NSAutoreleasePool new];
+  NSTimer *timer =
+      [NSTimer scheduledTimerWithTimeInterval:60
+                                       target:target
+                                     selector:@selector(description)
+                                     userInfo:nil
+                                      repeats:YES];
+  [inner drain];
+  [timer invalidate];
+  [timer invalidate];
+  int res = [timer isValid] ? -1 : 0;
+  [pool drain];
+  return res;
+}
+
 int test_NSDate_timeIntervalSinceDate() {
   NSDate *a = [NSDate dateWithTimeIntervalSinceReferenceDate:100.5];
   NSDate *b = [NSDate dateWithTimeIntervalSinceReferenceDate:40];
@@ -10205,6 +10226,7 @@ struct {
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_NSDate_timeIntervalSinceDate),
+    FUNC_DEF(test_NSTimer_invalidate_twice),
     FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_UIDatePicker),
     FUNC_DEF(test_CALayer_renderInContext),

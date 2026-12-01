@@ -22,8 +22,8 @@ use crate::frameworks::{core_animation, media_player, uikit};
 use crate::libc::semaphore::{host_create_semaphore, sem_post, sem_t};
 use crate::mem::MutPtr;
 use crate::objc::{
-    id, msg, msg_class, msg_send, msg_send_no_type_checking, nil, objc_classes, release, retain,
-    Class, ClassExports, HostObject, SEL,
+    autorelease, id, msg, msg_class, msg_send, msg_send_no_type_checking, nil, objc_classes,
+    release, retain, Class, ClassExports, HostObject, SEL,
 };
 use crate::Environment;
 use std::collections::VecDeque;
@@ -277,8 +277,10 @@ pub(super) fn remove_timer(env: &mut Environment, run_loop: id, timer: id) {
         }
     }
     assert!(release_count == 1); // TODO?
+                                 // Autoreleased, as on iOS: games often invalidate a timer they don't
+                                 // retain twice in a row (e.g. [timer invalidate]; self.timer = nil).
     for _ in 0..release_count {
-        release(env, timer);
+        autorelease(env, timer);
     }
 }
 

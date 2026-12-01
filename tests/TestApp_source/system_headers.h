@@ -352,6 +352,7 @@ typedef double NSTimeInterval;
                                       userInfo:(id)user_info
                                        repeats:(BOOL)repeats;
 - (void)invalidate;
+- (BOOL)isValid;
 @end
 
 @interface NSURL : NSObject
