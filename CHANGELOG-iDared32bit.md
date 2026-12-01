@@ -4,9 +4,29 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 
 ## NEXT
 
+Usability:
+
+- Pickers and date pickers are now shown, and can be scrolled and tapped.
+- Info buttons are now shown.
+- Text boxes that take several lines can now be typed into.
+- Lists that start a drag on a button or other item can now be scrolled.
+- Some games now support pinching with two fingers.
+- Fixed the keyboard staying open after typing a name in some games.
+- Fixed a crash in some games when pressing Home.
+
 Compatibility:
 
 - Games now show the time and date in the device's time zone, not GMT.
+- Dates before 2001 and after 2037 now work in games.
+- Games that ask for your location now act as if Location Services were off, instead of crashing.
+- Fixed missing sound in some games that mix their own audio.
+- Fixed missing or upside-down pictures, text and shapes in some games.
+- Fixed missing text in some games that aren't in English.
+- Bold and italic text now stays bold and italic in more games.
+- Added OpenGL ES features used by some 3D games.
+- Progress bars are now shown.
+- Fixed menus and Back buttons in some games' list screens.
+- Fixed crashes in some games when moving between screens.
 - Movies that a game plays inside its own screen are now shown there, not full screen.
 - Looping movies now loop, and games can pause and resume movies.
 - Fixed movies that kept playing after a game removed them or after returning to the app picker.
