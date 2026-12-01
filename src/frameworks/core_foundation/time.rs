@@ -9,7 +9,7 @@ use crate::abi::GuestArg;
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_foundation::{CFOptionFlags, CFTypeRef};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval};
-use crate::libc::time::{time_t, timestamp_to_calendar_date};
+use crate::libc::time::timestamp_to_calendar_date;
 use crate::mem::SafeRead;
 use crate::objc::{id, msg, msg_class, retain};
 use crate::{impl_GuestRet_for_large_struct, Environment};
@@ -143,26 +143,24 @@ pub fn CFAbsoluteTimeGetGregorianDate(
     at: CFAbsoluteTime,
     tz: CFTimeZoneRef,
 ) -> CFGregorianDate {
+    // Any date, before 2001 or past 2038.
     let at = local_time(env, tz, at);
-    let time64 = apple_epoch()
-        .add(Duration::from_secs_f64(at))
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let time = time64 as time_t;
-    let tm = timestamp_to_calendar_date(time);
+    let whole = at.floor();
+    let tm = timestamp_to_calendar_date(whole as i64 + SECS_FROM_UNIX_TO_APPLE_EPOCHS as i64);
     CFGregorianDate {
         year: 1900 + tm.tm_year,
         month: (tm.tm_mon + 1) as i8,
         day: tm.tm_mday as i8,
         hours: tm.tm_hour as i8,
         minutes: tm.tm_min as i8,
-        seconds: tm.tm_sec.into(),
+        seconds: f64::from(tm.tm_sec) + (at - whole),
     }
 }
 
+/// 1 for Monday to 7 for Sunday. The reference date was a Monday.
 fn CFAbsoluteTimeGetDayOfWeek(env: &mut Environment, at: CFAbsoluteTime, tz: CFTimeZoneRef) -> i32 {
-    CFAbsoluteTimeGetGregorianDate(env, at, tz).day.into()
+    let days = (local_time(env, tz, at) / DAY_SECONDS).floor() as i64;
+    days.rem_euclid(7) as i32 + 1
 }
 
 const DAY_SECONDS: f64 = 86400.0;

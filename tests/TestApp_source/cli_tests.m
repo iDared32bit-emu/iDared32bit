@@ -1055,6 +1055,11 @@ int test_UIDatePicker() {
                [[picker minimumDate] timeIntervalSince1970] != 1000000000 ||
                [[picker maximumDate] timeIntervalSince1970] != 2000000000))
     res = -2;
+  // Past a 32-bit time_t.
+  [picker setMaximumDate:[NSDate dateWithTimeIntervalSince1970:5000000000]];
+  [picker setDate:[NSDate dateWithTimeIntervalSince1970:4102444800]];
+  if (!res && [[picker date] timeIntervalSince1970] != 4102444800)
+    res = -6;
   // Only divisors of 60 are taken.
   [picker setMinuteInterval:7];
   if (!res && [picker minuteInterval] != 1)
@@ -5049,6 +5054,46 @@ int test_CFGetTypeID() {
   return res;
 }
 
+int test_CFAbsoluteTimeGetGregorianDate() {
+  // Before 2001 (and 1970), and past a 32-bit time_t.
+  struct {
+    CFAbsoluteTime at;
+    SInt32 year;
+    SInt8 month, day, hour, minute;
+    double second;
+  } cases[] = {
+      {-992490140, 1969, 7, 20, 20, 17, 40},
+      {1551675967.5, 2050, 3, 4, 5, 6, 7.5},
+  };
+  for (int i = 0; i < 2; i++) {
+    CFGregorianDate date = CFAbsoluteTimeGetGregorianDate(cases[i].at, NULL);
+    if (date.year != cases[i].year || date.month != cases[i].month ||
+        date.day != cases[i].day || date.hour != cases[i].hour ||
+        date.minute != cases[i].minute || date.second != cases[i].second)
+      return -1 - i;
+  }
+  // A Sunday and a Friday, as 1 is Monday.
+  if (CFAbsoluteTimeGetDayOfWeek(cases[0].at, NULL) != 7 ||
+      CFAbsoluteTimeGetDayOfWeek(cases[1].at, NULL) != 5)
+    return -3;
+  return 0;
+}
+
+int test_mktime_range() {
+  struct tm date = {0};
+  date.tm_year = 2037 - 1900;
+  date.tm_mon = 6;
+  date.tm_mday = 1;
+  if (mktime(&date) == -1)
+    return -1;
+  // A 32-bit time_t ends in 2038, as on iPhone OS.
+  date.tm_year = 2050 - 1900;
+  errno = 0;
+  if (mktime(&date) != -1 || errno != EOVERFLOW)
+    return -2;
+  return 0;
+}
+
 int test_sbrk() {
   char *start = sbrk(0);
   if (start == (char *)-1)
@@ -7824,6 +7869,26 @@ int test_NSPropertyListSerialization() {
   return res;
 }
 
+int test_NSPropertyListSerialization_old_date() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  // 1969-07-20, before both 2001 and 1970.
+  NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:-992490140];
+  NSArray *array = [NSArray arrayWithObjects:date, nil];
+  int res = 0;
+  NSString *error = nil;
+  NSData *data = [NSPropertyListSerialization dataFromPropertyList:array
+                                                            format:200
+                                                  errorDescription:&error];
+  NSArray *back = [NSPropertyListSerialization propertyListFromData:data
+                                                   mutabilityOption:0
+                                                             format:NULL
+                                                   errorDescription:&error];
+  if ([[back objectAtIndex:0] timeIntervalSinceReferenceDate] != -992490140)
+    res = -1;
+  [pool drain];
+  return res;
+}
+
 // Whether the top pixel of a 1x2 image is red (not blue).
 static int top_is_red(UIImage *image) {
   CFDataRef data =
@@ -10178,6 +10243,8 @@ struct {
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_sbrk),
+    FUNC_DEF(test_CFAbsoluteTimeGetGregorianDate),
+    FUNC_DEF(test_mktime_range),
     FUNC_DEF(test_chmod_rmdir),
     FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_NSDate_descriptionWithCalendarFormat),
@@ -10252,6 +10319,7 @@ struct {
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
+    FUNC_DEF(test_NSPropertyListSerialization_old_date),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
     FUNC_DEF(test_CGContextAddArc),

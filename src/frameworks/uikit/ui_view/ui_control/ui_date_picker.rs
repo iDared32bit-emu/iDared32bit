@@ -7,8 +7,7 @@
 //!
 //! A `UIPickerView` whose data source and delegate is the date picker. The
 //! wheels show US English names and order, whatever the locale. Years run
-//! from 1970 to 2037 (our calendar helpers are 32-bit), or the minimum and
-//! maximum dates' years.
+//! from 1 to 9999, or the minimum and maximum dates' years.
 
 use super::{send_actions, UIControlEventValueChanged};
 use crate::environment::Environment;
@@ -19,7 +18,7 @@ use crate::frameworks::uikit::ui_font::{
     UITextAlignment, UITextAlignmentCenter, UITextAlignmentLeft, UITextAlignmentRight,
 };
 use crate::frameworks::uikit::ui_view::ui_picker_view::PICKER_SIZE;
-use crate::libc::time::{calendar_date_to_timestamp, timestamp_to_calendar_date, tm};
+use crate::libc::time::{days_from_civil, timestamp_to_calendar_date, tm};
 use crate::objc::{
     autorelease, id, impl_HostObject_with_superclass, msg, msg_class, msg_super, nil, objc_classes,
     release, retain, ClassExports, NSZonePtr,
@@ -32,8 +31,8 @@ const UIDatePickerModeDate: UIDatePickerMode = 1;
 const UIDatePickerModeDateAndTime: UIDatePickerMode = 2;
 const UIDatePickerModeCountDownTimer: UIDatePickerMode = 3;
 
-const FIRST_YEAR: i32 = 1970;
-const LAST_YEAR: i32 = 2037;
+const FIRST_YEAR: i32 = 1;
+const LAST_YEAR: i32 = 9999;
 /// Days either side of the date in date and time mode.
 const DAYS_AROUND: i64 = 365;
 const DAY: i64 = 86400;
@@ -138,10 +137,6 @@ fn offset_at(env: &mut Environment, this: id, unix: f64) -> f64 {
     offset as f64
 }
 
-fn clamp_unix(unix: f64) -> i32 {
-    unix.floor().clamp(i32::MIN as f64, i32::MAX as f64) as i32
-}
-
 fn to_fields(env: &mut Environment, this: id, unix: f64) -> Fields {
     let local = unix + offset_at(env, this, unix);
     let tm {
@@ -152,7 +147,7 @@ fn to_fields(env: &mut Environment, this: id, unix: f64) -> Fields {
         tm_min,
         tm_sec,
         ..
-    } = timestamp_to_calendar_date(clamp_unix(local));
+    } = timestamp_to_calendar_date(local.floor() as i64);
     Fields {
         year: tm_year + 1900,
         month: tm_mon,
@@ -165,15 +160,9 @@ fn to_fields(env: &mut Environment, this: id, unix: f64) -> Fields {
 
 fn from_fields(env: &mut Environment, this: id, f: Fields) -> f64 {
     let year = f.year.clamp(FIRST_YEAR, LAST_YEAR);
-    let date = tm::from(
-        year as u16,
-        (f.month + 1) as u8,
-        f.day as u8,
-        f.hour as u8,
-        f.minute as u8,
-        f.second as u8,
-    );
-    let local = calendar_date_to_timestamp(date) as f64;
+    let days = days_from_civil(year.into(), (f.month + 1).into(), f.day.into());
+    let seconds = f.hour * 3600 + f.minute * 60 + f.second;
+    let local = (days * 86400 + i64::from(seconds)) as f64;
     let offset = offset_at(env, this, local);
     let offset = offset_at(env, this, local - offset);
     local - offset
@@ -268,7 +257,7 @@ fn fields_for(env: &mut Environment, this: id, rows: &[NSInteger], base: Fields)
         UIDatePickerModeCountDownTimer => base,
         _ => {
             let day = host(env, this).first_day + rows[0] as i64;
-            let date = timestamp_to_calendar_date((day * DAY) as i32);
+            let date = timestamp_to_calendar_date(day * DAY);
             let (hour, minute) = time(rows[1], rows[2], rows[3]);
             Fields {
                 year: date.tm_year + 1900,
@@ -542,7 +531,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             if day == local_day(env, this, now) {
                 "Today".to_string()
             } else {
-                let date = timestamp_to_calendar_date((day * DAY) as i32);
+                let date = timestamp_to_calendar_date(day * DAY);
                 format!(
                     "{} {} {}",
                     WEEKDAYS[date.tm_wday as usize],

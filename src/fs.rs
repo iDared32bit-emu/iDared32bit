@@ -553,7 +553,7 @@ fn node_modified(node: &FsNode) -> Result<i64, ()> {
     match node {
         FsNode::File { location, .. } => match location {
             // The archive's local time, read in the device's time zone.
-            FileLocation::IpaFileRef(ipa_file_ref) => Ok(ipa_file_ref.get_last_modified().into()),
+            FileLocation::IpaFileRef(ipa_file_ref) => Ok(ipa_file_ref.get_last_modified()),
             FileLocation::Path(path) => host_modified(path),
             _ => unimplemented!(),
         },

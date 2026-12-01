@@ -7,7 +7,7 @@
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::clocale::{is_single_byte_locale, setlocale, LC_CTYPE};
-use crate::libc::errno::set_errno;
+use crate::libc::errno::{set_errno, EOVERFLOW};
 use crate::libc::pthread::thread::testcancel;
 use crate::libc::stdio::printf::{isspace, isspace_inner};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, Ptr, SafeRead};
@@ -214,8 +214,9 @@ const fn calc_month_to_day(leap_year: bool) -> [i32; 12] {
     }
     table
 }
-pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
-    let seconds_since_unix_epoch: i32 = timestamp;
+/// UTC. 64-bit, so dates past 2038 work; years are capped to `tm`'s.
+pub fn timestamp_to_calendar_date(timestamp: i64) -> tm {
+    let seconds_since_unix_epoch = timestamp;
 
     // The easy bit: seconds, minutes, hours and days don't vary in length in
     // UNIX time.
@@ -223,12 +224,13 @@ pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
     let days_since_unix_epoch = seconds_since_unix_epoch.div_euclid(DAY_SECONDS);
     let second_in_day = seconds_since_unix_epoch.rem_euclid(DAY_SECONDS);
 
-    const MINUTE_SECONDS: i32 = 60;
-    const HOUR_SECONDS: i32 = MINUTE_SECONDS * 60;
-    const DAY_SECONDS: i32 = HOUR_SECONDS * 24;
-    let tm_sec = second_in_day % MINUTE_SECONDS;
-    let tm_min = (second_in_day % HOUR_SECONDS) / MINUTE_SECONDS;
-    let tm_hour = second_in_day / HOUR_SECONDS;
+    const MINUTE_SECONDS: i64 = 60;
+    const HOUR_SECONDS: i64 = MINUTE_SECONDS * 60;
+    const DAY_SECONDS: i64 = HOUR_SECONDS * 24;
+    let second_in_day = second_in_day as i32;
+    let tm_sec = second_in_day % MINUTE_SECONDS as i32;
+    let tm_min = (second_in_day % HOUR_SECONDS as i32) / MINUTE_SECONDS as i32;
+    let tm_hour = second_in_day / HOUR_SECONDS as i32;
 
     // The hard bit: months and hence years vary in length.
 
@@ -236,11 +238,12 @@ pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
     // in the Gregorian calendar resets when the year is a multiple of 400, e.g.
     // the year 2000, so let's adjust the epoch to make things easier.
     let days_since_y2k = days_since_unix_epoch - 10957;
-    let cycles_since_y2k = days_since_y2k.div_euclid(CYCLE_DAYS);
-    let day_in_cycle = days_since_y2k.rem_euclid(CYCLE_DAYS);
+    let cycles_since_y2k = days_since_y2k.div_euclid(CYCLE_DAYS.into());
+    let day_in_cycle = days_since_y2k.rem_euclid(CYCLE_DAYS.into()) as i32;
 
     let year_in_cycle: i32 = (YEAR_TO_DAY.partition_point(|&day| day <= day_in_cycle) - 1) as _;
-    let year = 2000 + cycles_since_y2k * CYCLE_YEARS + year_in_cycle;
+    let year = 2000 + cycles_since_y2k * i64::from(CYCLE_YEARS) + i64::from(year_in_cycle);
+    let year = year.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
     let day_in_year = day_in_cycle - YEAR_TO_DAY[usize::try_from(year_in_cycle).unwrap()];
     let is_leap_year = is_leap_year(year_in_cycle);
     assert!(day_in_year < (365 + is_leap_year as i32));
@@ -255,7 +258,7 @@ pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
     assert!(day_in_month < DAYS_IN_MONTH[month_in_year as usize] + is_leap_year as i32);
 
     // 0 = Sunday, 1970-01-01 was a Thursday
-    let day_of_the_week = (4 + days_since_unix_epoch).rem_euclid(7);
+    let day_of_the_week = (4 + days_since_unix_epoch).rem_euclid(7) as i32;
 
     tm {
         tm_sec,
@@ -263,7 +266,7 @@ pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
         tm_hour,
         tm_mday: day_in_month + 1,
         tm_mon: month_in_year,
-        tm_year: year - 1900,
+        tm_year: year.saturating_sub(1900),
         tm_wday: day_of_the_week,
         tm_yday: day_in_year,
         // This function always returns UTC
@@ -276,7 +279,7 @@ pub fn timestamp_to_calendar_date(timestamp: time_t) -> tm {
 #[cfg(test)]
 #[test]
 fn test_timestamp_to_calendar_date() {
-    fn do_test(expected: &str, timestamp: time_t) {
+    fn do_test(expected: &str, timestamp: i64) {
         let tm {
             tm_year,
             tm_mon,
@@ -313,6 +316,11 @@ fn test_timestamp_to_calendar_date() {
     //       "\", " + timestamp + ");"
     //     );
     //   }
+    // Past 32 bits, and the ends of four-digit years.
+    do_test("Tue, 2038-01-19T03:14:08", 2147483648);
+    do_test("Fri, 2100-01-01T00:00:00", 4102444800);
+    do_test("Fri, 9999-12-31T23:59:59", 253402300799);
+    do_test("Mon, 0001-01-01T00:00:00", -62135596800);
     do_test("Mon, 2006-02-20T01:27:52", 1140398872);
     do_test("Tue, 2036-12-16T06:40:54", 2113022454);
     do_test("Thu, 1922-03-02T06:22:31", -1509557849);
@@ -327,48 +335,31 @@ fn test_timestamp_to_calendar_date() {
     do_test("Sat, 1955-03-26T20:47:45", -466053135);
 }
 
-pub fn calendar_date_to_timestamp(tm: tm) -> time_t {
-    let year = tm.tm_year + 1900;
-    let mut seconds = 0i64;
+/// Days since 1970-01-01 of a Gregorian date, for any year. The month is
+/// from 1 to 12; the day may be past either end of it.
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    // Counts from March, so the leap day is at the end of the year.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146097 + day_of_era - 719468
+}
 
-    // Years
-    for y in 1970..year {
-        let days_in_year = if is_leap_year(y) { 366 } else { 365 };
-        seconds += days_in_year * 86400;
-    }
-
-    // Months
-    let days_in_months_cumul = if is_leap_year(year) {
-        MONTH_TO_DAY_LEAP[tm.tm_mon as usize]
-    } else {
-        MONTH_TO_DAY_NONLEAP[tm.tm_mon as usize]
-    };
-    seconds += days_in_months_cumul as i64 * 86400;
-
-    // Days
-    seconds += (tm.tm_mday as i64 - 1) * 86400;
-
-    // Hours, minutes and seconds
-    seconds += tm.tm_hour as i64 * 3600;
-    seconds += tm.tm_min as i64 * 60;
-    seconds += tm.tm_sec as i64;
-
-    // Adjust for dates before 1970
-    if year < 1970 {
-        let mut days_before_year = 0i64;
-        for y in year..1970 {
-            days_before_year += if is_leap_year(y) { 366 } else { 365 };
-        }
-        seconds -= days_before_year * 86400;
-    }
-
-    seconds.try_into().unwrap()
+/// The inverse of [timestamp_to_calendar_date], 64-bit. As for `mktime`,
+/// fields past their ends carry over (month 12 is next January).
+pub fn calendar_date_to_timestamp(tm: tm) -> i64 {
+    let month = i64::from(tm.tm_mon);
+    let year = i64::from(tm.tm_year) + 1900 + month.div_euclid(12);
+    let days = days_from_civil(year, month.rem_euclid(12) + 1, tm.tm_mday.into());
+    days * 86400 + i64::from(tm.tm_hour) * 3600 + i64::from(tm.tm_min) * 60 + i64::from(tm.tm_sec)
 }
 
 #[cfg(test)]
 #[test]
 fn test_calendar_date_to_timestamp() {
-    fn do_roundtrip_test(timestamp: time_t) {
+    fn do_roundtrip_test(timestamp: i64) {
         let tm_struct = timestamp_to_calendar_date(timestamp);
         let roundtripped = calendar_date_to_timestamp(tm_struct);
         assert_eq!(
@@ -378,18 +369,22 @@ fn test_calendar_date_to_timestamp() {
     }
 
     let test_timestamps = [
-        1140398872,  // Mon, 2006-02-20T01:27:52
-        2113022454,  // Tue, 2036-12-16T06:40:54
-        -1509557849, // Thu, 1922-03-02T06:22:31
-        648910963,   // Wed, 1990-07-25T13:02:43
-        -1799896627, // Wed, 1912-12-18T20:42:53
-        638599644,   // Wed, 1990-03-28T04:47:24
-        2027357091,  // Thu, 2034-03-30T18:44:51
-        1641764511,  // Sun, 2022-01-09T21:41:51
-        1523639030,  // Fri, 2018-04-13T17:03:50
-        115553493,   // Thu, 1973-08-30T10:11:33
-        1117223147,  // Fri, 2005-05-27T19:45:47
-        -466053135,  // Sat, 1955-03-26T20:47:45
+        1140398872,   // Mon, 2006-02-20T01:27:52
+        2113022454,   // Tue, 2036-12-16T06:40:54
+        -1509557849,  // Thu, 1922-03-02T06:22:31
+        648910963,    // Wed, 1990-07-25T13:02:43
+        -1799896627,  // Wed, 1912-12-18T20:42:53
+        638599644,    // Wed, 1990-03-28T04:47:24
+        2027357091,   // Thu, 2034-03-30T18:44:51
+        1641764511,   // Sun, 2022-01-09T21:41:51
+        1523639030,   // Fri, 2018-04-13T17:03:50
+        115553493,    // Thu, 1973-08-30T10:11:33
+        1117223147,   // Fri, 2005-05-27T19:45:47
+        -466053135,   // Sat, 1955-03-26T20:47:45
+        2147483648,   // Tue, 2038-01-19T03:14:08, past 32 bits
+        4102444800,   // Fri, 2100-01-01T00:00:00
+        253402300799, // Fri, 9999-12-31T23:59:59
+        -62135596800, // Mon, 0001-01-01T00:00:00
     ];
 
     for &timestamp in &test_timestamps {
@@ -467,7 +462,7 @@ fn test_calendar_date_to_timestamp_known_dates() {
 
 fn gmtime_r(env: &mut Environment, timestamp: ConstPtr<time_t>, res: MutPtr<tm>) -> MutPtr<tm> {
     let timestamp = env.mem.read(timestamp);
-    let calendar_date = timestamp_to_calendar_date(timestamp);
+    let calendar_date = timestamp_to_calendar_date(timestamp.into());
     env.mem.write(res, calendar_date);
     res
 }
@@ -483,7 +478,8 @@ fn gmtime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<tm> {
 fn localtime_r(env: &mut Environment, timestamp: ConstPtr<time_t>, res: MutPtr<tm>) -> MutPtr<tm> {
     let timestamp = env.mem.read(timestamp);
     let (offset, is_dst, name) = host_local_time(timestamp.into());
-    let mut calendar_date = timestamp_to_calendar_date(timestamp.saturating_add(offset));
+    let local = i64::from(timestamp) + i64::from(offset);
+    let mut calendar_date = timestamp_to_calendar_date(local);
     calendar_date.tm_isdst = is_dst.into();
     calendar_date.tm_gmtoff = offset;
     calendar_date.tm_zone = zone_name(env, name);
@@ -549,6 +545,11 @@ fn zone_name(env: &mut Environment, name: String) -> ConstPtr<u8> {
 fn mktime(env: &mut Environment, tm: MutPtr<tm>) -> time_t {
     let tm_value = env.mem.read(tm);
     let res = local_to_timestamp(calendar_date_to_timestamp(tm_value));
+    // Past 2038 (or before 1901), as on iOS.
+    let res = res.try_into().unwrap_or_else(|_| {
+        set_errno(env, EOVERFLOW);
+        -1
+    });
     log_dbg!("mktime({:?}) => {}", tm_value, res);
     res
 }
@@ -556,9 +557,9 @@ fn mktime(env: &mut Environment, tm: MutPtr<tm>) -> time_t {
 /// A local time on the device, counted like a timestamp, as a timestamp:
 /// the offset at that moment, checked again in case the guess crossed a
 /// daylight saving change.
-pub fn local_to_timestamp(local: time_t) -> time_t {
-    let guess = local.saturating_sub(host_local_time(local.into()).0);
-    local.saturating_sub(host_local_time(guess.into()).0)
+pub fn local_to_timestamp(local: i64) -> i64 {
+    let guess = local - i64::from(host_local_time(local).0);
+    local - i64::from(host_local_time(guess).0)
 }
 
 // sys/time.h (POSIX)
