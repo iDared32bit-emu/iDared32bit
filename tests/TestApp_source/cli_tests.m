@@ -992,6 +992,17 @@ int test_NSNumber_objCType() {
 }
 @end
 
+int test_NSDate_timeIntervalSinceDate() {
+  NSDate *a = [NSDate dateWithTimeIntervalSinceReferenceDate:100.5];
+  NSDate *b = [NSDate dateWithTimeIntervalSinceReferenceDate:40];
+  if ([a timeIntervalSinceDate:b] != 60.5)
+    return -1;
+  // nil counts as the reference date, as on iOS.
+  if ([a timeIntervalSinceDate:nil] != 100.5)
+    return -2;
+  return 0;
+}
+
 int test_NSDate_before_1970() {
   NSDate *date = [NSDate dateWithTimeIntervalSince1970:-86400.5];
   return [date timeIntervalSince1970] == -86400.5 ? 0 : -1;
@@ -10193,6 +10204,7 @@ struct {
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),
+    FUNC_DEF(test_NSDate_timeIntervalSinceDate),
     FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_UIDatePicker),
     FUNC_DEF(test_CALayer_renderInContext),

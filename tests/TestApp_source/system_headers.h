@@ -529,6 +529,7 @@ SEL NSSelectorFromString(NSString *);
 + (instancetype)dateWithTimeIntervalSince1970:(NSTimeInterval)secs;
 - (NSTimeInterval)timeIntervalSinceReferenceDate;
 - (NSTimeInterval)timeIntervalSince1970;
+- (NSTimeInterval)timeIntervalSinceDate:(NSDate *)date;
 @end
 
 @interface NSTimeZone : NSObject

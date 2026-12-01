@@ -161,11 +161,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (NSTimeInterval)timeIntervalSinceDate:(id)anotherDate {
-    assert!(!anotherDate.is_null());
-    let host_object = env.objc.borrow::<NSDateHostObject>(this);
-    let another_date_host_object = env.objc.borrow::<NSDateHostObject>(anotherDate);
-    let result =  host_object.time_interval-another_date_host_object.time_interval;
-    log_dbg!("[(NSDate*){:?} ({:?}s) timeIntervalSinceDate:{:?} ({:?}s)] => {}", this, host_object.time_interval, anotherDate, another_date_host_object.time_interval, result);
+    // A message, as on iOS: nil gives 0, so the interval since 2001.
+    let other: NSTimeInterval = msg![env; anotherDate timeIntervalSinceReferenceDate];
+    let time_interval = env.objc.borrow::<NSDateHostObject>(this).time_interval;
+    let result = time_interval - other;
+    log_dbg!("[(NSDate*){:?} ({:?}s) timeIntervalSinceDate:{:?} ({:?}s)] => {}", this, time_interval, anotherDate, other, result);
     result
 }
 
