@@ -7,18 +7,11 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// adapted from `assert_cmd` crate
+// Where Cargo put the touchHLE binary. Newer Cargo doesn't put test
+// binaries next to it any more, so it can't be found from ours.
 fn target_dir() -> PathBuf {
-    env::current_exe()
-        .ok()
-        .map(|mut path| {
-            path.pop();
-            if path.ends_with("deps") {
-                path.pop();
-            }
-            path
-        })
-        .unwrap()
+    let binary = Path::new(env!("CARGO_BIN_EXE_touchHLE"));
+    binary.parent().unwrap().to_path_buf()
 }
 
 // https://stackoverflow.com/a/35907071/2241008
