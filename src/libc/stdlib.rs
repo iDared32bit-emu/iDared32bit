@@ -368,6 +368,11 @@ fn __stack_chk_fail(_env: &mut Environment) {
     panic!("Stack buffer overflow detected (__stack_chk_fail).");
 }
 
+/// On iOS this ends the game with SIGABRT, which games don't catch.
+fn abort(_env: &mut Environment) {
+    panic!("The game called abort().");
+}
+
 fn bsearch(
     env: &mut Environment,
     key: ConstVoidPtr,
@@ -840,6 +845,7 @@ pub const CONSTANTS: ConstantExports = &[(
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(__stack_chk_fail()),
+    export_c_func!(abort()),
     export_c_func!(malloc(_)),
     export_c_func!(malloc_size(_)),
     export_c_func!(calloc(_, _)),
