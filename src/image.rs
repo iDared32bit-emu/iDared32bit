@@ -64,7 +64,7 @@ impl Image {
     /// it. Empty if encoding failed.
     pub fn to_png_straight(&self) -> Vec<u8> {
         let mut rgba = self.pixels().to_vec();
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             let alpha = pixel[3] as u32;
             if alpha != 0 && alpha != 255 {
                 for channel in &mut pixel[..3] {
