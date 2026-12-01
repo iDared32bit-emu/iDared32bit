@@ -997,6 +997,45 @@ int test_NSDate_before_1970() {
   return [date timeIntervalSince1970] == -86400.5 ? 0 : -1;
 }
 
+@interface PickerTestSource : NSObject
+@end
+@implementation PickerTestSource
+- (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)picker {
+  return 2;
+}
+- (NSInteger)pickerView:(UIPickerView *)picker
+    numberOfRowsInComponent:(NSInteger)component {
+  return component == 0 ? 5 : 3;
+}
+@end
+
+int test_UIPickerView_rows() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  PickerTestSource *source = [[PickerTestSource new] autorelease];
+  UIPickerView *picker =
+      [[[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)] autorelease];
+  int res = 0;
+  // iPhone OS's size when none is given.
+  if ([picker frame].size.width != 320 || [picker frame].size.height != 216)
+    res = -1;
+  [picker setDataSource:source];
+  if (!res && ([picker numberOfComponents] != 2 ||
+               [picker numberOfRowsInComponent:0] != 5 ||
+               [picker numberOfRowsInComponent:1] != 3 ||
+               [picker selectedRowInComponent:0] != 0))
+    res = -2;
+  [picker selectRow:3 inComponent:0 animated:NO];
+  [picker selectRow:2 inComponent:1 animated:YES];
+  if (!res && ([picker selectedRowInComponent:0] != 3 ||
+               [picker selectedRowInComponent:1] != 2))
+    res = -3;
+  [picker reloadAllComponents];
+  if (!res && [picker selectedRowInComponent:0] != 3)
+    res = -4;
+  [pool release];
+  return res;
+}
+
 // Views are told when they move, once per move, and so is the superview.
 int test_UIView_move_notifications() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10055,6 +10094,7 @@ struct {
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),
+    FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_NSClassFromString),

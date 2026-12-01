@@ -1139,6 +1139,16 @@ typedef enum {
               action:(SEL)action
     forControlEvents:(UIControlEvents)events;
 @end
+@interface UIPickerView : UIView
+- (void)setDataSource:(id)dataSource;
+- (NSInteger)numberOfComponents;
+- (NSInteger)numberOfRowsInComponent:(NSInteger)component;
+- (NSInteger)selectedRowInComponent:(NSInteger)component;
+- (void)selectRow:(NSInteger)row
+      inComponent:(NSInteger)component
+         animated:(BOOL)animated;
+- (void)reloadAllComponents;
+@end
 @interface UIButton : UIControl
 + (instancetype)buttonWithType:(UIButtonType)type;
 - (void)setTitle:(NSString *)title forState:(UIControlState)state;
