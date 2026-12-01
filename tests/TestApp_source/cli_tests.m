@@ -4916,6 +4916,33 @@ int test_CFStringGetBytes_wide() {
   return 0;
 }
 
+// Not in the iPhone SDK's headers, but iPhone OS has it.
+@interface NSDate (CalendarFormat)
+- (NSString *)descriptionWithCalendarFormat:(NSString *)format
+                                   timeZone:(NSTimeZone *)zone
+                                     locale:(id)locale;
+@end
+
+int test_NSDate_descriptionWithCalendarFormat() {
+  // 2009-07-04 13:05:09.250 UTC, a Saturday.
+  NSDate *date = [NSDate dateWithTimeIntervalSince1970:1246712709.25];
+  NSTimeZone *zone = [NSTimeZone timeZoneForSecondsFromGMT:-3 * 3600 - 1800];
+  NSString *format =
+      [NSString stringWithUTF8String:"%a %A %b %B %d %e %j %m %y %Y %w|"
+                                     "%H:%M:%S.%F %I %p %z|%x %X|%c|%%"];
+  NSString *res = [date descriptionWithCalendarFormat:format
+                                             timeZone:zone
+                                               locale:nil];
+  const char *expected = "Sat Saturday Jul July 04 4 185 07 09 2009 6|"
+                         "09:35:09.250 09 AM -0330|07/04/09 09:35:09|"
+                         "09:35:09 07/04/09|%";
+  if (![res isEqualToString:[NSString stringWithUTF8String:expected]]) {
+    printf("%s\n", [res UTF8String]);
+    return -1;
+  }
+  return 0;
+}
+
 int test_CFGetTypeID() {
   CFStringRef string =
       CFStringCreateWithCString(NULL, "a", kCFStringEncodingASCII);
@@ -10072,6 +10099,7 @@ struct {
     FUNC_DEF(test_sbrk),
     FUNC_DEF(test_chmod_rmdir),
     FUNC_DEF(test_CFGetTypeID),
+    FUNC_DEF(test_NSDate_descriptionWithCalendarFormat),
     FUNC_DEF(test_CFStringGetBytes_wide),
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
