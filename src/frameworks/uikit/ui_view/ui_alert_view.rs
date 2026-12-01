@@ -28,6 +28,8 @@ pub struct UIAlertViewHostObject {
     cancel_button_index: NSInteger,
     /// The delegate has been told it was dismissed (only once per showing).
     dismissed: bool,
+    /// The tap that closed the host's alert is being delivered.
+    delivering_tap: bool,
 }
 impl_HostObject_with_superclass!(UIAlertViewHostObject);
 
@@ -190,15 +192,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())_touchHLE_clickedButtonAtIndex:(id)number { // NSNumber*
     let index: NSInteger = msg![env; number integerValue];
+    env.objc.borrow_mut::<UIAlertViewHostObject>(this).delivering_tap = true;
     tell_delegate(env, this, "alertView:clickedButtonAtIndex:", index);
     // Unless the delegate dismissed it itself.
     () = msg![env; this dismissWithClickedButtonIndex:index animated:true];
+    env.objc.borrow_mut::<UIAlertViewHostObject>(this).delivering_tap = false;
     release(env, this);
 }
 
 // The host's alert closes when a button is tapped, so this only tells the
 // delegate. TODO: an alert without buttons stays up until then on iOS.
 - (())dismissWithClickedButtonIndex:(NSInteger)index animated:(bool)_animated {
+    // Going off screen ends editing in it, as on iOS. Not for the tap that
+    // closed the host's alert: a text field the game added to it after
+    // `show` returned is still being typed into then.
+    if !env.objc.borrow::<UIAlertViewHostObject>(this).delivering_tap {
+        let _: bool = msg![env; this endEditing:true];
+    }
     let host = env.objc.borrow_mut::<UIAlertViewHostObject>(this);
     if std::mem::replace(&mut host.dismissed, true) {
         return;
