@@ -59,10 +59,70 @@ pub fn CFHash(env: &mut Environment, object: CFTypeRef) -> CFHashCode {
     msg![env; object hash]
 }
 
+pub type CFTypeID = u32;
+
+/// Our types' IDs. iOS assigns them at start-up; games only compare them
+/// with the `CF…GetTypeID()` functions'.
+const TYPE_IDS: [(&str, CFTypeID); 6] = [
+    ("NSString", 7),
+    ("NSDictionary", 18),
+    ("NSArray", 19),
+    ("NSData", 20),
+    ("NSNumber", 22),
+    ("NSDate", 42),
+];
+
+fn type_id(class_name: &str) -> CFTypeID {
+    TYPE_IDS
+        .iter()
+        .find(|&&(name, _)| name == class_name)
+        .unwrap()
+        .1
+}
+
+fn CFGetTypeID(env: &mut Environment, object: CFTypeRef) -> CFTypeID {
+    let class: Class = msg![env; object class];
+    for (class_name, id) in TYPE_IDS {
+        let type_class = env.objc.get_known_class(class_name, &mut env.mem);
+        if env.objc.class_is_subclass_of(class, type_class) {
+            return id;
+        }
+    }
+    let name = env.objc.get_class_name(class).to_owned();
+    log!("TODO: CFGetTypeID() of a {}, giving 1", name);
+    1
+}
+
+fn CFStringGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSString")
+}
+fn CFDictionaryGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSDictionary")
+}
+fn CFArrayGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSArray")
+}
+fn CFDataGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSData")
+}
+fn CFNumberGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSNumber")
+}
+fn CFDateGetTypeID(_env: &mut Environment) -> CFTypeID {
+    type_id("NSDate")
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFRetain(_)),
     export_c_func!(CFRelease(_)),
     export_c_func!(CFGetRetainCount(_)),
     export_c_func!(CFEqual(_, _)),
     export_c_func!(CFHash(_)),
+    export_c_func!(CFGetTypeID(_)),
+    export_c_func!(CFStringGetTypeID()),
+    export_c_func!(CFDictionaryGetTypeID()),
+    export_c_func!(CFArrayGetTypeID()),
+    export_c_func!(CFDataGetTypeID()),
+    export_c_func!(CFNumberGetTypeID()),
+    export_c_func!(CFDateGetTypeID()),
 ];

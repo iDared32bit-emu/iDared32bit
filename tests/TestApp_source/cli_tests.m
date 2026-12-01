@@ -4892,6 +4892,34 @@ int test_OSAtomic_bits_and_spin_lock() {
   return 0;
 }
 
+int test_CFGetTypeID() {
+  CFStringRef string =
+      CFStringCreateWithCString(NULL, "a", kCFStringEncodingASCII);
+  CFMutableStringRef mutable_string = CFStringCreateMutable(NULL, 0);
+  int one = 1;
+  CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &one);
+  CFArrayRef array = CFArrayCreateMutable(NULL, 0, NULL);
+  CFDictionaryRef dictionary =
+      CFDictionaryCreate(NULL, NULL, NULL, 0, NULL, NULL);
+  int res = 0;
+  if (CFGetTypeID(string) != CFStringGetTypeID() ||
+      CFGetTypeID(mutable_string) != CFStringGetTypeID())
+    res = -1;
+  else if (CFGetTypeID(number) != CFNumberGetTypeID())
+    res = -2;
+  else if (CFGetTypeID(array) != CFArrayGetTypeID())
+    res = -3;
+  else if (CFGetTypeID(dictionary) != CFDictionaryGetTypeID() ||
+           CFDictionaryGetTypeID() == CFStringGetTypeID())
+    res = -4;
+  CFRelease(string);
+  CFRelease(mutable_string);
+  CFRelease(number);
+  CFRelease(array);
+  CFRelease(dictionary);
+  return res;
+}
+
 int test_sbrk() {
   char *start = sbrk(0);
   if (start == (char *)-1)
@@ -9987,6 +10015,7 @@ struct {
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
     FUNC_DEF(test_sbrk),
+    FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
     FUNC_DEF(test_mbstowcs),
