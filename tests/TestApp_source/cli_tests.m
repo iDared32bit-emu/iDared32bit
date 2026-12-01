@@ -4893,6 +4893,29 @@ int test_OSAtomic_bits_and_spin_lock() {
   return 0;
 }
 
+int test_CFStringGetBytes_wide() {
+  // "Hi" and e acute, as UTF-8.
+  CFStringRef str =
+      CFStringCreateWithCString(NULL, "Hi\xC3\xA9", kCFStringEncodingUTF8);
+  unsigned int buf32[4] = {9, 9, 9, 9};
+  CFIndex used = 0;
+  CFIndex res =
+      CFStringGetBytes(str, CFRangeMake(0, 3), kCFStringEncodingUTF32LE, 0,
+                       false, (UInt8 *)buf32, sizeof(buf32), &used);
+  if (res != 3 || used != 12 || buf32[0] != 'H' || buf32[1] != 'i' ||
+      buf32[2] != 0xE9 || buf32[3] != 9) {
+    CFRelease(str);
+    return -1;
+  }
+  unsigned short buf16[3] = {0};
+  res = CFStringGetBytes(str, CFRangeMake(1, 2), kCFStringEncodingUTF16BE, 0,
+                         false, (UInt8 *)buf16, sizeof(buf16), &used);
+  CFRelease(str);
+  if (res != 2 || used != 4 || buf16[0] != 0x6900 || buf16[1] != 0xE900)
+    return -2;
+  return 0;
+}
+
 int test_CFGetTypeID() {
   CFStringRef string =
       CFStringCreateWithCString(NULL, "a", kCFStringEncodingASCII);
@@ -10049,6 +10072,7 @@ struct {
     FUNC_DEF(test_sbrk),
     FUNC_DEF(test_chmod_rmdir),
     FUNC_DEF(test_CFGetTypeID),
+    FUNC_DEF(test_CFStringGetBytes_wide),
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
     FUNC_DEF(test_mbstowcs),

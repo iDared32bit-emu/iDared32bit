@@ -606,6 +606,22 @@ pub const CLASSES: ClassExports = objc_classes! {
         let string = to_rust_string(env, this);
         assert!(string.as_bytes().iter().all(|byte| byte.is_ascii())); // TODO
         string.len().try_into().unwrap()
+    } else if matches!(
+        encoding,
+        NSUTF16StringEncoding
+            | NSUTF16LittleEndianStringEncoding
+            | NSUTF16BigEndianStringEncoding
+    ) {
+        let len: NSUInteger = msg![env; this length];
+        len * 2
+    } else if matches!(
+        encoding,
+        NSUTF32StringEncoding
+            | NSUTF32LittleEndianStringEncoding
+            | NSUTF32BigEndianStringEncoding
+    ) {
+        let string = to_rust_string(env, this);
+        (string.chars().count() * 4).try_into().unwrap()
     } else {
         unimplemented!("lengthOfBytesUsingEncoding: {}", encoding)
     }
@@ -2519,6 +2535,16 @@ pub fn get_bytes_buffer_inner(
     encoding: NSStringEncoding,
     include_null_terminator: bool,
 ) -> bool {
+    // UTF-16 and UTF-32 end with a null code unit, not a null byte.
+    let null_size = match encoding {
+        NSUTF16StringEncoding
+        | NSUTF16LittleEndianStringEncoding
+        | NSUTF16BigEndianStringEncoding => 2,
+        NSUTF32StringEncoding
+        | NSUTF32LittleEndianStringEncoding
+        | NSUTF32BigEndianStringEncoding => 4,
+        _ => 1,
+    };
     // TODO: other encodings
     assert!(
         encoding == NSUTF8StringEncoding
@@ -2526,16 +2552,24 @@ pub fn get_bytes_buffer_inner(
             || encoding == NSMacOSRomanStringEncoding
             || encoding == NSISOLatin1StringEncoding
             || encoding == NSDOSKoreanStringEncoding
+            || null_size > 1
     );
 
     let src = to_rust_string(env, str);
     let korean;
+    let wide: Vec<u8>;
     let src_bytes = if encoding == NSDOSKoreanStringEncoding {
         let Some(bytes) = encode_korean(&src) else {
             return false;
         };
         korean = bytes;
         &korean[..]
+    } else if null_size > 1 {
+        wide = src
+            .chars()
+            .flat_map(|c| encode_char(c, encoding).unwrap())
+            .collect();
+        &wide[..]
     } else {
         src.as_bytes()
     };
@@ -2549,7 +2583,7 @@ pub fn get_bytes_buffer_inner(
     }
     let dest = env.mem.bytes_at_mut(buffer, buffer_size);
     let src_len = if include_null_terminator {
-        src_bytes.len() + 1
+        src_bytes.len() + null_size
     } else {
         src_bytes.len()
     };
@@ -2558,7 +2592,7 @@ pub fn get_bytes_buffer_inner(
     }
 
     let iter: Box<dyn Iterator<Item = &u8>> = if include_null_terminator {
-        Box::new(src_bytes.iter().chain(b"\0".iter()))
+        Box::new(src_bytes.iter().chain(&[0u8; 4][..null_size]))
     } else {
         Box::new(src_bytes.iter())
     };
