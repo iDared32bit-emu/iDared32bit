@@ -402,6 +402,7 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let mut view_touches: HashMap<id, id> = HashMap::new();
     // Touches a scroll view took from its content: (touch, from, to).
     let mut taken = Vec::new();
+    let mut released = Vec::new();
 
     for (finger_id, coords) in map {
         let Some(&touch) = env
@@ -445,7 +446,13 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
                 taken.push((touch, view, scroll_view));
                 scroll_view
             }
-            None => view,
+            None => {
+                // The scroll view won't drag: the content gets it now.
+                if touch_delayed(env, touch) && moved_far(env, touch) {
+                    released.push(touch);
+                }
+                view
+            }
         };
         if let Entry::Vacant(e) = view_touches.entry(view) {
             let touches: id = msg_class![env; NSMutableSet set];
@@ -470,6 +477,9 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let event = ui_event::new_event(env, all_touches);
     autorelease(env, event);
 
+    for touch in released {
+        begin_delayed(env, touch, event);
+    }
     for (touch, from, to) in taken {
         let set: id = msg_class![env; NSSet setWithObject:touch];
         if !touch_delayed(env, touch) {
@@ -683,28 +693,43 @@ pub fn handle_delayed_touches(env: &mut Environment) -> Option<Instant> {
     next_due.map(|due| Instant::now() + Duration::from_secs_f64(due - now))
 }
 
+/// The touch has moved far enough for a scroll view to decide on it.
+fn moved_far(env: &Environment, touch: id) -> bool {
+    let host = env.objc.borrow::<UITouchHostObject>(touch);
+    let (location, began_location) = (host.location, host.began.0);
+    (location.x - began_location.x).abs() >= SCROLL_HYSTERESIS
+        || (location.y - began_location.y).abs() >= SCROLL_HYSTERESIS
+}
+
 /// The scroll view that takes a moving touch from `view`, its content, as
 /// on iOS: once it moves far enough along a direction the scroll view can
 /// scroll, while the touch is held back from the content, or else if the
 /// scroll view may cancel the content's touches.
 fn scroll_view_taking(env: &mut Environment, touch: id, view: id) -> Option<id> {
-    let &UITouchHostObject {
-        location,
-        began: (began_location, _),
-        delayed,
-        ..
-    } = env.objc.borrow(touch);
-    let (dx, dy) = (
-        (location.x - began_location.x).abs(),
-        (location.y - began_location.y).abs(),
-    );
-    if dx < SCROLL_HYSTERESIS && dy < SCROLL_HYSTERESIS {
+    if !moved_far(env, touch) {
         return None;
     }
     let scroll_view = enclosing_scroll_view(env, view);
     if scroll_view == nil {
         return None;
     }
+    // In the scroll view's own space, as the window may be rotated.
+    let &UITouchHostObject {
+        location,
+        began: (began_location, _),
+        delayed,
+        window,
+        ..
+    } = env.objc.borrow(touch);
+    let [location, began_location] = [location, began_location].map(|point| {
+        let point: CGPoint = msg![env; window convertPoint:point fromWindow:nil];
+        let point: CGPoint = msg![env; scroll_view convertPoint:point fromView:window];
+        point
+    });
+    let (dx, dy) = (
+        (location.x - began_location.x).abs(),
+        (location.y - began_location.y).abs(),
+    );
     let bounds: CGRect = msg![env; scroll_view bounds];
     let content_size: CGSize = msg![env; scroll_view contentSize];
     let scrolls = (dy >= SCROLL_HYSTERESIS && content_size.height > bounds.size.height)
