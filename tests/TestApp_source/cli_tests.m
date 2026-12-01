@@ -4795,6 +4795,25 @@ int test_CFStringCreateWithCharacters() {
   return 0;
 }
 
+int test_sbrk() {
+  char *start = sbrk(0);
+  if (start == (char *)-1)
+    return -1;
+  char *p = sbrk(100);
+  if (p != start || sbrk(0) != start + 100)
+    return -2;
+  p[99] = 1;
+  // Darwin's break never shrinks.
+  if (sbrk(-50) != start + 100)
+    return -3;
+  errno = 0;
+  if (sbrk(64 * 1024 * 1024) != (void *)-1 || errno != ENOMEM)
+    return -4;
+  if (sbrk(0) != start + 100)
+    return -5;
+  return 0;
+}
+
 int test_strcspn() {
   size_t res = strcspn("abcdef", "abcd");
   if (res != 0) {
@@ -9870,6 +9889,7 @@ struct {
     FUNC_DEF(test_CFStringFind),
     FUNC_DEF(test_CFStringCreateWithCharacters),
     FUNC_DEF(test_strcspn),
+    FUNC_DEF(test_sbrk),
     FUNC_DEF(test_mbstowcs),
     FUNC_DEF(test_CFMutableString),
     FUNC_DEF(test_fwrite),

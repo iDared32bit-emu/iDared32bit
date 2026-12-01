@@ -7,15 +7,21 @@
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::fs::GuestPath;
-use crate::libc::errno::{set_errno, EACCES, EINVAL, ENOENT, EROFS};
+use crate::libc::errno::{set_errno, EACCES, EINVAL, ENOENT, ENOMEM, EROFS};
 use crate::libc::posix_io::{FileDescriptor, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
 use crate::libc::pthread::thread::testcancel;
-use crate::mem::{ConstPtr, GuestISize, GuestUSize, MutPtr, PAGE_SIZE};
+use crate::mem::{ConstPtr, GuestISize, GuestUSize, MutPtr, MutVoidPtr, Ptr, PAGE_SIZE};
 use crate::Environment;
 use std::time::Duration;
 
 #[allow(non_camel_case_types)]
 type useconds_t = u32;
+
+#[derive(Default)]
+pub struct State {
+    /// `sbrk`'s region: the current break and the bytes left after it.
+    sbrk: Option<(GuestUSize, GuestUSize)>,
+}
 
 const F_OK: i32 = 0; // file existence
 const X_OK: i32 = 1; // execute/search permission
@@ -145,6 +151,31 @@ fn gethostname(env: &mut Environment, name: MutPtr<u8>, namelen: GuestUSize) -> 
     0 // Success
 }
 
+/// Darwin has no real program break: `sbrk` hands out a 4 MiB region,
+/// reserved on first use. It never shrinks, so a zero or negative
+/// increment just gives the current break.
+fn sbrk(env: &mut Environment, increment: i32) -> MutVoidPtr {
+    const REGION_SIZE: GuestUSize = 4 * 1024 * 1024;
+    let (brk, left) = match env.libc_state.unistd.sbrk {
+        Some(region) => region,
+        None => match env.mem.vm_alloc(None, REGION_SIZE) {
+            Ok(start) => (start.to_bits(), REGION_SIZE),
+            Err(_) => {
+                set_errno(env, ENOMEM);
+                return Ptr::from_bits(GuestUSize::MAX);
+            }
+        },
+    };
+    env.libc_state.unistd.sbrk = Some((brk, left));
+    let increment = increment.max(0) as GuestUSize;
+    if increment > left {
+        set_errno(env, ENOMEM);
+        return Ptr::from_bits(GuestUSize::MAX);
+    }
+    env.libc_state.unistd.sbrk = Some((brk + increment, left - increment));
+    Ptr::from_bits(brk)
+}
+
 fn getpagesize(_env: &mut Environment) -> i32 {
     PAGE_SIZE.try_into().unwrap()
 }
@@ -192,6 +223,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(unlink(_)),
     export_c_func!(gethostname(_, _)),
     export_c_func!(getpagesize()),
+    export_c_func!(sbrk(_)),
     export_c_func!(getgid()),
     export_c_func!(readlink(_, _, _)),
     export_c_func!(getdtablesize()),
