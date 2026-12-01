@@ -320,20 +320,13 @@ fn UIImageWriteToSavedPhotosAlbum(
 /// Helper function to simplify UIImageWriteToSavedPhotosAlbum
 /// Allows several failure points to do an early return
 fn write_to_saved_photos_album_inner(env: &mut Environment, cg_image: CGImageRef) {
-    let (w, h, rgba, stride) = {
-        let img = cg_image::borrow_image(&env.objc, cg_image);
-        let (w_u32, h_u32) = img.dimensions();
-        let stride = w_u32 as usize * 4;
-        let rgba = img.pixels().to_vec();
-        (w_u32 as i32, h_u32 as i32, rgba, stride as i32)
-    };
+    cg_image::refresh(env, cg_image);
+    let img = cg_image::borrow_image(&env.objc, cg_image);
+    let (w, h) = img.dimensions();
+    // Straight alpha, as image files have it.
+    let png_data = img.to_png_straight();
 
-    let mut png_data: Vec<u8> = Vec::new();
-    let ctx_ptr: *mut std::ffi::c_void = (&mut png_data as *mut Vec<u8>).cast();
-
-    let ok = crate::image::write_png(ctx_ptr, w, h, &rgba, stride);
-
-    if ok == 0 {
+    if png_data.is_empty() {
         log!("Warning: UIImageWriteToSavedPhotosAlbum: stb_image_write failed to encode PNG");
         return;
     }
