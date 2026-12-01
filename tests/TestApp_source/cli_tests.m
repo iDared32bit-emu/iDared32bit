@@ -992,6 +992,11 @@ int test_NSNumber_objCType() {
 }
 @end
 
+int test_NSDate_before_1970() {
+  NSDate *date = [NSDate dateWithTimeIntervalSince1970:-86400.5];
+  return [date timeIntervalSince1970] == -86400.5 ? 0 : -1;
+}
+
 // Views are told when they move, once per move, and so is the superview.
 int test_UIView_move_notifications() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10049,6 +10054,7 @@ struct {
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
+    FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
     FUNC_DEF(test_NSClassFromString),

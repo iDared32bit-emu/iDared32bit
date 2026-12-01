@@ -526,7 +526,9 @@ SEL NSSelectorFromString(NSString *);
 + (instancetype)distantFuture;
 + (instancetype)dateWithTimeIntervalSinceNow:(NSTimeInterval)secs;
 + (instancetype)dateWithTimeIntervalSinceReferenceDate:(NSTimeInterval)secs;
++ (instancetype)dateWithTimeIntervalSince1970:(NSTimeInterval)secs;
 - (NSTimeInterval)timeIntervalSinceReferenceDate;
+- (NSTimeInterval)timeIntervalSince1970;
 @end
 
 @interface NSTimeZone : NSObject
