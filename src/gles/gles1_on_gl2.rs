@@ -1122,11 +1122,9 @@ impl GLES for GLES1OnGL2<'_> {
         .contains(&target));
         if mode == 0x0 {
             log_dbg!("Tolerating glHint({:#x}, {:#x})", target, mode);
-        } else {
-            assert!(
-                [gl21::FASTEST, gl21::NICEST, gl21::DONT_CARE].contains(&mode),
-                "Unexpected mode in glHint({target:#x}, {mode:#x})"
-            );
+        } else if ![gl21::FASTEST, gl21::NICEST, gl21::DONT_CARE].contains(&mode) {
+            // As on iOS, the host gives GL_INVALID_ENUM.
+            log!("glHint({:#x}, {:#x}): not a hint mode", target, mode);
         }
         gl21::Hint(target, mode);
     }
