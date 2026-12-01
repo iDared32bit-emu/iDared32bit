@@ -796,7 +796,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())insertSubview:(id)view atIndex:(NSInteger)index {
-    assert!(view != nil);
+    // Like addSubview:, nil is ignored, as on iOS.
+    if view == nil {
+        log_dbg!("Tolerating [(UIView*){:?} insertSubview:nil atIndex:]", this);
+        return;
+    }
     let moving = will_move(env, this, view);
     retain(env, view);
     () = msg![env; view _touchHLE_removeFromSuperview];
@@ -823,6 +827,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())insertSubview:(id)view belowSubview:(id)sibling {
+    if view == nil {
+        log_dbg!("Tolerating [(UIView*){:?} insertSubview:nil belowSubview:]", this);
+        return;
+    }
     let moving = will_move(env, this, view);
     retain(env, view);
     () = msg![env; view _touchHLE_removeFromSuperview];
@@ -849,6 +857,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())insertSubview:(id)view aboveSubview:(id)sibling {
+    if view == nil {
+        log_dbg!("Tolerating [(UIView*){:?} insertSubview:nil aboveSubview:]", this);
+        return;
+    }
     let moving = will_move(env, this, view);
     retain(env, view);
     () = msg![env; view _touchHLE_removeFromSuperview];
