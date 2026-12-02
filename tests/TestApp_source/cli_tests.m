@@ -3153,6 +3153,10 @@ int test_pthread_mutex_normal() {
   if (pthread_join(p, NULL) != 0)
     return -7;
 
+  // Unlocking it again, while unlocked, succeeds too.
+  if (pthread_mutex_unlock(&normal_mutex) != 0)
+    return -10;
+
   if (pthread_mutex_destroy(&normal_mutex) != 0)
     return -8;
 
