@@ -1144,6 +1144,21 @@ typedef enum {
 - (CGImageRef)CGImage;
 - (void)drawAtPoint:(CGPoint)point;
 @end
+@interface UIFont : NSObject
++ (UIFont *)systemFontOfSize:(CGFloat)size;
+- (CGFloat)lineHeight;
+@end
+
+@interface NSString (UIStringDrawing)
+- (CGSize)sizeWithFont:(UIFont *)font;
+- (CGSize)drawAtPoint:(CGPoint)point
+              forWidth:(CGFloat)width
+              withFont:(UIFont *)font
+              fontSize:(CGFloat)fontSize
+         lineBreakMode:(NSInteger)lineBreakMode
+    baselineAdjustment:(NSInteger)baselineAdjustment;
+@end
+
 @interface UIImageView : UIView
 - (void)setImage:(UIImage *)image;
 @end

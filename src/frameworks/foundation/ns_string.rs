@@ -1466,6 +1466,40 @@ pub const CLASSES: ClassExports = objc_classes! {
     ui_font::draw_at_point(env, font, &text, point, Some((width, line_break_mode)))
 }
 
+- (CGSize)drawAtPoint:(CGPoint)point
+             forWidth:(CGFloat)width
+             withFont:(id)font // UIFont*
+             fontSize:(CGFloat)font_size
+        lineBreakMode:(UILineBreakMode)line_break_mode
+   baselineAdjustment:(NSInteger)baseline_adjustment { // UIBaselineAdjustment
+    // The text is drawn smaller, then moved so its baselines (0) or
+    // centres (1) line up with the full-size font's; 2 is none (top).
+    let small_font: id = msg![env; font fontWithSize:font_size];
+    let offset: CGFloat = match baseline_adjustment {
+        0 => {
+            let full: CGFloat = msg![env; font ascender];
+            let small: CGFloat = msg![env; small_font ascender];
+            full - small
+        }
+        1 => {
+            let height = |env: &mut Environment, font: id| -> CGFloat {
+                let ascender: CGFloat = msg![env; font ascender];
+                let descender: CGFloat = msg![env; font descender];
+                ascender - descender
+            };
+            (height(env, font) - height(env, small_font)) / 2.0
+        }
+        _ => 0.0,
+    };
+    let point = CGPoint {
+        x: point.x,
+        y: point.y + offset,
+    };
+    // TODO: avoid copy
+    let text = to_rust_string(env, this);
+    ui_font::draw_at_point(env, small_font, &text, point, Some((width, line_break_mode)))
+}
+
 - (CGSize)drawInRect:(CGRect)rect
             withFont:(id)font { // UIFont*
     msg![env; this drawInRect:rect

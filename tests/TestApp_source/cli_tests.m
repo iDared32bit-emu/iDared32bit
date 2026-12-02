@@ -7974,6 +7974,52 @@ static int top_is_red(UIImage *image) {
   return res;
 }
 
+// The first row from the top with any ink, in a 60x60 image.
+static int first_inked_row(UIImage *image) {
+  CFDataRef data =
+      CGDataProviderCopyData(CGImageGetDataProvider([image CGImage]));
+  const uint8_t *p = CFDataGetBytePtr(data);
+  int row = -1;
+  for (int y = 0; y < 60 && row < 0; y++) {
+    for (int x = 0; x < 60; x++) {
+      if (p[(y * 60 + x) * 4 + 3] != 0)
+        row = y;
+    }
+  }
+  CFRelease(data);
+  return row;
+}
+
+static int draw_small_X(NSInteger adjustment, CGSize *size) {
+  NSString *s = [NSString stringWithUTF8String:"X"];
+  UIGraphicsBeginImageContext(CGSizeMake(60, 60));
+  CGContextSetRGBFillColor(UIGraphicsGetCurrentContext(), 0, 0, 0, 1);
+  *size = [s drawAtPoint:CGPointMake(0, 0)
+                forWidth:60
+                withFont:[UIFont systemFontOfSize:40]
+                fontSize:10
+           lineBreakMode:0
+      baselineAdjustment:adjustment];
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  return first_inked_row(image);
+}
+
+int test_NSString_drawAtPoint_baselineAdjustment() {
+  CGSize size;
+  int none = draw_small_X(2, &size);
+  // It's measured with the smaller font.
+  CGSize small = [[NSString stringWithUTF8String:"X"]
+      sizeWithFont:[UIFont systemFontOfSize:10]];
+  if (size.height != small.height)
+    return -1;
+  int centers = draw_small_X(1, &size);
+  int baselines = draw_small_X(0, &size);
+  if (none < 0 || !(none < centers && centers < baselines))
+    return -2;
+  return 0;
+}
+
 int test_UIImage_drawAtPoint() {
   // Red on top, blue below.
   UIGraphicsBeginImageContext(CGSizeMake(1, 2));
@@ -10395,6 +10441,7 @@ struct {
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_UIImage_drawAtPoint),
+    FUNC_DEF(test_NSString_drawAtPoint_baselineAdjustment),
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
