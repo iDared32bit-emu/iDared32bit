@@ -1230,15 +1230,17 @@ int test_CALayer_drawInContext() {
 @interface CountingLayer : CALayer {
 @public
   int draws;
+  CGRect clip;
 }
 @end
 @implementation CountingLayer
 - (void)drawInContext:(CGContextRef)ctx {
   draws++;
+  clip = CGContextGetClipBoundingBox(ctx);
 }
 @end
 
-// Marking part of a layer redraws it once.
+// Marking part of a layer redraws it once, then only that part.
 int test_CALayer_setNeedsDisplayInRect() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   CountingLayer *layer = [[CountingLayer new] autorelease];
@@ -1247,6 +1249,16 @@ int test_CALayer_setNeedsDisplayInRect() {
   [layer displayIfNeeded];
   [layer displayIfNeeded];
   int res = layer->draws == 1 ? 0 : -1;
+  // The first drawing is whole, as there was nothing to keep.
+  if (!CGRectEqualToRect(layer->clip, CGRectMake(0, 0, 4, 4))) {
+    res = -2;
+  }
+  [layer setNeedsDisplayInRect:CGRectMake(1, 1, 1, 1)];
+  [layer setNeedsDisplayInRect:CGRectMake(2, 2, 1, 1)];
+  [layer displayIfNeeded];
+  if (!CGRectEqualToRect(layer->clip, CGRectMake(1, 1, 2, 2))) {
+    res = -3;
+  }
   [pool drain];
   return res;
 }

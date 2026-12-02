@@ -58,6 +58,10 @@ pub(super) struct CALayerHostObject {
     pub(super) background_color: Option<CGColorHostObject>,
     pub(super) corner_radius: CGFloat,
     pub(super) needs_display: bool,
+    /// What `setNeedsDisplayInRect:` marked, `None` for the whole layer.
+    needs_display_rect: Option<CGRect>,
+    /// The part being redrawn while `display` draws.
+    drawing_rect: Option<CGRect>,
     pub(super) needs_layout: bool,
     pub(super) needs_display_on_bounds_change: bool,
     /// `CGImageRef*`
@@ -366,6 +370,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         background_color: None, // transparency
         corner_radius: 0.0,
         needs_display: false,
+        needs_display_rect: None,
+        drawing_rect: None,
         needs_layout: false,
         needs_display_on_bounds_change: false,
         contents: nil,
@@ -752,7 +758,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<CALayerHostObject>(this).needs_display
 }
 - (())setNeedsDisplay {
-    env.objc.borrow_mut::<CALayerHostObject>(this).needs_display = true;
+    let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
+    host_obj.needs_display = true;
+    host_obj.needs_display_rect = None;
 }
 
 - (bool)needsLayout {
@@ -785,9 +793,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<CALayerHostObject>(this).needs_display_on_bounds_change = value;
 }
 
-// Layers are always redrawn whole, so this marks all of it.
-- (())setNeedsDisplayInRect:(CGRect)_rect {
-    () = msg![env; this setNeedsDisplay];
+// Only this part is cleared and redrawn; the rest keeps its pixels.
+- (())setNeedsDisplayInRect:(CGRect)rect {
+    let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
+    host_obj.needs_display_rect = match host_obj.needs_display_rect {
+        _ if !host_obj.needs_display => Some(rect),
+        Some(old) => Some(rect_union(old, rect)),
+        None => None,
+    };
+    host_obj.needs_display = true;
 }
 - (())displayIfNeeded {
     let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
@@ -821,12 +835,14 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     let &mut CALayerHostObject {
         cg_context,
+        ref mut needs_display_rect,
         ref mut gles_texture_is_up_to_date,
         bounds: CGRect { origin, size },
         ..
     } = env.objc.borrow_mut(this);
 
     *gles_texture_is_up_to_date = false;
+    let dirty = needs_display_rect.take();
 
     // The app picker draws at the screen's real resolution, so its text is
     // sharp. For apps this is 1.
@@ -869,9 +885,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     let ctm = CGContextGetCTM(env, cg_context);
     CGContextScaleCTM(env, cg_context, scale, scale);
     CGContextTranslateCTM(env, cg_context, -origin.x, -origin.y);
+    // A new context has nothing to keep, so it's drawn whole.
+    let rect = dirty.filter(|_| !need_new_context);
+    CGContextSaveGState(env, cg_context);
+    if let Some(rect) = rect {
+        CGContextClipToRect(env, cg_context, rect);
+    }
     // TODO: move clearing to UIKit (clearsContextBeforeDrawing)?
-    CGContextClearRect(env, cg_context, CGRect { origin, size });
+    CGContextClearRect(env, cg_context, rect.unwrap_or(CGRect { origin, size }));
+    env.objc.borrow_mut::<CALayerHostObject>(this).drawing_rect = rect;
     () = msg![env; this drawInContext:cg_context];
+    env.objc.borrow_mut::<CALayerHostObject>(this).drawing_rect = None;
+    CGContextRestoreGState(env, cg_context);
     set_ctm(env, cg_context, ctm);
 }
 
@@ -1217,4 +1242,23 @@ fn is_implicit_animation_enabled(env: &mut Environment, layer: id) -> bool {
     let delegate_is_uiview: bool = msg![env; delegate isKindOfClass:uiview_class];
     let ui_view = &env.framework_state.uikit.ui_view;
     !delegate_is_uiview || (ui_view.animation_block_count > 0 && !ui_view.animations_disabled)
+}
+
+fn rect_union(a: CGRect, b: CGRect) -> CGRect {
+    let x = a.origin.x.min(b.origin.x);
+    let y = a.origin.y.min(b.origin.y);
+    let right = (a.origin.x + a.size.width).max(b.origin.x + b.size.width);
+    let bottom = (a.origin.y + a.size.height).max(b.origin.y + b.size.height);
+    CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize {
+            width: right - x,
+            height: bottom - y,
+        },
+    }
+}
+
+/// The part of `layer` being redrawn, if `display` isn't drawing it whole.
+pub fn drawing_rect(env: &Environment, layer: id) -> Option<CGRect> {
+    env.objc.borrow::<CALayerHostObject>(layer).drawing_rect
 }

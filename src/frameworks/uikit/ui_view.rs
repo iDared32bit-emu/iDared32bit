@@ -31,7 +31,9 @@ use crate::frameworks::core_animation::ca_animation::{
     kCATransitionFromTop, kCATransitionMoveIn, kCATransitionOglFlip, kCATransitionReveal,
     CAMediaTimingFillMode,
 };
-use crate::frameworks::core_animation::ca_layer::{set_contents_gravity, ContentsGravity};
+use crate::frameworks::core_animation::ca_layer::{
+    drawing_rect, set_contents_gravity, ContentsGravity,
+};
 use crate::frameworks::core_animation::ca_media_timing_function::{
     kCAMediaTimingFunctionEaseIn, kCAMediaTimingFunctionEaseInEaseOut,
     kCAMediaTimingFunctionEaseOut, kCAMediaTimingFunctionLinear,
@@ -1122,33 +1124,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; layer setBackgroundColor:color]
 }
 
-// Views are always redrawn whole, so this marks all of it.
-- (())setNeedsDisplayInRect:(CGRect)_rect {
-    () = msg![env; this setNeedsDisplay];
+- (())setNeedsDisplayInRect:(CGRect)rect {
+    if draws_itself(env, this) {
+        let layer = env.objc.borrow::<UIViewHostObject>(this).layer;
+        msg![env; layer setNeedsDisplayInRect:rect]
+    }
 }
 - (())setNeedsDisplay {
-    // UIView has a method called drawRect: that subclasses override if they
-    // need custom drawing. touchHLE's UIView (a CALayerDelegate) provides
-    // an implementation of drawLayer:inContext: that calls drawRect:.
-    // This maintains a clean separation of UIView and CALayer.
-    //
-    // To avoid wasting space and time on unnecessary bitmaps and drawing,
-    // let's optimize here by only marking the layer as needing display if
-    // the UIView's subclass overrides drawRect: or drawLayer:inContext:.
-    let this_class = ObjC::read_isa(this, &env.mem);
-
-    let ui_view_class = env.objc.get_known_class("UIView", &mut env.mem);
-
-    let draw_layer_sel = env.objc.lookup_selector("drawLayer:inContext:").unwrap();
-    let draw_rect_sel = env.objc.lookup_selector("drawRect:").unwrap();
-
-    if env
-        .objc
-        .class_overrides_method_of_superclass(this_class, draw_rect_sel, ui_view_class)
-        || env
-            .objc
-            .class_overrides_method_of_superclass(this_class, draw_layer_sel, ui_view_class)
-    {
+    if draws_itself(env, this) {
         let layer = env.objc.borrow::<UIViewHostObject>(this).layer;
         msg![env; layer setNeedsDisplay]
     }
@@ -1227,6 +1210,7 @@ pub const CLASSES: ClassExports = objc_classes! {
       inContext:(CGContextRef)context {
     let mut bounds: CGRect = msg![env; layer bounds];
     bounds.origin = CGPoint { x: 0.0, y: 0.0 }; // FIXME: not tested
+    let bounds = drawing_rect(env, layer).unwrap_or(bounds);
     if env.objc.borrow::<UIViewHostObject>(this).clears_context_before_drawing {
         CGContextClearRect(env, context, bounds);
     }
@@ -1644,4 +1628,28 @@ fn autoresize_axis(
         }
     };
     (pos + share(0), (size + share(1)).max(0.0))
+}
+
+/// Whether this view's class overrides `drawRect:` or `drawLayer:inContext:`.
+fn draws_itself(env: &mut Environment, this: id) -> bool {
+    // UIView has a method called drawRect: that subclasses override if they
+    // need custom drawing. touchHLE's UIView (a CALayerDelegate) provides
+    // an implementation of drawLayer:inContext: that calls drawRect:.
+    // This maintains a clean separation of UIView and CALayer.
+    //
+    // To avoid wasting space and time on unnecessary bitmaps and drawing,
+    // let's optimize here by only marking the layer as needing display if
+    // the UIView's subclass overrides drawRect: or drawLayer:inContext:.
+    let this_class = ObjC::read_isa(this, &env.mem);
+
+    let ui_view_class = env.objc.get_known_class("UIView", &mut env.mem);
+
+    let draw_layer_sel = env.objc.lookup_selector("drawLayer:inContext:").unwrap();
+    let draw_rect_sel = env.objc.lookup_selector("drawRect:").unwrap();
+
+    env.objc
+        .class_overrides_method_of_superclass(this_class, draw_rect_sel, ui_view_class)
+        || env
+            .objc
+            .class_overrides_method_of_superclass(this_class, draw_layer_sel, ui_view_class)
 }
