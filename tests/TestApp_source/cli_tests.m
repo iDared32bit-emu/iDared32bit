@@ -1984,6 +1984,15 @@ int test_sscanf() {
   matched = sscanf("abc123", "%3s%d", str, &a);
   if (!(matched == 2 && strcmp(str, "abc") == 0 && a == 123))
     return -100;
+  // %ld and %lu are 32-bit; %lld and %qd are 64-bit
+  long l;
+  unsigned long ul;
+  long long ll, q;
+  matched = sscanf("-7 8 -5000000000 6000000000", "%ld %lu %lld %qd", &l, &ul,
+                   &ll, &q);
+  if (!(matched == 4 && l == -7 && ul == 8 && ll == -5000000000LL &&
+        q == 6000000000LL))
+    return -101;
   return 0;
 }
 

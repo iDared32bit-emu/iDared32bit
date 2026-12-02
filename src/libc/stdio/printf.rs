@@ -1069,9 +1069,14 @@ where
                                 let c_short_ptr: ConstPtr<i16> = args.next(env);
                                 env.mem.write(c_short_ptr.cast_mut(), val as i16);
                             }
-                            None => {
+                            // long is 32-bit here.
+                            None | Some("l") => {
                                 let c_int_ptr: ConstPtr<i32> = args.next(env);
                                 env.mem.write(c_int_ptr.cast_mut(), val as i32);
+                            }
+                            Some("ll") => {
+                                let c_i64_ptr: ConstPtr<i64> = args.next(env);
+                                env.mem.write(c_i64_ptr.cast_mut(), val);
                             }
                             _ => unimplemented!("length_modifier {:?}", length_modifier),
                         }
@@ -1140,7 +1145,7 @@ where
                                 let c_short_ptr: ConstPtr<u16> = args.next(env);
                                 env.mem.write(c_short_ptr.cast_mut(), val as u16);
                             }
-                            None => {
+                            None | Some("l") => {
                                 let c_u32_ptr: ConstPtr<u32> = args.next(env);
                                 env.mem.write(c_u32_ptr.cast_mut(), val as u32);
                             }
