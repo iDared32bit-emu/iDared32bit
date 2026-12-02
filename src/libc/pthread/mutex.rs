@@ -8,7 +8,7 @@
 //! See [crate::environment::mutex] for the internal implementation.
 #![allow(rustdoc::broken_intra_doc_links)] // https://github.com/rust-lang/rust/issues/83049
 
-use crate::dyld::{export_c_func, FunctionExports};
+use crate::dyld::{export_c_func, export_c_func_aliased, FunctionExports};
 use crate::libc::errno::{EBUSY, EINVAL};
 use crate::mem::{ConstPtr, MutPtr, Ptr, SafeRead};
 use crate::{Environment, MutexId, PTHREAD_MUTEX_DEFAULT};
@@ -194,6 +194,20 @@ pub fn pthread_mutex_unlock(env: &mut Environment, mutex: MutPtr<pthread_mutex_t
     env.unlock_mutex(mutex_id).err().unwrap_or(0)
 }
 
+/// The app's `pthread_mutex_unlock`. iPhone OS's mutexes were fair
+/// (`PTHREAD_MUTEX_POLICY_FAIRSHARE_NP`): a waiting thread takes the mutex
+/// before the unlocking one can lock it again.
+fn pthread_mutex_unlock_fair(env: &mut Environment, mutex: MutPtr<pthread_mutex_t>) -> i32 {
+    match check_or_register_mutex(env, mutex) {
+        Ok(_) => {}
+        Err(e) => {
+            return e;
+        }
+    };
+    let mutex_id = env.mem.read(mutex).mutex_id;
+    env.unlock_mutex_and_yield(mutex_id).err().unwrap_or(0)
+}
+
 pub fn pthread_mutex_destroy(env: &mut Environment, mutex: MutPtr<pthread_mutex_t>) -> i32 {
     match check_or_register_mutex(env, mutex) {
         Ok(_) => {}
@@ -220,6 +234,6 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_mutex_init(_, _)),
     export_c_func!(pthread_mutex_lock(_)),
     export_c_func!(pthread_mutex_trylock(_)),
-    export_c_func!(pthread_mutex_unlock(_)),
+    export_c_func_aliased!("pthread_mutex_unlock", pthread_mutex_unlock_fair(_)),
     export_c_func!(pthread_mutex_destroy(_)),
 ];
