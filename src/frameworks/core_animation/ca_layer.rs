@@ -288,9 +288,15 @@ fn render_layer(env: &mut Environment, layer: id, context: CGContextRef, is_root
         CGContextSetRGBFillColor(env, context, r, g, b, a);
         CGContextFillRect(env, context, bounds);
     }
-    if contents != nil {
+    // Drawn pictures are kept top row first, like images.
+    let drawn = (contents == nil && presented.is_none())
+        .then_some(cg_context)
+        .flatten()
+        .map(|cg_context| CGBitmapContextCreateImage(env, cg_context));
+    if contents != nil || drawn.is_some() {
         // Upright images, turned over to draw the right way up.
-        let image = cg_image::borrow_image(&env.objc, contents);
+        let image_ref = drawn.unwrap_or(contents);
+        let image = cg_image::borrow_image(&env.objc, image_ref);
         let (w, h) = image.dimensions();
         let size = CGSize {
             width: w as CGFloat,
@@ -307,19 +313,16 @@ fn render_layer(env: &mut Environment, layer: id, context: CGContextRef, is_root
             },
             size: rect.size,
         };
-        CGContextDrawImage(env, context, rect, contents);
+        CGContextDrawImage(env, context, rect, image_ref);
         CGContextRestoreGState(env, context);
-    } else {
-        // Drawn and GL pictures are kept bottom-up, so need no turning.
-        let image = if let Some(image) = presented {
-            Some(cg_image::from_image(env, image))
-        } else {
-            cg_context.map(|cg_context| CGBitmapContextCreateImage(env, cg_context))
-        };
-        if let Some(image) = image {
-            CGContextDrawImage(env, context, bounds, image);
-            CGImageRelease(env, image);
+        if let Some(drawn) = drawn {
+            CGImageRelease(env, drawn);
         }
+    } else if let Some(image) = presented {
+        // GL pictures are kept bottom-up, so need no turning.
+        let image = cg_image::from_image(env, image);
+        CGContextDrawImage(env, context, bounds, image);
+        CGImageRelease(env, image);
     }
     let mut sublayers = env
         .objc
@@ -856,6 +859,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             color_space,
             kCGImageByteOrder32Big | kCGImageAlphaPremultipliedLast
         );
+        crate::frameworks::core_graphics::cg_bitmap_context::set_top_row_first(&mut env.objc, cg_context);
         env.objc.borrow_mut::<CALayerHostObject>(this).cg_context = Some(cg_context);
         cg_context
     } else {

@@ -973,7 +973,10 @@ unsafe fn composite_layer_recursive(
 
         // Normal images will have top-to-bottom row order, but OpenGL ES
         // expects bottom-to-top, so flip the UVs in that case.
-        let tex_coords: [f32; 8] = if host_obj.contents != nil {
+        // Drawn pictures are kept top row first too.
+        let top_row_first = host_obj.contents != nil
+            || (host_obj.presented_pixels.is_none() && host_obj.cg_context.is_some());
+        let tex_coords: [f32; 8] = if top_row_first {
             let (v_top, v_bottom) = (top * v_max, bottom * v_max);
             [u0, v_bottom, u0, v_top, u1, v_bottom, u1, v_top]
         } else {

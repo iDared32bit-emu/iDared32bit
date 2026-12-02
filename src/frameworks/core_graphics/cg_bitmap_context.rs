@@ -44,6 +44,8 @@ pub(super) struct CGBitmapContextData {
     color_space: &'static str,
     alpha_info: CGImageAlphaInfo,
     byte_order: CGImageByteOrderInfo,
+    /// Rows in memory from y = 0 down, as UIKit's flipped contexts keep them.
+    top_row_first: bool,
 }
 
 pub fn CGBitmapContextCreate(
@@ -93,6 +95,7 @@ pub fn CGBitmapContextCreate(
             color_space,
             alpha_info: bitmap_info & kCGBitmapAlphaInfoMask,
             byte_order: bitmap_info & kCGBitmapByteOrderMask,
+            top_row_first: false,
         }),
         // TODO: is this the correct default?
         rgb_fill_color: (0.0, 0.0, 0.0, 0.0),
@@ -446,7 +449,11 @@ fn put_pixel(
 
     // CG's co-ordinate system puts the origin in the bottom-left corner, but it
     // *seems* like the rows are nonetheless in top-to-bottom order?
-    let y = data.height - 1 - y;
+    let y = if data.top_row_first {
+        y
+    } else {
+        data.height - 1 - y
+    };
 
     let pixel_size = bytes_per_pixel(data);
     let first_component_idx = (y * data.bytes_per_row + x * pixel_size) as usize;
@@ -709,6 +716,7 @@ fn test_iter_transformed_pixels() {
                 color_space: "kCGColorSpaceGenericRGB",
                 alpha_info: 0,
                 byte_order: kCGImageByteOrderDefault,
+                top_row_first: false,
             },
             rgb_fill_color: (0.0, 0.0, 0.0, 0.0),
             blend_mode: kCGBlendModeNormal,
@@ -874,6 +882,15 @@ pub(super) fn draw_image(
     //  ),
     //  &drawer.pixels
     //);
+}
+
+/// Keeps the context's rows from y = 0 down in memory. A layer's drawing
+/// is in UIKit's co-ordinates, so this lays its memory out as iOS does, top
+/// row first, for games that write the pixels themselves.
+pub fn set_top_row_first(objc: &mut ObjC, context: CGContextRef) {
+    let host_obj = objc.borrow_mut::<CGContextHostObject>(context);
+    let CGContextSubclass::CGBitmapContext(ref mut bitmap_data) = host_obj.subclass;
+    bitmap_data.top_row_first = true;
 }
 
 #[allow(rustdoc::broken_intra_doc_links)] // https://github.com/rust-lang/rust/issues/83049
