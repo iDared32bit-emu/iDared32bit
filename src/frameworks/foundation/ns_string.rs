@@ -74,6 +74,7 @@ const C_STRING_FRIENDLY_ENCODINGS: &[NSStringEncoding] = &[
     NSMacOSRomanStringEncoding,
     NSISOLatin1StringEncoding,
     NSDOSKoreanStringEncoding,
+    NSShiftJISStringEncoding,
 ];
 
 pub const NSMaximumStringLength: NSUInteger = (i32::MAX - 1) as _;

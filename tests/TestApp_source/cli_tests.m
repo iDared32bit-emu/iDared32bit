@@ -8583,6 +8583,16 @@ int test_NSString_initWithData_nil() {
   return res;
 }
 
+int test_NSString_initWithCString_ShiftJIS() {
+  // "a" then HIRAGANA LETTER A (U+3042) in Shift-JIS.
+  NSString *str = [[NSString alloc] initWithCString:"a\x82\xa0" encoding:8];
+  int res = 0;
+  if (str == nil || [str length] != 2 || [str characterAtIndex:1] != 0x3042)
+    res = -1;
+  [str release];
+  return res;
+}
+
 int test_CGFontCreateWithFontName() {
   NSString *name = [NSString stringWithUTF8String:"Helvetica-Bold"];
   CGFontRef font = CGFontCreateWithFontName((CFStringRef)name);
@@ -10482,6 +10492,7 @@ struct {
     FUNC_DEF(test_asctime),
     FUNC_DEF(test_CGFontCreateWithFontName),
     FUNC_DEF(test_NSString_initWithData_nil),
+    FUNC_DEF(test_NSString_initWithCString_ShiftJIS),
     FUNC_DEF(test_strftime),
     FUNC_DEF(test_wcsftime),
     FUNC_DEF(test_RespondsToSelector),
