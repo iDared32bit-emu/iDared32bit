@@ -5029,6 +5029,24 @@ int test_OSAtomic_bits_and_spin_lock() {
   return 0;
 }
 
+int test_CFHostStartInfoResolution() {
+  CFStringRef name =
+      CFStringCreateWithCString(NULL, "example.com", kCFStringEncodingUTF8);
+  CFHostRef host = CFHostCreateWithName(NULL, name);
+  CFRelease(name);
+  CFStreamError error = {0, 0};
+  // 0 is kCFHostAddresses. Offline, this fails with EAI_NONAME (8).
+  Boolean ok = CFHostStartInfoResolution(host, 0, &error);
+  CFRelease(host);
+  if (ok) {
+    return -1;
+  }
+  if (error.domain != kCFStreamErrorDomainNetDB || error.domain != 12) {
+    return -2;
+  }
+  return error.error == 8 ? 0 : -3;
+}
+
 int test_CFStringGetBytes_wide() {
   // "Hi" and e acute, as UTF-8.
   CFStringRef str =
@@ -10305,6 +10323,7 @@ struct {
     FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_NSDate_descriptionWithCalendarFormat),
     FUNC_DEF(test_CFStringGetBytes_wide),
+    FUNC_DEF(test_CFHostStartInfoResolution),
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
     FUNC_DEF(test_AudioUnit_mixer),
     FUNC_DEF(test_mbstowcs),

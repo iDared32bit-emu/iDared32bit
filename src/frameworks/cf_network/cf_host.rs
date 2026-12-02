@@ -23,6 +23,12 @@ type CFHostRef = CFTypeRef;
 type CFReadStreamRef = CFTypeRef;
 type CFWriteStreamRef = CFTypeRef;
 type UInt32 = u32;
+type CFHostInfoType = i32;
+
+/// `kCFStreamErrorDomainNetDB`: errors are getaddrinfo's `EAI_*` codes.
+pub const NET_DB_ERROR_DOMAIN: i32 = 12;
+/// `EAI_NONAME`, what getaddrinfo gives offline.
+const EAI_NONAME: i32 = 8;
 
 struct CFHostHostObject {
     /// `NSString*`
@@ -84,7 +90,28 @@ fn CFStreamCreatePairWithSocketToCFHost(
     }
 }
 
+/// Without a client set, this resolves synchronously, which offline fails.
+fn CFHostStartInfoResolution(
+    env: &mut Environment,
+    host: CFHostRef,
+    info: CFHostInfoType,
+    error: MutPtr<i32>, // CFStreamError*: CFIndex domain, SInt32 error
+) -> bool {
+    let name = env.objc.borrow::<CFHostHostObject>(host).name;
+    log!(
+        "CFHostStartInfoResolution({:?}, {}): network access is disabled, so this fails",
+        ns_string::to_rust_string(env, name),
+        info,
+    );
+    if !error.is_null() {
+        env.mem.write(error, NET_DB_ERROR_DOMAIN);
+        env.mem.write(error + 1, EAI_NONAME);
+    }
+    false
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CFHostCreateWithName(_, _)),
     export_c_func!(CFStreamCreatePairWithSocketToCFHost(_, _, _, _, _)),
+    export_c_func!(CFHostStartInfoResolution(_, _, _)),
 ];

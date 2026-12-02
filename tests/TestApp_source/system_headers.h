@@ -833,6 +833,15 @@ int CGFontGetUnitsPerEm(CGFontRef font);
 int CGFontGetCapHeight(CGFontRef font);
 CFStringRef CGFontCopyFullName(CGFontRef font);
 CFStringRef CGFontCopyPostScriptName(CGFontRef font);
+
+typedef struct __CFHost *CFHostRef;
+typedef struct {
+  CFIndex domain;
+  SInt32 error;
+} CFStreamError;
+extern const SInt32 kCFStreamErrorDomainNetDB;
+CFHostRef CFHostCreateWithName(CFAllocatorRef, CFStringRef);
+Boolean CFHostStartInfoResolution(CFHostRef, int, CFStreamError *);
 void CGFontRelease(CGFontRef font);
 
 void CGContextSetFont(CGContextRef c, CGFontRef font);
