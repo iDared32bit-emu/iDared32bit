@@ -1020,6 +1020,20 @@ int test_NSTimer_invalidate_twice() {
   return res;
 }
 
+int test_NSURLRequest_HTTPShouldHandleCookies() {
+  NSURL *url =
+      [NSURL URLWithString:[NSString stringWithUTF8String:"http://a.b/"]];
+  NSMutableURLRequest *req = [[NSURLRequest requestWithURL:url] mutableCopy];
+  if (![req HTTPShouldHandleCookies]) {
+    return -1;
+  }
+  [req setHTTPShouldHandleCookies:NO];
+  BOOL copied = [[[req mutableCopy] autorelease] HTTPShouldHandleCookies];
+  BOOL kept = [req HTTPShouldHandleCookies];
+  [req release];
+  return (kept || copied) ? -2 : 0;
+}
+
 int test_NSDate_timeIntervalSinceDate() {
   NSDate *a = [NSDate dateWithTimeIntervalSinceReferenceDate:100.5];
   NSDate *b = [NSDate dateWithTimeIntervalSinceReferenceDate:40];
@@ -10233,6 +10247,7 @@ struct {
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_NSDate_timeIntervalSinceDate),
+    FUNC_DEF(test_NSURLRequest_HTTPShouldHandleCookies),
     FUNC_DEF(test_NSTimer_invalidate_twice),
     FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_UIDatePicker),

@@ -366,9 +366,11 @@ typedef double NSTimeInterval;
 + (instancetype)requestWithURL:(NSURL *)url;
 - (NSURL *)URL;
 - (id)mutableCopy;
+- (BOOL)HTTPShouldHandleCookies;
 @end
 
 @interface NSMutableURLRequest : NSURLRequest
+- (void)setHTTPShouldHandleCookies:(BOOL)should;
 @end
 
 @interface NSError : NSObject

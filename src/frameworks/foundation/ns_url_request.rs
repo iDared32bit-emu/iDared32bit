@@ -10,7 +10,7 @@ use crate::frameworks::foundation::ns_string::to_rust_string;
 use crate::objc::{
     autorelease, id, nil, objc_classes, release, ClassExports, HostObject, NSZonePtr,
 };
-use crate::{msg, msg_class, todo_objc_setter};
+use crate::{msg, msg_class};
 
 type NSURLRequestCachePolicy = NSUInteger;
 const NSURLRequestUseProtocolCachePolicy: NSURLRequestCachePolicy = 0;
@@ -28,6 +28,7 @@ struct NSURLRequestHostObject {
     // Header fields
     /// `NSDictionary*`
     http_header_fields: id,
+    should_handle_cookies: bool,
 }
 impl HostObject for NSURLRequestHostObject {}
 
@@ -48,6 +49,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         http_method: ns_string::get_static_str(env, "GET"),
         http_body: nil,
         http_header_fields,
+        should_handle_cookies: true,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -127,6 +129,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (NSTimeInterval)timeoutInterval {
     env.objc.borrow::<NSURLRequestHostObject>(this).timeout_interval
+}
+- (bool)HTTPShouldHandleCookies {
+    env.objc.borrow::<NSURLRequestHostObject>(this).should_handle_cookies
 }
 
 // NSCopying implementation
@@ -212,7 +217,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setHTTPShouldHandleCookies:(bool)should_handle_cookies {
-    todo_objc_setter!(this, should_handle_cookies);
+    // Kept for the getter; there are no cookies, as there's no network.
+    env.objc
+        .borrow_mut::<NSURLRequestHostObject>(this)
+        .should_handle_cookies = should_handle_cookies;
 }
 
 @end
@@ -228,6 +236,7 @@ fn copy_request(env: &mut crate::Environment, request: id, class: crate::objc::C
         http_method,
         http_body,
         http_header_fields,
+        should_handle_cookies,
     } = env.objc.borrow(request);
     let url: id = msg![env; url copy];
     let http_method: id = msg![env; http_method copy];
@@ -240,6 +249,7 @@ fn copy_request(env: &mut crate::Environment, request: id, class: crate::objc::C
         http_method,
         http_body,
         http_header_fields,
+        should_handle_cookies,
     });
     env.objc.alloc_object(class, host_object, &mut env.mem)
 }
