@@ -237,6 +237,9 @@ typedef enum {
 - (instancetype)initWithData:(id)data encoding:(NSUInteger)encoding;
 - (instancetype)initWithCString:(const char *)string
                        encoding:(NSUInteger)encoding;
+- (instancetype)initWithCharactersNoCopy:(unsigned short *)characters
+                                  length:(NSUInteger)length
+                            freeWhenDone:(BOOL)freeWhenDone;
 - (BOOL)isEqualToString:(NSString *)other;
 - (NSComparisonResult)compare:(NSString *)other
                       options:(NSStringCompareOptions)mask;

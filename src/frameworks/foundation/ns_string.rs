@@ -1789,6 +1789,18 @@ pub const CLASSES: ClassExports = objc_classes! {
                         encoding:NSUTF16StringEncoding]
 }
 
+- (id)initWithCharactersNoCopy:(MutPtr<unichar>)characters
+                        length:(NSUInteger)len
+                  freeWhenDone:(bool)free_when_done {
+    let res: id = msg![env; this initWithCharacters:(characters.cast_const())
+                                             length:len];
+    // Our strings keep their own copy, so the buffer can go now.
+    if free_when_done {
+        env.mem.free(characters.cast_void());
+    }
+    res
+}
+
 - (id)initWithString:(id)string { // NSString *
     // As on iOS, an immutable string gives itself, like `copy`. Some games
     // keep the result of `stringWithString:` without retaining it.

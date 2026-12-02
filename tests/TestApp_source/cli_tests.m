@@ -8599,6 +8599,21 @@ int test_NSString_initWithData_nil() {
   return res;
 }
 
+int test_NSString_initWithCharactersNoCopy() {
+  unsigned short *chars = malloc(4);
+  chars[0] = 'h';
+  chars[1] = 0x3042;
+  NSString *str = [[NSString alloc] initWithCharactersNoCopy:chars
+                                                      length:2
+                                                freeWhenDone:YES];
+  int res = 0;
+  if ([str length] != 2 || [str characterAtIndex:0] != 'h' ||
+      [str characterAtIndex:1] != 0x3042)
+    res = -1;
+  [str release];
+  return res;
+}
+
 int test_NSString_initWithCString_ShiftJIS() {
   // "a" then HIRAGANA LETTER A (U+3042) in Shift-JIS.
   NSString *str = [[NSString alloc] initWithCString:"a\x82\xa0" encoding:8];
@@ -10511,6 +10526,7 @@ struct {
     FUNC_DEF(test_CGFontCreateWithFontName),
     FUNC_DEF(test_NSString_initWithData_nil),
     FUNC_DEF(test_NSString_initWithCString_ShiftJIS),
+    FUNC_DEF(test_NSString_initWithCharactersNoCopy),
     FUNC_DEF(test_strftime),
     FUNC_DEF(test_wcsftime),
     FUNC_DEF(test_RespondsToSelector),
