@@ -180,8 +180,9 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
                             ui_application::notify_will_terminate(env)
                         }));
                         if let Err(e) = res {
-                            // exit() unwinds the app to return to the picker.
-                            if env.return_to_app_picker {
+                            // exit() unwinds the app to return to the picker,
+                            // and dropping a thread unwinds its stack.
+                            if env.return_to_app_picker || env.unwinding_threads {
                                 std::panic::resume_unwind(e);
                             }
                             log!("App crashed while quitting, returning to app picker anyway.");

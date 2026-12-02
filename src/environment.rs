@@ -141,6 +141,9 @@ pub struct Environment {
     pub return_to_app_picker: bool,
     /// When an app being quit is given up on, like iOS's watchdog does.
     pub quit_deadline: Option<Instant>,
+    /// Set while threads' coroutines are dropped, so the forced unwinds that
+    /// run through them aren't caught and taken for crashes.
+    pub unwinding_threads: bool,
     pub dump_file: Option<std::fs::File>,
     yielder: *const Yielder<Environment, Environment>,
     // The amount of ticks to run for Some(value), or single-stepping for None.
@@ -750,6 +753,7 @@ impl Environment {
             is_app_picker: false,
             return_to_app_picker: false,
             quit_deadline: None,
+            unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
             remaining_ticks: None,
@@ -899,6 +903,7 @@ impl Environment {
             is_app_picker: true,
             return_to_app_picker: false,
             quit_deadline: None,
+            unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
             remaining_ticks: None,
@@ -960,6 +965,7 @@ impl Environment {
             is_app_picker: true,
             return_to_app_picker: false,
             quit_deadline: None,
+            unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
             remaining_ticks: None,
@@ -1616,6 +1622,7 @@ impl Environment {
                     // are cleaned up by the drop handler.
                     let panic_cell = self.panic_cell.clone();
                     if let Some(ctx) = old_context {
+                        self.unwinding_threads = true;
                         panic_cell.set(Some(self));
                         std::mem::drop(ctx);
                         self = panic_cell.take().unwrap_or_else(|| {
@@ -1763,6 +1770,7 @@ impl Environment {
             is_app_picker: false,
             return_to_app_picker: false,
             quit_deadline: None,
+            unwinding_threads: false,
             yielder: std::ptr::null(),
             remaining_ticks: None,
             panic_cell: Rc::new(Cell::new(None)),
@@ -2208,6 +2216,7 @@ impl Drop for Environment {
         }
         unsafe {
             let mut env = std::mem::replace(self, Environment::new_fake());
+            env.unwinding_threads = true;
             let panic_cell = env.panic_cell.clone();
             let threads_len = env.threads.len();
             for i in 0..threads_len {
