@@ -277,8 +277,9 @@ pub(super) fn remove_timer(env: &mut Environment, run_loop: id, timer: id) {
         }
     }
     assert!(release_count == 1); // TODO?
-                                 // Autoreleased, as on iOS: games often invalidate a timer they don't
-                                 // retain twice in a row (e.g. [timer invalidate]; self.timer = nil).
+
+    // Autoreleased, as on iOS: games often invalidate a timer they don't
+    // retain twice in a row (e.g. [timer invalidate]; self.timer = nil).
     for _ in 0..release_count {
         autorelease(env, timer);
     }
