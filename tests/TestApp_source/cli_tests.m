@@ -172,6 +172,13 @@ int test_vsnprintf() {
     return -30;
   }
   free(str);
+  // Test %@, which C's printf prints as is
+  str = str_format("a %@ b %d", 1);
+  if (strcmp(str, "a @ b 1") != 0) {
+    free(str);
+    return -60;
+  }
+  free(str);
   // Test %x
   str = str_format("%x", 2042);
   if (strcmp(str, "7fa") != 0) {

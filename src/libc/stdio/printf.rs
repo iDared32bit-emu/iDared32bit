@@ -334,6 +334,9 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                     write!(&mut res, "(null)").unwrap();
                 }
             }
+            // C's printf doesn't know %@: like any unknown conversion, it
+            // prints the character and takes no argument.
+            b'@' => res.push(b'@'),
             b'x' => {
                 assert!(!prepend_sign);
                 // Note: on 32-bit system unsigned int and unsigned long
