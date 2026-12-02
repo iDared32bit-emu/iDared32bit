@@ -157,8 +157,14 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     }
 
     if find_fullscreen_eagl_layer(env) != nil {
-        // No composition done, EAGLContext will present directly.
+        // No composition done, EAGLContext will present directly. Animations
+        // still start and finish, so their delegates hear of it.
         log_dbg!("Using CAEAGLLayer fast path, skipping composition");
+        for window in windows {
+            let layer: id = msg![env; window layer];
+            advance_animations(env, &mut animation_state, layer);
+        }
+        animation_state.update_started_and_finished_animations(env);
         return None;
     }
 
@@ -582,6 +588,20 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     animation_state.update_started_and_finished_animations(env);
 
     new_recomposite_next
+}
+
+/// Start and finish the animations of the layers in the tree, as
+/// compositing does, without drawing anything.
+fn advance_animations(env: &mut Environment, state: &mut animation::State, layer: id) {
+    let host_obj = env.objc.borrow::<CALayerHostObject>(layer);
+    let animated = !host_obj.animations.is_empty() || !host_obj.anonymous_animations.is_empty();
+    let sublayers = host_obj.sublayers.clone();
+    if animated {
+        state.create_presentation_layer(env, layer);
+    }
+    for sublayer in sublayers {
+        advance_animations(env, state, sublayer);
+    }
 }
 
 /// Call `layoutIfNeeded` on the layers in the tree, parents first, as layout
