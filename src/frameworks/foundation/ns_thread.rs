@@ -149,6 +149,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.current_thread == 0
 }
 
+- (bool)isMainThread {
+    let main: id = msg_class![env; NSThread mainThread];
+    this == main
+}
+
 - (id)initWithTarget:(id)target
             selector:(SEL)selector
               object:(id)object {

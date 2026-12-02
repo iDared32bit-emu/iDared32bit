@@ -3403,6 +3403,17 @@ void *nsthread_status_pthread(void *arg) {
   return NULL;
 }
 
+int test_NSThread_isMainThread() {
+  if (![[NSThread mainThread] isMainThread])
+    return -1;
+  if (![[NSThread currentThread] isMainThread])
+    return -2;
+  NSThread *t = [[NSThread alloc] initWithTarget:nil selector:NULL object:nil];
+  int res = [t isMainThread] ? -3 : 0;
+  [t release];
+  return res;
+}
+
 int test_NSThread_isExecuting_isFinished() {
   // The main thread.
   NSThread *main_thread = [NSThread currentThread];
@@ -10427,6 +10438,7 @@ struct {
     FUNC_DEF(test_NSConditionLock_tryLockWhenCondition),
     FUNC_DEF(test_NSConditionLock_tryLock_contended),
     FUNC_DEF(test_NSConditionLock_producer_consumer),
+    FUNC_DEF(test_NSThread_isMainThread),
     FUNC_DEF(test_NSThread_isExecuting_isFinished),
     FUNC_DEF(test_NSThread_exit_pthread_exit),
     FUNC_DEF(test_NSOperationQueue),

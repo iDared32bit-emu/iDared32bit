@@ -517,7 +517,9 @@ SEL NSSelectorFromString(NSString *);
 
 @interface NSThread : NSObject
 + (NSThread *)currentThread;
++ (NSThread *)mainThread;
 + (void)exit;
+- (BOOL)isMainThread;
 - (instancetype)initWithTarget:(id)target
                       selector:(SEL)selector
                         object:(id)argument;
