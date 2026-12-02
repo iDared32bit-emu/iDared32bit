@@ -191,7 +191,11 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
         // The alternative form makes no difference to %d and %i.
         // TODO: the other specifiers it changes.
         assert!(
-            !alternative_form || matches!(specifier, b'd' | b'i' | b'e' | b'f' | b'g'),
+            !alternative_form
+                || matches!(
+                    specifier,
+                    b'd' | b'i' | b'e' | b'E' | b'f' | b'F' | b'g' | b'G'
+                ),
             "TODO: '#' with %{}",
             specifier as char,
         );
@@ -422,7 +426,7 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 }
             }
             // Float specifiers
-            b'f' => {
+            b'f' | b'F' => {
                 assert!(!prepend_sign);
                 let float: f64 = args.next(env);
                 let pad_width = pad_width as usize;
@@ -435,7 +439,7 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 };
                 res.extend_from_slice(formatted.as_bytes());
             }
-            b'e' => {
+            b'e' | b'E' => {
                 assert!(!prepend_sign);
                 let float: f64 = args.next(env);
                 let pad_width = pad_width as usize;
@@ -448,7 +452,7 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 };
                 res.extend_from_slice(formatted.as_bytes());
             }
-            b'g' => {
+            b'g' | b'G' => {
                 assert!(!prepend_sign);
                 let float: f64 = args.next(env);
                 let pad_width = pad_width as usize;
@@ -538,6 +542,10 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                 specifier as char,
                 format_char_idx
             ),
+        }
+        // %F, %E and %G write INF, NAN and the exponent's E in capitals.
+        if matches!(specifier, b'F' | b'E' | b'G') {
+            res[formatted_start..].make_ascii_uppercase();
         }
         let formatted_len = res.len() - formatted_start;
         if formatted_len < right_pad_width {
