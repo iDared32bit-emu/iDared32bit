@@ -507,8 +507,27 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
 
                     let formatted = if alternative_form && precision == 0 {
                         with_point(e_format(float, pad_width.saturating_sub(1), pad_char, 0))
-                    } else {
+                    } else if alternative_form {
                         e_format(float, pad_width, pad_char, precision)
+                    } else {
+                        // Trailing zeros go, as in the other form.
+                        let unpadded = e_format(float, 0, pad_char, precision);
+                        let (mantissa, exponent) = unpadded.split_at(unpadded.find('e').unwrap());
+                        let mantissa = if mantissa.contains('.') {
+                            mantissa.trim_end_matches('0').trim_end_matches('.')
+                        } else {
+                            mantissa
+                        };
+                        let trimmed = format!("{mantissa}{exponent}");
+                        if trimmed.len() >= pad_width {
+                            trimmed
+                        } else if pad_char == '0' {
+                            let (sign, rest) = trimmed.split_at(trimmed.starts_with('-') as usize);
+                            let width = pad_width - sign.len();
+                            format!("{sign}{rest:0>width$}")
+                        } else {
+                            format!("{trimmed:>pad_width$}")
+                        }
                     };
                     res.extend_from_slice(formatted.as_bytes());
                 }

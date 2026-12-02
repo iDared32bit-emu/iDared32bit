@@ -268,6 +268,13 @@ int test_vsnprintf() {
     return -13;
   }
   free(str);
+  // %g's exponent form drops trailing zeros too
+  str = str_format("%g|%9g", 0.0000000001, 0.0000000001);
+  if (strcmp(str, "1e-10|    1e-10") != 0) {
+    free(str);
+    return -61;
+  }
+  free(str);
   str = str_format("%f|%8f|%08f|%.f|%8.f|%.3f|%8.3f|%08.3f|%*f|%0*f", -10.12345,
                    -10.12345, -10.12345, -10.12345, -10.12345, -10.12345,
                    -10.12345, -10.12345, 8, -10.12345, 8, -10.12345);
