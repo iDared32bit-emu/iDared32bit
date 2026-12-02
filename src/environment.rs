@@ -1992,6 +1992,9 @@ impl Environment {
                         }
                     }
                     ThreadBlock::Semaphore(sem) => {
+                        // A cancellation point: sem_wait() ends it.
+                        let cancelled = thread_id != 0
+                            && self.libc_state.pthread.thread.cancel_pending(thread_id);
                         let host_sem_rc: &mut _ = self
                             .libc_state
                             .semaphore
@@ -2009,6 +2012,10 @@ impl Environment {
                             );
                             host_sem.value -= 1;
                             host_sem.waiting.remove(&self.current_thread);
+                            self.threads[thread_id].blocked_by = ThreadBlock::NotBlocked;
+                            return thread_id;
+                        } else if cancelled {
+                            host_sem.waiting.remove(&thread_id);
                             self.threads[thread_id].blocked_by = ThreadBlock::NotBlocked;
                             return thread_id;
                         }

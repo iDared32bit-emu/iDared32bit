@@ -138,6 +138,8 @@ pub fn sem_wait(env: &mut Environment, sem: MutPtr<sem_t>) -> i32 {
     set_errno(env, 0);
 
     env.sem_decrement(sem, true);
+    // A cancellation point, which a cancel also wakes.
+    crate::libc::pthread::thread::testcancel(env);
     0 // success
 }
 

@@ -2536,6 +2536,33 @@ int test_mtsem() {
   return 0;
 }
 
+sem_t *cancel_sem;
+int cancel_sem_returned;
+
+void *cancel_sem_thread(void *arg) {
+  sem_wait(cancel_sem);
+  cancel_sem_returned = 1;
+  return NULL;
+}
+
+int test_sem_wait_cancel() {
+  cancel_sem = sem_open("cancel_sem_test", O_CREAT, 0644, 0);
+  if (cancel_sem == SEM_FAILED)
+    return -1;
+  pthread_t thread;
+  pthread_create(&thread, NULL, cancel_sem_thread, NULL);
+  usleep(1000); // Let it block in sem_wait.
+  pthread_cancel(thread);
+  void *result = NULL;
+  pthread_join(thread, &result);
+  sem_close(cancel_sem);
+  sem_unlink("cancel_sem_test");
+  // PTHREAD_CANCELED is (void *)1 on Darwin.
+  if (cancel_sem_returned || result != (void *)1)
+    return -2;
+  return 0;
+}
+
 sem_t *thread_suspend_semaphore;
 sem_t *thread_suspend_ready;
 int thread_suspend_flag = 0;
@@ -10417,6 +10444,7 @@ struct {
     FUNC_DEF(test_strtof),
     FUNC_DEF(test_sem),
     FUNC_DEF(test_mtsem),
+    FUNC_DEF(test_sem_wait_cancel),
     FUNC_DEF(test_thread_suspend_resume),
     FUNC_DEF(test_CGAffineTransform),
     FUNC_DEF(test_strncpy),

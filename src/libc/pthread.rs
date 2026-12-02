@@ -38,5 +38,5 @@ pub mod thread;
 pub struct State {
     pub cond: cond::State,
     key: key::State,
-    thread: thread::State,
+    pub thread: thread::State,
 }

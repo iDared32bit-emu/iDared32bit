@@ -22,6 +22,12 @@ impl State {
     fn get(env: &mut Environment) -> &mut Self {
         &mut env.libc_state.pthread.thread
     }
+    /// Whether `pthread_cancel` was called for the thread.
+    pub fn cancel_pending(&self, thread_id: ThreadId) -> bool {
+        self.threads
+            .values()
+            .any(|host_obj| host_obj.thread_id == thread_id && host_obj.cancel_pending)
+    }
 }
 
 /// Apple's implementation is a 4-byte magic number followed by an 36-byte
@@ -439,11 +445,7 @@ pub fn testcancel(env: &mut Environment) {
     if current_thread == 0 {
         return; // The main thread is never cancelled here.
     }
-    let cancelled = State::get(env)
-        .threads
-        .values()
-        .any(|host_obj| host_obj.thread_id == current_thread && host_obj.cancel_pending);
-    if cancelled {
+    if State::get(env).cancel_pending(current_thread) {
         log_dbg!("Thread {} cancelled", current_thread);
         env.exit_current_thread(PTHREAD_CANCELED);
     }
