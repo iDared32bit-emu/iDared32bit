@@ -233,6 +233,11 @@ int test_CGAffineTransform(void) {
                                    CGRectApplyAffineTransform(
                                        (CGRect){2.0, 3.0, 1.0, 2.0},
                                        CGAffineTransformMakeScale(-2.0, -2.0)));
+  // NaN passes through instead of failing
+  CGAffineTransform with_nan = CGAffineTransformConcat(
+      CGAffineTransformMakeTranslation(0.0f / 0.0f, 1.0),
+      CGAffineTransformMakeScale(2.0, 2.0));
+  success = success && with_nan.tx != with_nan.tx && with_nan.a == 2.0;
 
   return !success;
 }

@@ -136,9 +136,9 @@ impl CGAffineTransform {
         Matrix::<3>::translate_2d(x, y).try_into().unwrap()
     }
     pub fn concat(self, other: Self) -> Self {
-        Matrix::<3>::multiply(&self.into(), &other.into())
-            .try_into()
-            .unwrap()
+        // Always affine, but NaN or infinity (0 * inf) fails the TryFrom
+        // check, and iOS just passes those through.
+        affine_transform_from_matrix_unchecked(Matrix::<3>::multiply(&self.into(), &other.into()))
     }
     pub fn rotate(self, angle: CGFloat) -> Self {
         Self::make_rotation(angle).concat(self)
