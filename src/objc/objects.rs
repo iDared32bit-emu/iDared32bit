@@ -182,6 +182,19 @@ impl super::ObjC {
         ptr
     }
 
+    /// Like [Self::alloc_object], for a host class whose instances also keep
+    /// some state in guest memory: `instance_size` bytes, `isa` included.
+    pub fn alloc_object_with_size(
+        &mut self,
+        isa: Class,
+        instance_size: GuestUSize,
+        host_object: Box<dyn AnyHostObject>,
+        mem: &mut Mem,
+    ) -> id {
+        let refcount = Some(NonZeroU32::new(1).unwrap());
+        self.alloc_object_inner(isa, instance_size, host_object, mem, refcount)
+    }
+
     /// Allocate a reference-counted (guest) object (like `[NSObject alloc]`)
     /// and associate it with its host object.
     ///

@@ -36,7 +36,11 @@ pub(super) struct ThreadInitializer {
 }
 
 pub fn maybe_initialize_class(env: &mut Environment, receiver: id) {
-    let class_host_object = env.objc.get_host_object(receiver).unwrap();
+    // Only classes matter here, and they all have host objects. A guest copy
+    // of an object (a game can memcpy a UITouch) has none.
+    let Some(class_host_object) = env.objc.get_host_object(receiver) else {
+        return;
+    };
     let Some(&super::ClassHostObject {
         superclass,
         is_metaclass,

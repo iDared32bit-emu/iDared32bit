@@ -8,6 +8,7 @@
 use super::{ui_event, ui_gesture_recognizer};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::{NSInteger, NSTimeInterval, NSUInteger};
+use crate::mem::GuestUSize;
 use crate::objc::{
     autorelease, id, msg, msg_class, nil, objc_classes, release, retain, ClassExports, HostObject,
     NSZonePtr,
@@ -23,6 +24,56 @@ pub const UITouchPhaseBegan: UITouchPhase = 0;
 pub const UITouchPhaseMoved: UITouchPhase = 1;
 pub const UITouchPhaseStationary: UITouchPhase = 2;
 pub const UITouchPhaseEnded: UITouchPhase = 3;
+
+/// iPhone OS 2's UITouch ivars, which some games copy byte for byte:
+/// isa, `_timestamp` (8), `_phase` (16), `_savedPhase`, `_tapCount` (24),
+/// `_window` (28), `_view` (32), `_locationInWindow` (36),
+/// `_previousLocationInWindow` (44) and `_touchFlags`: 56 bytes.
+const GUEST_SIZE: GuestUSize = 56;
+
+/// Copies the touch's state into its guest ivars, for games that copy it.
+pub fn write_ivars(env: &mut Environment, touch: id) {
+    let &UITouchHostObject {
+        view,
+        window,
+        location,
+        previous_location,
+        timestamp,
+        phase,
+        ..
+    } = env.objc.borrow(touch);
+    let base = touch.cast::<u8>();
+    let mem = &mut env.mem;
+    mem.write((base + 8).cast(), timestamp);
+    mem.write((base + 16).cast(), phase);
+    mem.write((base + 24).cast(), 1 as NSUInteger); // tap count
+    mem.write((base + 28).cast(), window);
+    mem.write((base + 32).cast(), view);
+    mem.write((base + 36).cast(), location);
+    mem.write((base + 44).cast(), previous_location);
+}
+
+/// The touch's view, window, location and previous location (relative to the
+/// screen), from its host object, or from the ivars of a game's copy.
+fn touch_state(env: &Environment, touch: id) -> (id, id, CGPoint, CGPoint) {
+    if env.objc.get_host_object(touch).is_some() {
+        let host = env.objc.borrow::<UITouchHostObject>(touch);
+        return (
+            host.view,
+            host.window,
+            host.location,
+            host.previous_location,
+        );
+    }
+    let base = touch.cast::<u8>().cast_const();
+    let mem = &env.mem;
+    (
+        mem.read((base + 32).cast()),
+        mem.read((base + 28).cast()),
+        mem.read((base + 36).cast()),
+        mem.read((base + 44).cast()),
+    )
+}
 
 #[derive(Default)]
 pub struct State {
@@ -89,7 +140,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         view_cancelled: false,
         delayed: false,
     });
-    env.objc.alloc_object(this, host_object, &mut env.mem)
+    env.objc.alloc_object_with_size(this, GUEST_SIZE, host_object, &mut env.mem)
 }
 
 - (())dealloc {
@@ -105,7 +156,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (CGPoint)locationInView:(id)that_view { // UIView*
-    let &UITouchHostObject { location, window, .. } = env.objc.borrow(this);
+    let (_, window, location, _) = touch_state(env, this);
     let location_in_window: CGPoint = msg![env; window convertPoint:location fromWindow:nil];
     if that_view == nil {
         location_in_window
@@ -114,7 +165,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 }
 - (CGPoint)previousLocationInView:(id)that_view { // UIView*
-    let &UITouchHostObject { previous_location, window, .. } = env.objc.borrow(this);
+    let (_, window, _, previous_location) = touch_state(env, this);
     let location_in_window: CGPoint = msg![env; window convertPoint:previous_location fromWindow:nil];
     if that_view == nil {
         location_in_window
@@ -124,7 +175,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)view {
-    env.objc.borrow::<UITouchHostObject>(this).view
+    touch_state(env, this).0
 }
 
 - (NSTimeInterval)timestamp {
@@ -490,6 +541,7 @@ fn handle_touches_move(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         host.view = to;
         host.delayed = false;
         release(env, from);
+        write_ivars(env, touch);
         () = msg![env; to touchesBegan:set withEvent:event];
     }
 
@@ -644,6 +696,7 @@ fn begin_delayed(env: &mut Environment, touch: id, event: id) {
     }
     let view = host.view;
     let set: id = msg_class![env; NSSet setWithObject:touch];
+    write_ivars(env, touch);
     () = msg![env; view touchesBegan:set withEvent:event];
 }
 

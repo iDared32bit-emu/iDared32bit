@@ -8020,6 +8020,20 @@ int test_NSString_drawAtPoint_baselineAdjustment() {
   return 0;
 }
 
+int test_UITouch_copy() {
+  // Some games keep touches by copying their 56 bytes (iPhone OS 2's size)
+  // and then message the copies.
+  UITouch *touch = [[UITouch alloc] init];
+  uint32_t copy[14];
+  memcpy(copy, touch, sizeof(copy));
+  UITouch *c = (UITouch *)copy;
+  // A new touch has no view (nor window, so no location to compare).
+  int res = [c view] == nil ? 0 : -1;
+  [c locationInView:nil];
+  [touch release];
+  return res;
+}
+
 int test_UIImage_drawAtPoint() {
   // Red on top, blue below.
   UIGraphicsBeginImageContext(CGSizeMake(1, 2));
@@ -10441,6 +10455,7 @@ struct {
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_UIImage_drawAtPoint),
+    FUNC_DEF(test_UITouch_copy),
     FUNC_DEF(test_NSString_drawAtPoint_baselineAdjustment),
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_UIImageJPEGRepresentation),

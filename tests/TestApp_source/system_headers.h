@@ -1088,6 +1088,7 @@ typedef enum {
 @class UIView;
 @interface UITouch : NSObject
 - (CGPoint)locationInView:(UIView *)view;
+- (UIView *)view;
 @end
 @interface UIResponder : NSObject
 @end

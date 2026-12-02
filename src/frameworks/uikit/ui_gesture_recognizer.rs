@@ -427,6 +427,9 @@ pub fn deliver(env: &mut Environment, phase: UITouchPhase, by_view: &[(id, id)],
         let count: NSUInteger = msg![env; all count];
         touch_list.extend((0..count).map(|i| -> id { msg![env; all objectAtIndex:i] }));
     }
+    for &touch in &touch_list {
+        super::ui_touch::write_ivars(env, touch);
+    }
 
     // The recognizers, each with its share of the touches.
     let mut recognizers: Vec<(id, id)> = Vec::new();
