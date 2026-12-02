@@ -259,9 +259,27 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (bool)renderbufferStorage:(NSUInteger)target
                fromDrawable:(id)drawable { // EAGLDrawable (always CAEAGLayer*)
-    assert!(drawable != nil); // TODO: handle unbinding
-
     assert!(target == gles11::RENDERBUFFER_OES);
+
+    if drawable == nil {
+        // Releases the bound renderbuffer's storage and its drawable.
+        let window = env.window.as_mut().expect("OpenGL ES is not supported in headless mode");
+        let renderbuffer = {
+            let mut gles = super::sync_context(&mut env.framework_state.opengles, &mut env.objc, window, env.current_thread);
+            unsafe {
+                gles.RenderbufferStorageOES(target, gles11::RGBA8_OES, 0, 0);
+                let mut renderbuffer = 0;
+                gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut renderbuffer);
+                renderbuffer as GLuint
+            }
+        };
+        let host_obj = env.objc.borrow_mut::<EAGLContextHostObject>(this);
+        let old = host_obj.renderbuffer_drawable_bindings.borrow_mut().remove(&renderbuffer);
+        if let Some(old_drawable) = old {
+            release(env, old_drawable);
+        }
+        return true;
+    }
 
     let props: id = msg![env; drawable drawableProperties];
 
