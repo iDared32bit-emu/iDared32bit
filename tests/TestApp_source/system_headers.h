@@ -295,6 +295,8 @@ typedef enum {
 + (NSNumber *)numberWithLongLong:(long long)value;
 + (NSNumber *)numberWithShort:(short)value;
 + (NSNumber *)numberWithUnsignedInt:(unsigned int)value;
++ (NSNumber *)numberWithUnsignedLongLong:(unsigned long long)value;
++ (NSNumber *)numberWithUnsignedShort:(unsigned short)value;
 - (const char *)objCType;
 - (int)intValue;
 - (unsigned long long)unsignedLongLongValue;

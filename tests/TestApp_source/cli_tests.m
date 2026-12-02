@@ -7960,6 +7960,31 @@ int test_NSPropertyListSerialization() {
   return res;
 }
 
+int test_NSPropertyListSerialization_unsigned() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSArray *arr = [NSArray
+      arrayWithObjects:[NSNumber numberWithUnsignedLongLong:5000000000ULL],
+                       [NSNumber numberWithUnsignedShort:65535], nil];
+  NSString *error = nil;
+  NSData *data = [NSPropertyListSerialization dataFromPropertyList:arr
+                                                            format:200
+                                                  errorDescription:&error];
+  int res = 0;
+  if (data == nil) {
+    res = -1;
+  } else {
+    NSArray *back = [NSPropertyListSerialization propertyListFromData:data
+                                                     mutabilityOption:0
+                                                               format:NULL
+                                                     errorDescription:&error];
+    if ([[back objectAtIndex:0] unsignedLongLongValue] != 5000000000ULL ||
+        [[back objectAtIndex:1] intValue] != 65535)
+      res = -2;
+  }
+  [pool drain];
+  return res;
+}
+
 int test_NSPropertyListSerialization_old_date() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   // 1969-07-20, before both 2001 and 1970.
@@ -10503,6 +10528,7 @@ struct {
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
+    FUNC_DEF(test_NSPropertyListSerialization_unsigned),
     FUNC_DEF(test_NSPropertyListSerialization_old_date),
     FUNC_DEF(test_NSNumber_small_ints),
     FUNC_DEF(test_CGContext_clip),
