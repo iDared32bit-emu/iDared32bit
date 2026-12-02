@@ -1356,10 +1356,26 @@ fn glRenderbufferStorageOES(
     // apply scale hack: give the app a larger framebuffer than it asked for
     let factor = env.options.scale_hack.get() as GLsizei;
     let (width, height) = (width * factor, height * factor);
-    with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.RenderbufferStorageOES(target, internalformat, width, height)
-    })
+    let bound = with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.RenderbufferStorageOES(target, internalformat, width, height);
+        let mut bound = 0;
+        gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut bound);
+        bound as GLuint
+    });
+    if bound != 0 {
+        let stencils = &mut current_ctx_host_object(env).stencil_renderbuffers;
+        if internalformat == STENCIL_INDEX8_OES {
+            stencils.insert(bound);
+        } else {
+            stencils.remove(&bound);
+        }
+    }
 }
+/// `GL_OES_stencil8`'s format. iOS only has stencil packed with depth
+/// (`GL_OES_packed_depth_stencil`), so a separate stencil renderbuffer
+/// next to a depth one leaves the framebuffer incomplete.
+const STENCIL_INDEX8_OES: GLenum = 0x8D48;
+const DEPTH24_STENCIL8_OES: GLenum = 0x88F0;
 fn glFramebufferRenderbufferOES(
     env: &mut Environment,
     target: GLenum,
@@ -1367,8 +1383,50 @@ fn glFramebufferRenderbufferOES(
     renderbuffertarget: GLenum,
     renderbuffer: GLuint,
 ) {
+    let (depth, stencil) = with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.FramebufferRenderbufferOES(target, attachment, renderbuffertarget, renderbuffer);
+        let attached = |gles: &mut dyn GLES, attachment| {
+            let (mut type_, mut name) = (0, 0);
+            let type_pname = gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_OES;
+            let name_pname = gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_OES;
+            gles.GetFramebufferAttachmentParameterivOES(target, attachment, type_pname, &mut type_);
+            gles.GetFramebufferAttachmentParameterivOES(target, attachment, name_pname, &mut name);
+            if type_ as GLenum == gles11::RENDERBUFFER_OES {
+                name as GLuint
+            } else {
+                0
+            }
+        };
+        (
+            attached(gles, gles11::DEPTH_ATTACHMENT_OES),
+            attached(gles, gles11::STENCIL_ATTACHMENT_OES),
+        )
+    });
+    if depth == 0
+        || depth == stencil
+        || !current_ctx_host_object(env)
+            .stencil_renderbuffers
+            .contains(&stencil)
+    {
+        return;
+    }
+    // Make the depth renderbuffer packed depth and stencil, and use it for
+    // both. The stencil renderbuffer is left unused.
+    log_dbg!(
+        "Packing stencil renderbuffer {} into depth {}",
+        stencil,
+        depth
+    );
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.FramebufferRenderbufferOES(target, attachment, renderbuffertarget, renderbuffer)
+        let rb = gles11::RENDERBUFFER_OES;
+        let (mut old, mut width, mut height) = (0, 0, 0);
+        gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut old);
+        gles.BindRenderbufferOES(rb, depth);
+        gles.GetRenderbufferParameterivOES(rb, gles11::RENDERBUFFER_WIDTH_OES, &mut width);
+        gles.GetRenderbufferParameterivOES(rb, gles11::RENDERBUFFER_HEIGHT_OES, &mut height);
+        gles.RenderbufferStorageOES(rb, DEPTH24_STENCIL8_OES, width, height);
+        gles.BindRenderbufferOES(rb, old as GLuint);
+        gles.FramebufferRenderbufferOES(target, gles11::STENCIL_ATTACHMENT_OES, rb, depth);
     })
 }
 fn glFramebufferTexture2DOES(
@@ -1656,16 +1714,17 @@ pub struct VertexArrays {
     bound: GLuint,
 }
 
-fn current_vertex_arrays(env: &mut Environment) -> &mut VertexArrays {
+fn current_ctx_host_object(env: &mut Environment) -> &mut EAGLContextHostObject {
     let current_ctx = env
         .framework_state
         .opengles
         .current_ctx_for_thread(env.current_thread)
         .unwrap();
-    &mut env
-        .objc
-        .borrow_mut::<EAGLContextHostObject>(current_ctx)
-        .vertex_arrays
+    env.objc.borrow_mut::<EAGLContextHostObject>(current_ctx)
+}
+
+fn current_vertex_arrays(env: &mut Environment) -> &mut VertexArrays {
+    &mut current_ctx_host_object(env).vertex_arrays
 }
 
 fn texture_units(gles: &mut dyn GLES) -> GLuint {
