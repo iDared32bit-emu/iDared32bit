@@ -1122,7 +1122,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; layer setBackgroundColor:color]
 }
 
-// TODO: support setNeedsDisplayInRect:
+// Views are always redrawn whole, so this marks all of it.
+- (())setNeedsDisplayInRect:(CGRect)_rect {
+    () = msg![env; this setNeedsDisplay];
+}
 - (())setNeedsDisplay {
     // UIView has a method called drawRect: that subclasses override if they
     // need custom drawing. touchHLE's UIView (a CALayerDelegate) provides

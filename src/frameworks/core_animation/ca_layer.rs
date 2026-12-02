@@ -782,7 +782,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow_mut::<CALayerHostObject>(this).needs_display_on_bounds_change = value;
 }
 
-// TODO: support setNeedsDisplayInRect:
+// Layers are always redrawn whole, so this marks all of it.
+- (())setNeedsDisplayInRect:(CGRect)_rect {
+    () = msg![env; this setNeedsDisplay];
+}
 - (())displayIfNeeded {
     let host_obj = env.objc.borrow_mut::<CALayerHostObject>(this);
     if std::mem::take(&mut host_obj.needs_display) {

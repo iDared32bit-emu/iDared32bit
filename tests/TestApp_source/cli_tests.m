@@ -1227,6 +1227,30 @@ int test_CALayer_drawInContext() {
   return res;
 }
 
+@interface CountingLayer : CALayer {
+@public
+  int draws;
+}
+@end
+@implementation CountingLayer
+- (void)drawInContext:(CGContextRef)ctx {
+  draws++;
+}
+@end
+
+// Marking part of a layer redraws it once.
+int test_CALayer_setNeedsDisplayInRect() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CountingLayer *layer = [[CountingLayer new] autorelease];
+  [layer setBounds:CGRectMake(0, 0, 4, 4)];
+  [layer setNeedsDisplayInRect:CGRectMake(1, 1, 2, 2)];
+  [layer displayIfNeeded];
+  [layer displayIfNeeded];
+  int res = layer->draws == 1 ? 0 : -1;
+  [pool drain];
+  return res;
+}
+
 // A layer's background is drawn, then its sublayers where they are.
 int test_CALayer_renderInContext() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10441,6 +10465,7 @@ struct {
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
+    FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
     FUNC_DEF(test_NSDate_before_1970),

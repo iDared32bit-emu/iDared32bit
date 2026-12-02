@@ -1016,6 +1016,7 @@ CFTimeInterval CACurrentMediaTime();
 - (void)addSublayer:(CALayer *)layer;
 - (void)renderInContext:(CGContextRef)ctx;
 - (void)setNeedsDisplay;
+- (void)setNeedsDisplayInRect:(CGRect)rect;
 - (void)displayIfNeeded;
 - (void)drawInContext:(CGContextRef)ctx;
 - (void)setNeedsLayout;
