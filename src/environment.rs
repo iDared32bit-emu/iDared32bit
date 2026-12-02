@@ -1593,6 +1593,9 @@ impl Environment {
                 }
 
                 let next_thread = self.schedule_next_thread();
+                if self.return_to_app_picker {
+                    return;
+                }
                 if next_thread != self.current_thread {
                     self.switch_thread(&mut old_context, next_thread);
                 }
@@ -1635,6 +1638,11 @@ impl Environment {
                     };
                     std::panic::resume_unwind(e);
                 }
+            }
+            if self.return_to_app_picker {
+                let thread = self.threads.get_mut(self.current_thread).unwrap();
+                thread.host_context = old_context;
+                return true;
             }
             curr_host_context = old_context.unwrap();
         }
@@ -2108,6 +2116,11 @@ impl Environment {
                 // Try again, there should be some thread awake now (or
                 // there will be soon, since timing is approximate).
                 continue;
+            } else if self.quit_deadline.is_some() {
+                // Stuck while quitting: iOS would just end the app.
+                echo!("App deadlocked while quitting, returning to app picker anyway.");
+                self.return_to_app_picker = true;
+                return self.current_thread;
             } else {
                 // This should hopefully not happen, but if a thread is
                 // blocked on another thread waiting for a deferred return,
