@@ -7,8 +7,8 @@
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::core_graphics::cg_context::{
-    CGContextDrawImage, CGContextRef, CGContextRestoreGState, CGContextSaveGState,
-    CGContextScaleCTM, CGContextTranslateCTM,
+    CGContextClipToRect, CGContextDrawImage, CGContextRef, CGContextRestoreGState,
+    CGContextSaveGState, CGContextScaleCTM, CGContextTranslateCTM,
 };
 use crate::frameworks::core_graphics::cg_image::{self, CGImageRef, CGImageRelease, CGImageRetain};
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
@@ -251,6 +251,34 @@ pub const CLASSES: ClassExports = objc_classes! {
         size: msg![env; this size],
     };
     draw_upright(env, context, rect, image);
+}
+
+// Tiles the image over the rect, lined up with the context's origin.
+- (())drawAsPatternInRect:(CGRect)rect {
+    let context = UIGraphicsGetCurrentContext(env);
+    let size: CGSize = msg![env; this size];
+    if context == nil || size.width <= 0.0 || size.height <= 0.0 {
+        return;
+    }
+    let image = env.objc.borrow::<UIImageHostObject>(this).cg_image;
+    CGContextSaveGState(env, context);
+    CGContextClipToRect(env, context, rect);
+    let right = rect.origin.x + rect.size.width;
+    let bottom = rect.origin.y + rect.size.height;
+    let mut y = (rect.origin.y / size.height).floor() * size.height;
+    while y < bottom {
+        let mut x = (rect.origin.x / size.width).floor() * size.width;
+        while x < right {
+            let tile = CGRect {
+                origin: CGPoint { x, y },
+                size,
+            };
+            draw_upright(env, context, tile, image);
+            x += size.width;
+        }
+        y += size.height;
+    }
+    CGContextRestoreGState(env, context);
 }
 
 @end

@@ -8196,6 +8196,30 @@ static UIImage *red_over_blue(void) {
   return image;
 }
 
+// Tiles start at the context's origin, and only the rect is drawn.
+int test_UIImage_drawAsPatternInRect() {
+  UIImage *tile = red_over_blue();
+  UIGraphicsBeginImageContext(CGSizeMake(1, 4));
+  [tile drawAsPatternInRect:CGRectMake(0, 1, 1, 3)];
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  CFDataRef data =
+      CGDataProviderCopyData(CGImageGetDataProvider([image CGImage]));
+  const uint8_t *p = CFDataGetBytePtr(data);
+  // Rows from the top: untouched, blue, red, blue.
+  int res = 0;
+  if (p[3] != 0)
+    res = -1;
+  else if (p[6] != 255 || p[4] != 0)
+    res = -2;
+  else if (p[8] != 255 || p[10] != 0)
+    res = -3;
+  else if (p[14] != 255 || p[12] != 0)
+    res = -4;
+  CFRelease(data);
+  return res;
+}
+
 int test_UIImagePNGRepresentation() {
   NSData *png = UIImagePNGRepresentation(red_over_blue());
   if ([png length] < 8 || memcmp([png bytes], "\x89PNG", 4) != 0)
@@ -10613,6 +10637,7 @@ struct {
     FUNC_DEF(test_UIImage_drawAtPoint),
     FUNC_DEF(test_UITouch_copy),
     FUNC_DEF(test_NSString_drawAtPoint_baselineAdjustment),
+    FUNC_DEF(test_UIImage_drawAsPatternInRect),
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
