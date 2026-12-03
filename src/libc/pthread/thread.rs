@@ -5,7 +5,7 @@
  */
 //! Threads.
 
-use crate::abi::GuestFunction;
+use crate::abi::{CallFromHost, GuestFunction};
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::environment::ThreadBlock;
 use crate::libc::errno::{EDEADLK, EINVAL, ESRCH};
@@ -61,14 +61,36 @@ const DEFAULT_ATTR: pthread_attr_t = pthread_attr_t {
     _unused: [0; 5],
 };
 
-/// Apple's implementation is a 4-byte magic number followed by a massive
-/// (>4KiB) opaque region. We will store the actual data on the host instead.
+/// Apple's `struct _opaque_pthread_t`: a magic number, the cleanup handler
+/// stack (used by the `pthread_cleanup_push` macro) and an opaque region. We
+/// will store the actual data on the host instead.
 #[repr(C, packed)]
 pub struct OpaqueThread {
     /// Magic number (must be [MAGIC_THREAD])
     magic: u32,
+    /// `struct __darwin_pthread_handler_rec*`
+    cleanup_stack: MutPtr<HandlerRec>,
+    _opaque: [u8; 596],
 }
 unsafe impl SafeRead for OpaqueThread {}
+impl OpaqueThread {
+    fn new() -> Self {
+        OpaqueThread {
+            magic: MAGIC_THREAD,
+            cleanup_stack: Ptr::null(),
+            _opaque: [0; 596],
+        }
+    }
+}
+
+/// Apple's `struct __darwin_pthread_handler_rec`.
+#[repr(C, packed)]
+struct HandlerRec {
+    routine: GuestFunction,
+    arg: MutVoidPtr,
+    next: MutPtr<HandlerRec>,
+}
+unsafe impl SafeRead for HandlerRec {}
 
 #[allow(non_camel_case_types)]
 pub type pthread_t = MutPtr<OpaqueThread>;
@@ -239,9 +261,7 @@ pub fn pthread_create(
 
     let thread_id = env.new_thread(start_routine, user_data, attr.stacksize);
 
-    let opaque = env.mem.alloc_and_write(OpaqueThread {
-        magic: MAGIC_THREAD,
-    });
+    let opaque = env.mem.alloc_and_write(OpaqueThread::new());
     env.mem.write(thread, opaque);
 
     assert!(!State::get(env).threads.contains_key(&opaque));
@@ -321,9 +341,7 @@ pub fn pthread_for_main_thread(env: &mut Environment) -> pthread_t {
     if !State::get(env).main_thread_object_created {
         State::get(env).main_thread_object_created = true;
 
-        let opaque = env.mem.alloc_and_write(OpaqueThread {
-            magic: MAGIC_THREAD,
-        });
+        let opaque = env.mem.alloc_and_write(OpaqueThread::new());
 
         assert!(!State::get(env).threads.contains_key(&opaque));
         State::get(env).threads.insert(
@@ -350,6 +368,23 @@ pub fn pthread_for_main_thread(env: &mut Environment) -> pthread_t {
 }
 
 fn pthread_exit(env: &mut Environment, value_ptr: MutVoidPtr) {
+    exit_thread(env, value_ptr)
+}
+
+/// Runs the thread's cleanup handlers, newest first, as Darwin does when a
+/// thread exits or is cancelled, then ends it.
+fn exit_thread(env: &mut Environment, value_ptr: MutVoidPtr) {
+    let thread = pthread_self(env);
+    let stack: MutPtr<MutPtr<HandlerRec>> = (thread.cast::<u8>() + 4).cast();
+    loop {
+        let rec = env.mem.read(stack);
+        if rec.is_null() {
+            break;
+        }
+        let HandlerRec { routine, arg, next } = env.mem.read(rec);
+        env.mem.write(stack, next);
+        () = routine.call_from_host(env, (arg,));
+    }
     env.exit_current_thread(value_ptr)
 }
 
@@ -430,8 +465,8 @@ fn pthread_setcanceltype(_env: &mut Environment, type_: i32, oldtype: MutPtr<i32
 }
 // Deferred cancellation, the default: the thread ends at its next
 // cancellation point. TODO: pthread_cond_wait() and timedwait() are ones
-// too, but must lock the mutex again first; cancellation state and cleanup
-// handlers aren't supported.
+// too, but must lock the mutex again first; cancellation state isn't
+// supported.
 fn pthread_cancel(env: &mut Environment, thread: pthread_t) -> i32 {
     let Some(host_object) = State::get(env).threads.get_mut(&thread) else {
         return ESRCH;
@@ -451,7 +486,7 @@ pub fn testcancel(env: &mut Environment) {
     }
     if State::get(env).cancel_pending(current_thread) {
         log_dbg!("Thread {} cancelled", current_thread);
-        env.exit_current_thread(PTHREAD_CANCELED);
+        exit_thread(env, PTHREAD_CANCELED);
     }
 }
 

@@ -2622,6 +2622,30 @@ int test_sem_wait_cancel() {
   return 0;
 }
 
+static int cleanup_ran = 0;
+static void cleanup_handler(void *arg) { cleanup_ran = *(int *)arg; }
+static void *cleanup_thread(void *arg) {
+  static int value = 42;
+  pthread_cleanup_push(cleanup_handler, &value);
+  pthread_exit((void *)7);
+  pthread_cleanup_pop(0);
+  return NULL;
+}
+
+// pthread_exit runs the cleanup handlers (Darwin's macro writes them into
+// the pthread_t), and joining no thread gives ESRCH.
+int test_pthread_cleanup_push() {
+  pthread_t thread;
+  pthread_create(&thread, NULL, cleanup_thread, NULL);
+  void *result = NULL;
+  pthread_join(thread, &result);
+  if (cleanup_ran != 42 || result != (void *)7)
+    return -1;
+  if (pthread_join(NULL, NULL) != ESRCH)
+    return -2;
+  return 0;
+}
+
 sem_t *thread_suspend_semaphore;
 sem_t *thread_suspend_ready;
 int thread_suspend_flag = 0;
@@ -10529,6 +10553,7 @@ struct {
     FUNC_DEF(test_sem),
     FUNC_DEF(test_mtsem),
     FUNC_DEF(test_sem_wait_cancel),
+    FUNC_DEF(test_pthread_cleanup_push),
     FUNC_DEF(test_thread_suspend_resume),
     FUNC_DEF(test_CGAffineTransform),
     FUNC_DEF(test_strncpy),
