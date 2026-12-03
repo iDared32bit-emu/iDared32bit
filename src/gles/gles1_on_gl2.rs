@@ -909,6 +909,7 @@ impl GLES for GLES1OnGL2<'_> {
             log_dbg!("Tolerating glEnable({:#x}) of client state", cap);
         } else if cap == gl21::PERSPECTIVE_CORRECTION_HINT
             || cap == gl21::SMOOTH
+            || cap == gl21::FLAT
             || cap == gl21::BLEND_EQUATION
             || cap == gl21::TEXTURE
         {
