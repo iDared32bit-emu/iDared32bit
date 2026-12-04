@@ -7,54 +7,32 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 Usability:
 
 - Pickers and date pickers are now shown, and can be scrolled and tapped.
-- Info buttons are now shown.
 - Text boxes that take several lines can now be typed into.
 - Lists that start a drag on a button or other item can now be scrolled.
 - Some games now support pinching with two fingers.
+- Fixed some games that stopped responding to taps.
 - Fixed the keyboard staying open after typing a name in some games.
-- Fixed a crash in some games when pressing Home.
+- Fixed crashes and error messages in some games when pressing Home.
 
 Compatibility:
 
 - Games now show the time and date in the device's time zone, not GMT.
 - Dates before 2001 and after 2037 now work in games.
 - Games that ask for your location now act as if Location Services were off, instead of crashing.
-- Fixed missing sound in some games that mix their own audio.
+- More controls are now drawn: navigation bars with their titles and buttons, progress bars, info buttons, toolbar icons, text field borders and placeholders, and custom-coloured toolbars and segmented controls.
 - Fixed missing or upside-down pictures, text and shapes in some games.
 - Fixed missing text in some games that aren't in English.
 - Bold and italic text now stays bold and italic in more games.
+- Fixed old screens and text staying visible in some games.
+- Fixed some games getting stuck on a black screen or between screens.
 - Added OpenGL ES features used by some 3D games.
-- Progress bars are now shown.
-- Fixed menus and Back buttons in some games' list screens.
-- Fixed crashes in some games when moving between screens.
+- Fixed missing music and sound effects in some games, including games that mix their own audio.
 - Movies that a game plays inside its own screen are now shown there, not full screen.
 - Looping movies now loop, and games can pause and resume movies.
-- Fixed movies that kept playing after a game removed them or after returning to the app picker.
-- Fixed a crash in some games when one movie follows another.
-- More games that need OpenGL ES 2.0 now say so instead of quitting silently.
-- Fixed old screens and text staying visible in some games.
-- Fixed crashes in some games that use local Wi-Fi play or go online.
-- Fixed crashes in some games when saving settings or progress.
-- Fixed crashes when starting some games.
-- Fixed crashes when opening the options in some games.
-- Screens with a navigation bar now show it, with their title and buttons.
-- Tabs in text are now shown as spaces.
+- Fixed movies that kept playing after a game removed them or after returning to the app picker, and a crash when one movie follows another.
+- More games that need OpenGL ES 2.0 now say so instead of quitting or showing a black screen.
+- Fixed crashes in many games: when starting, moving between screens, opening options, saving, starting a battle or when a sound finishes, and in games that read dates, use the iPhone's locale, go online or use local Wi-Fi play.
 - Various small fixes.
-
-## v1.5.4 (2026-11-20)
-
-Compatibility:
-
-- Fixed crashes in some games that load content from the internet.
-- Fixed crashes in some games when starting a battle or logging objects.
-- Fixed a crash when starting some games.
-- Fixed missing music and sound effects in some games.
-- Fixed a crash in some games when a sound finishes.
-- Fixed crashes in some games that read dates or use the iPhone's locale.
-- Fixed a crash in some games when saving.
-- Toolbars and segmented controls with a custom colour are now drawn in it.
-- Toolbar buttons with icons are now shown.
-- Text fields now show their border and placeholder text.
 
 ## v1.5.3 (2026-11-17)
 
