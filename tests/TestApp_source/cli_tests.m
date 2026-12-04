@@ -8427,6 +8427,30 @@ int test_CGContext_shouldAntialias() {
   return res;
 }
 
+// A zero line width strokes one device pixel, whatever the scale.
+int test_CGContext_zero_line_width() {
+  uint8_t pixels[8 * 8 * 4];
+  memset(pixels, 0, sizeof(pixels));
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 8, 8, 8, 8 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  CGContextSetShouldAntialias(c, false);
+  CGContextScaleCTM(c, 4, 4);
+  CGContextSetRGBStrokeColor(c, 1, 0, 0, 1);
+  CGContextSetLineWidth(c, 0);
+  CGContextBeginPath(c);
+  CGContextMoveToPoint(c, 1.125, 0);
+  CGContextAddLineToPoint(c, 1.125, 2);
+  CGContextStrokePath(c);
+  int res = 0;
+  for (int x = 0; x < 8; x++)
+    if ((pixels[(4 * 8 + x) * 4 + 3] != 0) != (x == 4))
+      res = -1 - x;
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return res;
+}
+
 // Each shape is symmetric top to bottom, so the result doesn't depend on
 // which way up the bitmap's rows are.
 int test_CGContext_paths() {
@@ -10725,6 +10749,7 @@ struct {
     FUNC_DEF(test_CGImage_JPEG),
     FUNC_DEF(test_CGContext_paths),
     FUNC_DEF(test_CGContext_shouldAntialias),
+    FUNC_DEF(test_CGContext_zero_line_width),
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_UIImage_drawAtPoint),

@@ -826,7 +826,7 @@ pub fn CGContextSetLineCap(env: &mut Environment, context: CGContextRef, cap: CG
 pub fn CGContextSetLineWidth(env: &mut Environment, context: CGContextRef, width: CGFloat) {
     log_dbg!("CGContextSetLineCap({:?}, {})", context, width,);
 
-    assert!(width > 0.0);
+    assert!(width >= 0.0); // Zero draws the thinnest line.
     env.objc
         .borrow_mut::<CGContextHostObject>(context)
         .line_width = width;

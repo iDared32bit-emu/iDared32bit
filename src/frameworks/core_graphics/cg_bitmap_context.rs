@@ -952,12 +952,20 @@ pub(super) fn draw_path(
             dash: None,
         };
         let ts = to_skia_transform(transform);
-        let Some(path) = ts
-            .invert()
-            .and_then(|inverse| path.clone().transform(inverse))
-            .and_then(|path| path.stroke(&style, drawer.transform_scale()))
-            .and_then(|path| path.transform(ts))
-        else {
+        // Zero width draws the thinnest line: one pixel, in device space.
+        let stroked = if line_width == 0.0 {
+            let style = tiny_skia::Stroke {
+                width: 1.0,
+                ..style
+            };
+            path.stroke(&style, 1.0)
+        } else {
+            ts.invert()
+                .and_then(|inverse| path.clone().transform(inverse))
+                .and_then(|path| path.stroke(&style, drawer.transform_scale()))
+                .and_then(|path| path.transform(ts))
+        };
+        let Some(path) = stroked else {
             return;
         };
         (path, drawer.color_for_drawing(stroke_color))
