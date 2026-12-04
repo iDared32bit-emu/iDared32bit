@@ -2404,10 +2404,11 @@ int test_getpeername() {
 
 int test_connect_udp() {
   // Learning one's own address: offline, a broadcast is unreachable.
+  // sin_len is left unset, which iOS ignores.
   int s = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in addr;
   memset(&addr, 0, sizeof(addr));
-  addr.sin_len = sizeof(addr);
+  addr.sin_len = 0xab;
   addr.sin_family = AF_INET;
   addr.sin_port = htons(80);
   addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);

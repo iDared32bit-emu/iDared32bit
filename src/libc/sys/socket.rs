@@ -116,7 +116,7 @@ impl sockaddr {
     ///
     /// Port is returned in the native endian format.
     fn to_ipv4_parts(self) -> ([u8; 4], u16) {
-        assert!(self.sa_len == 16 || self.sa_len == 0);
+        // sa_len is ignored: the kernel replaces it with the length given.
         assert_eq!(self.sa_family, AF_INET as u8);
         let port = u16::from_be_bytes([self.sa_data[0], self.sa_data[1]]);
         let ip = [
