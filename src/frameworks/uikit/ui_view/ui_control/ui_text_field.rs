@@ -127,15 +127,47 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (id)initWithCoder:(id)coder {
     let this: id = msg_super![env; this initWithCoder: coder];
 
-    // TODO: actual decoding of properties
-
     let text_label: id = msg_class![env; UILabel new];
+    let clear: id = msg_class![env; UIColor clearColor];
+    () = msg![env; text_label setBackgroundColor:clear];
 
     let host_obj = env.objc.borrow_mut::<UITextFieldHostObject>(this);
     host_obj.text_label = text_label;
 
     () = msg![env; this addSubview:text_label];
     add_placeholder_label(env, this);
+
+    // Missing objects are nil, which the setters treat as their default.
+    let key = ns_string::get_static_str(env, "UIFont");
+    let font: id = msg![env; coder decodeObjectForKey:key];
+    () = msg![env; this setFont:font];
+    let key = ns_string::get_static_str(env, "UITextColor");
+    let color: id = msg![env; coder decodeObjectForKey:key];
+    () = msg![env; this setTextColor:color];
+    let key = ns_string::get_static_str(env, "UIText");
+    let text: id = msg![env; coder decodeObjectForKey:key];
+    () = msg![env; this setText:text];
+    let key = ns_string::get_static_str(env, "UIPlaceholder");
+    let placeholder: id = msg![env; coder decodeObjectForKey:key];
+    () = msg![env; this setPlaceholder:placeholder];
+    let key = ns_string::get_static_str(env, "UITextAlignment");
+    let value: NSInteger = msg![env; coder decodeIntegerForKey:key];
+    () = msg![env; this setTextAlignment:value];
+    let key = ns_string::get_static_str(env, "UIBorderStyle");
+    let value: NSInteger = msg![env; coder decodeIntegerForKey:key];
+    () = msg![env; this setBorderStyle:value];
+    let key = ns_string::get_static_str(env, "UIMinimumFontSize");
+    let size: CGFloat = msg![env; coder decodeFloatForKey:key];
+    () = msg![env; this setMinimumFontSize:size];
+    let key = ns_string::get_static_str(env, "UIAutocapitalizationType");
+    let value: NSInteger = msg![env; coder decodeIntegerForKey:key];
+    () = msg![env; this setAutocapitalizationType:value];
+    let key = ns_string::get_static_str(env, "UIKeyboardType");
+    let value: NSInteger = msg![env; coder decodeIntegerForKey:key];
+    () = msg![env; this setKeyboardType:value];
+    let key = ns_string::get_static_str(env, "UIReturnKeyType");
+    let value: NSInteger = msg![env; coder decodeIntegerForKey:key];
+    () = msg![env; this setReturnKeyType:value];
 
     this
 }
