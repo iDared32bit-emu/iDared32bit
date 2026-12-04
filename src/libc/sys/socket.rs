@@ -35,6 +35,7 @@ use crate::libc::errno::{
 use crate::libc::posix_io::{
     close, find_or_create_socket, is_nonblocking, is_socket, pipe_is_ready, FileDescriptor,
 };
+use crate::libc::pthread::thread::testcancel;
 use crate::libc::time::timeval;
 use crate::mem::{
     guest_size_of, ConstPtr, ConstVoidPtr, GuestUSize, MutPtr, MutVoidPtr, Ptr, SafeRead,
@@ -163,6 +164,8 @@ struct SocketHostObject {
     tcp_stream: Option<TcpStream>,
     /// UDP socket
     udp_socket: Option<UdpSocket>,
+    /// How long a blocking receive waits (SO_RCVTIMEO), None for ever
+    recv_timeout: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -199,6 +202,7 @@ fn socket(env: &mut Environment, domain: i32, type_: i32, protocol: i32) -> File
         pending_tcp_stream: None,
         tcp_stream: None,
         udp_socket: None,
+        recv_timeout: None,
     };
     State::get_mut(env).sockets.insert(fd, host_object);
 
@@ -284,6 +288,17 @@ fn setsockopt(
     assert!(type_ == SOCK_STREAM || type_ == SOCK_DGRAM);
 
     match (level, option_name) {
+        (SOL_SOCKET, SO_RCVTIMEO) => {
+            assert_eq!(option_len, guest_size_of::<timeval>());
+            let tv = env.mem.read(option_value.cast::<timeval>());
+            let timeout = Duration::from_secs(tv.tv_sec.try_into().unwrap())
+                + Duration::from_micros(tv.tv_usec.try_into().unwrap());
+            State::get_mut(env)
+                .sockets
+                .get_mut(&socket)
+                .unwrap()
+                .recv_timeout = (!timeout.is_zero()).then_some(timeout);
+        }
         // TODO: SO_REUSEADDR is not supported in std::net (and not so portable)
         (SOL_SOCKET, SO_REUSEADDR | SO_BROADCAST) => {
             assert_eq!(option_len, guest_size_of::<i32>());
@@ -304,8 +319,7 @@ fn setsockopt(
         // sockets work without them, so they're accepted and ignored.
         (
             SOL_SOCKET,
-            SO_KEEPALIVE | SO_LINGER | SO_SNDBUF | SO_RCVBUF | SO_SNDTIMEO | SO_RCVTIMEO
-            | SO_NOSIGPIPE,
+            SO_KEEPALIVE | SO_LINGER | SO_SNDBUF | SO_RCVBUF | SO_SNDTIMEO | SO_NOSIGPIPE,
         )
         | (IPPROTO_TCP, TCP_NODELAY) => {
             log_dbg!(
@@ -1010,6 +1024,7 @@ fn accept(
             pending_tcp_stream: None,
             tcp_stream: Some(stream),
             udp_socket: None,
+            recv_timeout: None,
         };
         State::get_mut(env).sockets.insert(new_fd, host_object);
         assert!(!address.is_null());
@@ -1098,82 +1113,80 @@ fn recvfrom(
         "recvfrom: unsupported flags {flags:#x}"
     );
     let dont_wait = flags & MSG_DONTWAIT != 0;
+    let timeout = State::get(env).sockets[&socket].recv_timeout;
+    let deadline = timeout.map(|timeout| Instant::now() + timeout);
 
-    let (num_bytes_read, addr) = match type_ {
-        SOCK_DGRAM => {
-            let udp_socket = env
-                .libc_state
-                .socket
-                .sockets
-                .get(&socket)
-                .unwrap()
-                .udp_socket
-                .as_ref()
-                .unwrap();
-            let buf = env.mem.bytes_at_mut(buffer.cast(), length);
-            let (read, addr) = match udp_socket.recv_from(buf) {
-                Ok(n) => n,
-                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if dont_wait || is_nonblocking(env, socket) {
-                        // What a non-blocking socket is for: try again later.
-                        set_errno(env, EAGAIN);
-                        return -1;
+    let (num_bytes_read, addr) = loop {
+        break match type_ {
+            SOCK_DGRAM => {
+                let udp_socket = env
+                    .libc_state
+                    .socket
+                    .sockets
+                    .get(&socket)
+                    .unwrap()
+                    .udp_socket
+                    .as_ref()
+                    .unwrap();
+                let buf = env.mem.bytes_at_mut(buffer.cast(), length);
+                let (read, addr) = match udp_socket.recv_from(buf) {
+                    Ok(n) => n,
+                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        if dont_wait || is_nonblocking(env, socket) {
+                            // What a non-blocking socket is for: try again later.
+                            set_errno(env, EAGAIN);
+                            return -1;
+                        }
+                        if !wait_to_receive(env, socket, deadline) {
+                            return -1;
+                        }
+                        continue;
                     }
-                    // No data is ready
-                    // TODO: if this happened, take a deep breath and do:
-                    // - block guest thread with a new [ThreadBlock] type
-                    // - poll for data in thread scheduling part
-                    // - write/read/accept/etc data once it is ready
-                    // - unblock guest thread
-                    unimplemented!("recvfrom: UDP socket {} would block on receiving, block current guest thread {}.", socket, env.current_thread)
+                    Err(e) => panic!("recvfrom: UDP socket {socket} encountered IO error: {e}"),
+                };
+                if !address.is_null() {
+                    let guest_addr = sockaddr::from_sockaddr_v4(&addr);
+                    write_sockaddr(env, address, address_len, guest_addr);
                 }
-                Err(e) => panic!("recvfrom: UDP socket {socket} encountered IO error: {e}"),
-            };
-            if !address.is_null() {
-                let guest_addr = sockaddr::from_sockaddr_v4(&addr);
-                write_sockaddr(env, address, address_len, guest_addr);
+                (read, Ok(addr))
             }
-            (read, Ok(addr))
-        }
-        SOCK_STREAM => {
-            assert!(address.is_null());
-            assert!(address_len.is_null());
-            let mut tcp_stream = env
-                .libc_state
-                .socket
-                .sockets
-                .get(&socket)
-                .unwrap()
-                .tcp_stream
-                .as_ref()
-                .unwrap();
-            let buf = env.mem.bytes_at_mut(buffer.cast(), length);
-            let read = match tcp_stream.read(buf) {
-                Ok(n) => n,
-                Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => {
-                    set_errno(env, ECONNRESET);
-                    log!("recvfrom: TCP socket {}: ConnectionReset => -1", socket);
-                    return -1;
-                }
-                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if dont_wait || is_nonblocking(env, socket) {
-                        // What a non-blocking socket is for: try again later.
-                        set_errno(env, EAGAIN);
+            SOCK_STREAM => {
+                assert!(address.is_null());
+                assert!(address_len.is_null());
+                let mut tcp_stream = env
+                    .libc_state
+                    .socket
+                    .sockets
+                    .get(&socket)
+                    .unwrap()
+                    .tcp_stream
+                    .as_ref()
+                    .unwrap();
+                let buf = env.mem.bytes_at_mut(buffer.cast(), length);
+                let read = match tcp_stream.read(buf) {
+                    Ok(n) => n,
+                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => {
+                        set_errno(env, ECONNRESET);
+                        log!("recvfrom: TCP socket {}: ConnectionReset => -1", socket);
                         return -1;
                     }
-                    // No data is ready
-                    // TODO: if this happened, take a deep breath and do:
-                    // - block guest thread with a new [ThreadBlock] type
-                    // - poll for data in thread scheduling part
-                    // - write/read/accept/etc data once it is ready
-                    // - unblock guest thread
-                    unimplemented!("recvfrom: TCP socket {} would block on receiving, block current guest thread {}.", socket, env.current_thread)
-                }
-                Err(e) => panic!("recvfrom: TCP socket {socket} encountered IO error: {e}"),
-            };
-            (read, tcp_stream.peer_addr())
-        }
-        _ => unreachable!(),
+                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        if dont_wait || is_nonblocking(env, socket) {
+                            // What a non-blocking socket is for: try again later.
+                            set_errno(env, EAGAIN);
+                            return -1;
+                        }
+                        if !wait_to_receive(env, socket, deadline) {
+                            return -1;
+                        }
+                        continue;
+                    }
+                    Err(e) => panic!("recvfrom: TCP socket {socket} encountered IO error: {e}"),
+                };
+                (read, tcp_stream.peer_addr())
+            }
+            _ => unreachable!(),
+        };
     };
     log_dbg!(
         "recvfrom: Socket {} received {} bytes from addr {:?}",
@@ -1182,6 +1195,23 @@ fn recvfrom(
         addr.ok()
     );
     num_bytes_read.try_into().unwrap()
+}
+
+/// Helper for [recvfrom]: waits a moment for data on a blocking socket, as a
+/// cancellation point. False, with errno set, if it timed out or was closed.
+fn wait_to_receive(env: &mut Environment, socket: i32, deadline: Option<Instant>) -> bool {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        set_errno(env, EAGAIN);
+        return false;
+    }
+    testcancel(env);
+    env.sleep(Duration::from_millis(1));
+    testcancel(env);
+    if !State::get(env).sockets.contains_key(&socket) {
+        set_errno(env, EBADF);
+        return false;
+    }
+    true
 }
 
 fn send(

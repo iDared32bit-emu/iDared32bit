@@ -2534,6 +2534,60 @@ int test_connect_udp() {
   return ret;
 }
 
+static void *udp_wait_sender(void *arg) {
+  usleep(20000);
+  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in me;
+  memset(&me, 0, sizeof(me));
+  me.sin_family = AF_INET;
+  me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  bind(s, (struct sockaddr *)&me, sizeof(me));
+  sendto(s, "hi", 2, 0, arg, sizeof(struct sockaddr_in));
+  close(s);
+  return NULL;
+}
+
+int test_recvfrom_blocking() {
+  int r = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof(addr);
+  if (bind(r, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+      getsockname(r, (struct sockaddr *)&addr, &len) != 0) {
+    close(r);
+    return -1;
+  }
+  // Nothing arrives: the wait ends at the timeout.
+  struct timeval tv = {0, 50000};
+  int ret = 0;
+  char buf[4] = {0};
+  time_t start = time(NULL);
+  if (setsockopt(r, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0) {
+    ret = -2;
+  } else if (recv(r, buf, sizeof(buf), 0) != -1 || errno != EAGAIN ||
+             time(NULL) - start > 2) {
+    ret = -3;
+  }
+  // Another thread's datagram ends the wait.
+  pthread_t thread;
+  tv.tv_usec = 0;
+  if (ret == 0 &&
+      (setsockopt(r, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+       pthread_create(&thread, NULL, udp_wait_sender, &addr) != 0)) {
+    ret = -4;
+  } else if (ret == 0) {
+    int n = recv(r, buf, sizeof(buf), 0);
+    pthread_join(thread, NULL);
+    if (n != 2 || memcmp(buf, "hi", 2) != 0) {
+      ret = -5;
+    }
+  }
+  close(r);
+  return ret;
+}
+
 int test_strtoll() {
   const char *p = "8589934592 -8589934592 99999999999999999999 7x";
   long long res[] = {8589934592LL, -8589934592LL, 9223372036854775807LL, 7};
@@ -10787,6 +10841,7 @@ struct {
     FUNC_DEF(test_basename),
     FUNC_DEF(test_getpeername),
     FUNC_DEF(test_connect_udp),
+    FUNC_DEF(test_recvfrom_blocking),
     FUNC_DEF(test_wcstol),
     FUNC_DEF(test_dirent),
     FUNC_DEF(test_scandir),
