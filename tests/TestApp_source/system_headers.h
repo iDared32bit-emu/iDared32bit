@@ -1138,6 +1138,13 @@ typedef enum {
 - (BOOL)isHidden;
 - (void)setHidden:(BOOL)hidden;
 - (CALayer *)layer;
+- (UIView *)superview;
+- (void)layoutIfNeeded;
+@end
+
+@interface UITextField : UIView
+- (void)setLeftView:(UIView *)view;
+- (void)setLeftViewMode:(NSInteger)mode;
 @end
 
 @interface UIProgressView : UIView

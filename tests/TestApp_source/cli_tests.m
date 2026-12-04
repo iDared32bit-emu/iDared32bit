@@ -1241,6 +1241,27 @@ int test_CALayer_drawInContext() {
 @end
 
 // Marking part of a layer redraws it once, then only that part.
+// A text field's left view sits at its left edge, shown by its mode.
+int test_UITextField_leftView() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  UITextField *field = [[[UITextField alloc]
+      initWithFrame:CGRectMake(0, 0, 100, 30)] autorelease];
+  UIView *left =
+      [[[UIView alloc] initWithFrame:CGRectMake(50, 50, 20, 10)] autorelease];
+  [field setLeftView:left];
+  [field layoutIfNeeded];
+  int res = 0;
+  if ([left superview] != field || ![left isHidden])
+    res = -1;                // UITextFieldViewModeNever is the default
+  [field setLeftViewMode:3]; // UITextFieldViewModeAlways
+  [field layoutIfNeeded];
+  if (res == 0 && ([left isHidden] ||
+                   !CGRectEqualToRect([left frame], CGRectMake(0, 10, 20, 10))))
+    res = -2;
+  [pool drain];
+  return res;
+}
+
 // iOS 4's way to make a display link.
 int test_UIScreen_displayLink() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10701,6 +10722,7 @@ struct {
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_contentsScale),
     FUNC_DEF(test_UIScreen_displayLink),
+    FUNC_DEF(test_UITextField_leftView),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),

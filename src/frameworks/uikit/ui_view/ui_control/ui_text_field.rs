@@ -13,7 +13,7 @@ use super::{
     UIControlEventEditingDidEnd, UIControlEventEditingDidEndOnExit,
 };
 use crate::dyld::{ConstantExports, HostConstant};
-use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect};
+use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::{ns_string, NSInteger, NSRange, NSUInteger};
 use crate::frameworks::uikit::ui_font::{UITextAlignment, UITextAlignmentLeft};
 use crate::frameworks::uikit::ui_view::ui_toolbar::{
@@ -25,8 +25,8 @@ use crate::frameworks::uikit::ui_view::ui_window::{
 };
 use crate::impl_HostObject_with_superclass;
 use crate::objc::{
-    id, msg, msg_class, msg_super, nil, objc_classes, release, todo_objc_setter, ClassExports,
-    NSZonePtr, SEL,
+    id, msg, msg_class, msg_super, nil, objc_classes, release, retain, todo_objc_setter,
+    ClassExports, NSZonePtr, SEL,
 };
 use crate::Environment;
 
@@ -35,6 +35,10 @@ pub type UIKeyboardType = NSInteger;
 pub type UIReturnKeyType = NSInteger;
 pub type UITextAutocapitalizationType = NSInteger;
 pub type UITextAutocorrectionType = NSInteger;
+pub type UITextFieldViewMode = NSInteger;
+pub const UITextFieldViewModeNever: UITextFieldViewMode = 0;
+pub const UITextFieldViewModeWhileEditing: UITextFieldViewMode = 1;
+pub const UITextFieldViewModeUnlessEditing: UITextFieldViewMode = 2;
 
 const UITextFieldTextDidChangeNotification: &str = "UITextFieldTextDidChangeNotification";
 
@@ -55,6 +59,11 @@ struct UITextFieldHostObject {
     autocapitalization_type: UITextAutocapitalizationType,
     keyboard_type: UIKeyboardType,
     return_key_type: UIReturnKeyType,
+    /// Overlay views at the ends, retained, and when they're shown.
+    left_view: id,
+    left_view_mode: UITextFieldViewMode,
+    right_view: id,
+    right_view_mode: UITextFieldViewMode,
 }
 impl_HostObject_with_superclass!(UITextFieldHostObject);
 impl Default for UITextFieldHostObject {
@@ -69,6 +78,10 @@ impl Default for UITextFieldHostObject {
             autocapitalization_type: 0,
             keyboard_type: 0,
             return_key_type: 0,
+            left_view: nil,
+            left_view_mode: UITextFieldViewModeNever,
+            right_view: nil,
+            right_view_mode: UITextFieldViewModeNever,
         }
     }
 }
@@ -131,11 +144,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     let UITextFieldHostObject {
         text_label,
         placeholder_label,
+        left_view,
+        right_view,
         ..
     } = std::mem::take(env.objc.borrow_mut(this));
 
     release(env, text_label);
     release(env, placeholder_label);
+    release(env, left_view);
+    release(env, right_view);
     msg_super![env; this dealloc]
 }
 
@@ -149,13 +166,72 @@ pub const CLASSES: ClassExports = objc_classes! {
         UITextBorderStyleLine => 2.0,
         _ => 8.0,
     };
-    let mut frame: CGRect = msg![env; this bounds];
+    let bounds: CGRect = msg![env; this bounds];
+    let mut frame = bounds;
     frame.origin.x += inset;
     frame.size.width = (frame.size.width - inset * 2.0).max(0.0);
+
+    // The overlay views take space from the text when shown.
+    let (left, right) = overlay_views(env, this);
+    if let Some(left) = left {
+        let rect: CGRect = msg![env; this leftViewRectForBounds:bounds];
+        () = msg![env; left setFrame:rect];
+        let end = rect.origin.x + rect.size.width;
+        frame.size.width = (frame.size.width - (end - frame.origin.x)).max(0.0);
+        frame.origin.x = frame.origin.x.max(end);
+    }
+    if let Some(right) = right {
+        let rect: CGRect = msg![env; this rightViewRectForBounds:bounds];
+        () = msg![env; right setFrame:rect];
+        let end = frame.origin.x + frame.size.width;
+        frame.size.width = (frame.size.width - (end - rect.origin.x)).max(0.0);
+    }
 
     () = msg![env; text_label setFrame:frame];
     () = msg![env; placeholder_label setFrame:frame];
     draw_text_field_border(env, this, border_style);
+}
+
+- (CGRect)leftViewRectForBounds:(CGRect)bounds {
+    let view = env.objc.borrow::<UITextFieldHostObject>(this).left_view;
+    overlay_rect(env, view, bounds, false)
+}
+- (CGRect)rightViewRectForBounds:(CGRect)bounds {
+    let view = env.objc.borrow::<UITextFieldHostObject>(this).right_view;
+    overlay_rect(env, view, bounds, true)
+}
+
+- (id)leftView {
+    env.objc.borrow::<UITextFieldHostObject>(this).left_view
+}
+- (())setLeftView:(id)view { // UIView*
+    retain(env, view);
+    let host = env.objc.borrow_mut::<UITextFieldHostObject>(this);
+    let old = std::mem::replace(&mut host.left_view, view);
+    replace_overlay_view(env, this, old, view);
+}
+- (UITextFieldViewMode)leftViewMode {
+    env.objc.borrow::<UITextFieldHostObject>(this).left_view_mode
+}
+- (())setLeftViewMode:(UITextFieldViewMode)mode {
+    env.objc.borrow_mut::<UITextFieldHostObject>(this).left_view_mode = mode;
+    () = msg![env; this setNeedsLayout];
+}
+- (id)rightView {
+    env.objc.borrow::<UITextFieldHostObject>(this).right_view
+}
+- (())setRightView:(id)view { // UIView*
+    retain(env, view);
+    let host = env.objc.borrow_mut::<UITextFieldHostObject>(this);
+    let old = std::mem::replace(&mut host.right_view, view);
+    replace_overlay_view(env, this, old, view);
+}
+- (UITextFieldViewMode)rightViewMode {
+    env.objc.borrow::<UITextFieldHostObject>(this).right_view_mode
+}
+- (())setRightViewMode:(UITextFieldViewMode)mode {
+    env.objc.borrow_mut::<UITextFieldHostObject>(this).right_view_mode = mode;
+    () = msg![env; this setNeedsLayout];
 }
 
 - (id)text {
@@ -332,6 +408,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     // TODO: is it the right spot?
     env.objc.borrow_mut::<UITextFieldHostObject>(this).editing = true;
+    () = msg![env; this setNeedsLayout]; // for the overlay views
 
     let sel: SEL = env.objc.register_host_selector("textFieldDidBeginEditing:".to_string(), &mut env.mem);
     if msg![env; delegate respondsToSelector:sel] {
@@ -370,6 +447,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     // TODO: is it the right spot?
     env.objc.borrow_mut::<UITextFieldHostObject>(this).editing = false;
+    () = msg![env; this setNeedsLayout]; // for the overlay views
 
     let sel: SEL = env.objc.register_host_selector("textFieldDidEndEditing:".to_string(), &mut env.mem);
     if msg![env; delegate respondsToSelector:sel] {
@@ -534,4 +612,67 @@ pub fn handle_return(env: &mut Environment, text_field: id) {
     if should && send_actions(env, text_field, nil, UIControlEventEditingDidEndOnExit) {
         let _: bool = msg![env; text_field resignFirstResponder];
     }
+}
+
+/// The left and right views, if their modes show them now.
+fn overlay_views(env: &mut Environment, this: id) -> (Option<id>, Option<id>) {
+    let host = env.objc.borrow::<UITextFieldHostObject>(this);
+    let shown = |view: id, mode: UITextFieldViewMode| {
+        let visible = match mode {
+            UITextFieldViewModeNever => false,
+            UITextFieldViewModeWhileEditing => host.editing,
+            UITextFieldViewModeUnlessEditing => !host.editing,
+            _ => true, // UITextFieldViewModeAlways
+        };
+        (view, visible)
+    };
+    let left = shown(host.left_view, host.left_view_mode);
+    let right = shown(host.right_view, host.right_view_mode);
+    let mut result = [None, None];
+    for (i, (view, visible)) in [left, right].into_iter().enumerate() {
+        if view == nil {
+            continue;
+        }
+        () = msg![env; view setHidden:(!visible)];
+        if visible {
+            result[i] = Some(view);
+        }
+    }
+    (result[0], result[1])
+}
+
+/// An overlay view keeps its own size, at one end, centred vertically.
+fn overlay_rect(env: &mut Environment, view: id, bounds: CGRect, right: bool) -> CGRect {
+    if view == nil {
+        return CGRect {
+            origin: bounds.origin,
+            size: CGSize {
+                width: 0.0,
+                height: 0.0,
+            },
+        };
+    }
+    let frame: CGRect = msg![env; view frame];
+    let size = frame.size;
+    let x = if right {
+        bounds.origin.x + bounds.size.width - size.width
+    } else {
+        bounds.origin.x
+    };
+    let y = bounds.origin.y + (bounds.size.height - size.height) / 2.0;
+    CGRect {
+        origin: CGPoint { x, y },
+        size,
+    }
+}
+
+fn replace_overlay_view(env: &mut Environment, this: id, old: id, new: id) {
+    if old != nil {
+        () = msg![env; old removeFromSuperview];
+        release(env, old);
+    }
+    if new != nil {
+        () = msg![env; this addSubview:new];
+    }
+    () = msg![env; this setNeedsLayout];
 }
