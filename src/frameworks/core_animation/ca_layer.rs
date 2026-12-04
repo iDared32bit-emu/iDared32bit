@@ -17,7 +17,7 @@ use crate::frameworks::core_graphics::cg_bitmap_context::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetHeight,
     CGBitmapContextGetWidth,
 };
-use crate::frameworks::core_graphics::cg_color::{CGColorHostObject, CGColorRef};
+use crate::frameworks::core_graphics::cg_color::{self, CGColorHostObject, CGColorRef};
 use crate::frameworks::core_graphics::cg_color_space::CGColorSpaceCreateDeviceRGB;
 use crate::frameworks::core_graphics::cg_context::{
     set_ctm, CGContextClearRect, CGContextClipToRect, CGContextConcatCTM, CGContextDrawImage,
@@ -57,6 +57,10 @@ pub(super) struct CALayerHostObject {
     pub(super) z_position: CGFloat,
     pub(super) background_color: Option<CGColorHostObject>,
     pub(super) corner_radius: CGFloat,
+    /// Drawn over the contents, inside the bounds. Pattern colours are
+    /// drawn as their plain colour (clear).
+    pub(super) border_width: CGFloat,
+    pub(super) border_color: (CGFloat, CGFloat, CGFloat, CGFloat),
     /// Sizes OpenGL ES drawables; drawn layers are still drawn at 1x.
     pub(super) contents_scale: CGFloat,
     pub(super) needs_display: bool,
@@ -371,6 +375,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         z_position: 0.0,
         background_color: None, // transparency
         corner_radius: 0.0,
+        border_width: 0.0,
+        border_color: (0.0, 0.0, 0.0, 1.0), // opaque black, as on iOS
         contents_scale: 1.0,
         needs_display: false,
         needs_display_rect: None,
@@ -742,6 +748,30 @@ pub const CLASSES: ClassExports = objc_classes! {
     if is_implicit_animation_enabled(env, this) && old_color_ref != nil && new_color_ref != nil {
         add_default_implied_basic_animation(env, this, "backgroundColor", old_color_ref, new_color_ref);
     }
+}
+
+- (CGFloat)borderWidth {
+    env.objc.borrow::<CALayerHostObject>(this).border_width
+}
+- (())setBorderWidth:(CGFloat)width {
+    env.objc.borrow_mut::<CALayerHostObject>(this).border_width = width;
+}
+- (CGColorRef)borderColor {
+    let color = env.objc.borrow::<CALayerHostObject>(this).border_color;
+    let color = cg_color::from_rgba(env, color);
+    autorelease(env, color)
+}
+- (())setBorderColor:(CGColorRef)color {
+    let rgba = if color == nil {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        let &CGColorHostObject { r, g, b, a, pattern, .. } = env.objc.borrow(color);
+        if pattern != nil {
+            log!("TODO: pattern colour border on layer {:?}, drawn clear", this);
+        }
+        (r, g, b, a)
+    };
+    env.objc.borrow_mut::<CALayerHostObject>(this).border_color = rgba;
 }
 
 - (CGFloat)cornerRadius {

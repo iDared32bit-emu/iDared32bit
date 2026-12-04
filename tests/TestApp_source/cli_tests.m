@@ -1277,6 +1277,27 @@ int test_UIScreen_displayLink() {
   return res;
 }
 
+// A layer's border is 0 wide and opaque black until set.
+int test_CALayer_border() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CALayer *layer = [[CALayer new] autorelease];
+  const CGFloat *c = CGColorGetComponents([layer borderColor]);
+  int res = 0;
+  if ([layer borderWidth] != 0 || c[0] != 0 || c[1] != 0 || c[2] != 0 ||
+      c[3] != 1)
+    res = -1;
+  CGColorRef red = CGColorCreateGenericRGB(1, 0, 0, 0.5);
+  [layer setBorderColor:red];
+  [layer setBorderWidth:2];
+  CGColorRelease(red);
+  c = CGColorGetComponents([layer borderColor]);
+  if (res == 0 &&
+      ([layer borderWidth] != 2 || c[0] != 1 || c[1] != 0 || c[3] != 0.5))
+    res = -2;
+  [pool drain];
+  return res;
+}
+
 // A view's content scale factor is its layer's contents scale.
 int test_CALayer_contentsScale() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10720,6 +10741,7 @@ struct {
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
+    FUNC_DEF(test_CALayer_border),
     FUNC_DEF(test_CALayer_contentsScale),
     FUNC_DEF(test_UIScreen_displayLink),
     FUNC_DEF(test_UITextField_leftView),

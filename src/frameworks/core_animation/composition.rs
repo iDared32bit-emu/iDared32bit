@@ -1013,6 +1013,52 @@ unsafe fn composite_layer_recursive(
             0 as *const GLvoid,
         );
     }
+
+    // The border goes over the contents, inside the bounds.
+    let (w, h) = (host_obj.bounds.size.width, host_obj.bounds.size.height);
+    let (r, g, b, a) = host_obj.border_color;
+    if host_obj.border_width > 0.0 && a > 0.0 && w > 0.0 && h > 0.0 {
+        if host_obj.corner_radius > 0.0 {
+            log_dbg!("TODO: rounded border on {:?}, drawn square", layer);
+        }
+        gles.MatrixMode(gles11::MODELVIEW);
+        load_matrix(
+            gles.as_mut(),
+            Matrix::<4>::from(&Matrix::scale_2d(w, h))
+                .multiply(&Matrix::translate_3d(
+                    host_obj.bounds.origin.x,
+                    host_obj.bounds.origin.y,
+                    0.0,
+                ))
+                .multiply(&cumulative_transform),
+        );
+        gles.Color4f(
+            r * a * opacity,
+            g * a * opacity,
+            b * a * opacity,
+            a * opacity,
+        );
+        gles.Enable(gles11::BLEND);
+        gles.BlendFunc(gles11::ONE, gles11::ONE_MINUS_SRC_ALPHA);
+        gles.Disable(gles11::TEXTURE_2D);
+        gles.DisableClientState(gles11::TEXTURE_COORD_ARRAY);
+        gles.EnableClientState(gles11::VERTEX_ARRAY);
+        gles.BindBuffer(gles11::ARRAY_BUFFER, 0);
+        // Four strips, in unit co-ordinates.
+        let bx = (host_obj.border_width / w).min(0.5);
+        let by = (host_obj.border_width / h).min(0.5);
+        let mut vertices: Vec<f32> = Vec::new();
+        for [x0, y0, x1, y1] in [
+            [0.0, 0.0, 1.0, by],
+            [0.0, 1.0 - by, 1.0, 1.0],
+            [0.0, by, bx, 1.0 - by],
+            [1.0 - bx, by, 1.0, 1.0 - by],
+        ] {
+            vertices.extend_from_slice(&[x0, y0, x1, y0, x0, y1, x1, y0, x1, y1, x0, y1]);
+        }
+        gles.VertexPointer(2, gles11::FLOAT, 0, vertices.as_ptr() as *const GLvoid);
+        gles.DrawArrays(gles11::TRIANGLES, 0, (vertices.len() / 2) as _);
+    }
     std::mem::drop(gles);
 
     // avoid holding mutable borrow while recursing
