@@ -8108,22 +8108,31 @@ int test_NSPropertyListSerialization() {
       [NSDictionary dictionaryWithObjects:[NSArray arrayWithObjects:value, nil]
                                   forKeys:[NSArray arrayWithObjects:key, nil]];
   NSString *error = nil;
-  NSData *data = [NSPropertyListSerialization dataFromPropertyList:dict
-                                                            format:200
-                                                  errorDescription:&error];
   int res = 0;
-  if (data == nil || error != nil) {
-    res = -1;
-  } else {
-    NSUInteger format = 0;
-    NSDictionary *back =
-        [NSPropertyListSerialization propertyListFromData:data
-                                         mutabilityOption:0
-                                                   format:&format
-                                         errorDescription:&error];
-    if (format != 200 || ![back isEqualToDictionary:dict])
-      res = -2;
+  for (NSUInteger fmt = 100; fmt <= 200 && res == 0; fmt += 100) {
+    NSData *data = [NSPropertyListSerialization dataFromPropertyList:dict
+                                                              format:fmt
+                                                    errorDescription:&error];
+    if (data == nil || error != nil) {
+      res = -1;
+    } else {
+      NSUInteger format = 0;
+      NSDictionary *back =
+          [NSPropertyListSerialization propertyListFromData:data
+                                           mutabilityOption:0
+                                                     format:&format
+                                           errorDescription:&error];
+      if (format != fmt || ![back isEqualToDictionary:dict])
+        res = -2;
+    }
   }
+  // OpenStep can't be written.
+  if (res == 0 &&
+      ([NSPropertyListSerialization dataFromPropertyList:dict
+                                                  format:1
+                                        errorDescription:&error] != nil ||
+       error == nil))
+    res = -3;
   [pool drain];
   return res;
 }

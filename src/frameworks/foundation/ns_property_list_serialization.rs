@@ -40,14 +40,31 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 + (id)dataFromPropertyList:(id)plist
                     format:(NSPropertyListFormat)format
-                errorDescription:(MutPtr<id>)_error_string { // NSString **
-    assert_eq!(format, NSPropertyListBinaryFormat_v1_0); // TODO
-    // Serializing doesn't fail here, so there's no error to report.
+                errorDescription:(MutPtr<id>)error_string { // NSString **
+    // Serializing doesn't fail here, so there's no error to report,
+    // except for formats that can't be written (OpenStep), as on iOS.
+    if format != NSPropertyListXMLFormat_v1_0
+        && format != NSPropertyListBinaryFormat_v1_0 {
+        log!("dataFromPropertyList: format {} can't be written", format);
+        if !error_string.is_null() {
+            let msg = ns_string::from_rust_string(
+                env,
+                format!("Property list format {} not supported", format),
+            );
+            let msg = autorelease(env, msg);
+            env.mem.write(error_string, msg);
+        }
+        return nil;
+    }
 
     let value = serialize_plist(env, plist);
     log_dbg!("dataFromPropertyList value {:?}", value);
     let mut buf = Vec::new();
-    value.to_writer_binary(&mut buf).unwrap();
+    if format == NSPropertyListXMLFormat_v1_0 {
+        value.to_writer_xml(&mut buf).unwrap();
+    } else {
+        value.to_writer_binary(&mut buf).unwrap();
+    }
     let len: u32 = buf.len().try_into().unwrap();
     log_dbg!("dataFromPropertyList buf len {}", len);
     let ptr = env.mem.alloc(len);
