@@ -2402,6 +2402,63 @@ int test_getpeername() {
   return 0;
 }
 
+int test_connect_udp() {
+  // Learning one's own address: offline, a broadcast is unreachable.
+  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_len = sizeof(addr);
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(80);
+  addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+  int res = connect(s, (struct sockaddr *)&addr, sizeof(addr));
+  int err = errno;
+  close(s);
+  if (res != -1 || err != ENETUNREACH) {
+    return -1;
+  }
+  // A receiver on this machine, then a socket connected to it.
+  int r = socket(AF_INET, SOCK_DGRAM, 0);
+  addr.sin_port = 0;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof(addr);
+  if (bind(r, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+      getsockname(r, (struct sockaddr *)&addr, &len) != 0) {
+    close(r);
+    return -2;
+  }
+  s = socket(AF_INET, SOCK_DGRAM, 0);
+  int ret = 0;
+  struct sockaddr_in peer;
+  len = sizeof(peer);
+  char buf[4] = {0};
+  if (send(s, "x", 1, 0) != -1 || errno != EDESTADDRREQ) {
+    ret = -3;
+  } else if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    ret = -4;
+  } else if (getpeername(s, (struct sockaddr *)&peer, &len) != 0 ||
+             peer.sin_port != addr.sin_port) {
+    ret = -5;
+  } else if (send(s, "hi", 2, 0) != 2) {
+    ret = -6;
+  } else {
+    // Give the datagram time to arrive (the socket may be non-blocking).
+    int n = -1;
+    for (int i = 0; i < 100 && n < 0; i++) {
+      n = recv(r, buf, sizeof(buf), MSG_DONTWAIT);
+      if (n < 0) {
+        usleep(10000);
+      }
+    }
+    if (n != 2 || memcmp(buf, "hi", 2) != 0) {
+      ret = -7;
+    }
+  }
+  close(s);
+  close(r);
+  return ret;
+}
+
 int test_strtoll() {
   const char *p = "8589934592 -8589934592 99999999999999999999 7x";
   long long res[] = {8589934592LL, -8589934592LL, 9223372036854775807LL, 7};
@@ -10566,6 +10623,7 @@ struct {
     FUNC_DEF(test_mktemp),
     FUNC_DEF(test_basename),
     FUNC_DEF(test_getpeername),
+    FUNC_DEF(test_connect_udp),
     FUNC_DEF(test_wcstol),
     FUNC_DEF(test_dirent),
     FUNC_DEF(test_scandir),

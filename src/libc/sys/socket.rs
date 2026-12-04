@@ -29,8 +29,8 @@
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::libc::errno::{
-    set_errno, EAGAIN, EBADF, ECONNREFUSED, ECONNRESET, EHOSTUNREACH, EINVAL, ENETUNREACH,
-    ENOTCONN, ETIMEDOUT,
+    set_errno, EACCES, EAGAIN, EBADF, ECONNREFUSED, ECONNRESET, EDESTADDRREQ, EHOSTUNREACH, EINVAL,
+    ENETUNREACH, ENOTCONN, ETIMEDOUT,
 };
 use crate::libc::posix_io::{
     close, find_or_create_socket, is_nonblocking, is_socket, pipe_is_ready, FileDescriptor,
@@ -558,7 +558,7 @@ fn connect(
         return -1;
     };
     let type_ = socket_host_object.type_;
-    assert!(type_ == SOCK_STREAM);
+    assert!(type_ == SOCK_STREAM || type_ == SOCK_DGRAM);
 
     assert_sockaddr_len(address_len);
     let sockaddr_val = env.mem.read(address);
@@ -580,6 +580,10 @@ fn connect(
         );
         set_errno(env, ENETUNREACH);
         return -1;
+    }
+
+    if type_ == SOCK_DGRAM {
+        return connect_udp(env, socket, socket_address);
     }
 
     assert!(State::get(env)
@@ -618,6 +622,38 @@ fn connect(
         .unwrap()
         .tcp_stream = Some(host_stream);
 
+    0 // Success
+}
+
+/// UDP connect(): sets the default destination, sending nothing. Apps
+/// often use it with getsockname() to learn their own address.
+fn connect_udp(env: &mut Environment, socket: i32, address: SocketAddrV4) -> i32 {
+    let socket_host_object = State::get_mut(env).sockets.get_mut(&socket).unwrap();
+    if socket_host_object.udp_socket.is_none() {
+        // Not bound yet: like a device, bind to any address and port.
+        let host_socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+        host_socket.set_nonblocking(true).unwrap();
+        if socket_host_object.options.contains(&SO_BROADCAST) {
+            host_socket.set_broadcast(true).unwrap();
+        }
+        socket_host_object.udp_socket = Some(host_socket);
+    }
+    let udp_socket = socket_host_object.udp_socket.as_ref().unwrap();
+    if let Err(error) = udp_socket.connect(address) {
+        let errno = match error.kind() {
+            io::ErrorKind::PermissionDenied => EACCES,
+            io::ErrorKind::HostUnreachable => EHOSTUNREACH,
+            _ => ENETUNREACH,
+        };
+        log!(
+            "Warning: connect({}) to UDP {} failed with {}, returning -1",
+            socket,
+            address,
+            error,
+        );
+        set_errno(env, errno);
+        return -1;
+    }
     0 // Success
 }
 
@@ -1159,11 +1195,37 @@ fn send(
     set_errno(env, 0);
 
     let type_ = State::get(env).sockets.get(&socket).unwrap().type_;
-    assert!(type_ == SOCK_STREAM);
+    assert!(type_ == SOCK_STREAM || type_ == SOCK_DGRAM);
 
     assert_eq!(flags, 0); // TODO
 
     let num_bytes_written = match type_ {
+        SOCK_DGRAM => {
+            // Only to the address given to connect().
+            let Some(udp_socket) = State::get(env)
+                .sockets
+                .get(&socket)
+                .unwrap()
+                .udp_socket
+                .as_ref()
+            else {
+                set_errno(env, EDESTADDRREQ);
+                return -1;
+            };
+            let buf = env.mem.bytes_at(buffer.cast(), length);
+            match udp_socket.send(buf) {
+                Ok(written) => written,
+                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    set_errno(env, EAGAIN);
+                    return -1;
+                }
+                Err(ref e) if e.kind() == io::ErrorKind::NotConnected => {
+                    set_errno(env, EDESTADDRREQ);
+                    return -1;
+                }
+                Err(e) => panic!("send: Socket {socket} encountered IO error: {e}"),
+            }
+        }
         SOCK_STREAM => {
             let mut tcp_stream = env
                 .libc_state
@@ -1196,7 +1258,7 @@ fn send(
         _ => unreachable!(),
     };
     log_dbg!(
-        "send: written {} bytes to TCP socket {}",
+        "send: written {} bytes to socket {}",
         num_bytes_written,
         socket
     );
