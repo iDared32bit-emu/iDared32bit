@@ -1075,6 +1075,7 @@ typedef enum {
 @interface UIScreen : NSObject
 + (instancetype)mainScreen;
 - (CGRect)applicationFrame;
+- (id)displayLinkWithTarget:(id)target selector:(SEL)sel;
 @end
 @interface UIColor : NSObject
 + (instancetype)colorWithRed:(CGFloat)r

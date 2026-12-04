@@ -7,7 +7,7 @@
 
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::objc::{
-    autorelease, id, msg, msg_class, objc_classes, ClassExports, HostObject, TrivialHostObject,
+    autorelease, id, msg, msg_class, objc_classes, ClassExports, HostObject, TrivialHostObject, SEL,
 };
 
 #[derive(Default)]
@@ -80,6 +80,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (CGFloat)scale {
     // TODO: support retina
     1.0
+}
+
+// iOS 4.0. There's only one screen, so this is the plain display link.
+- (id)displayLinkWithTarget:(id)target selector:(SEL)sel {
+    msg_class![env; CADisplayLink displayLinkWithTarget:target selector:sel]
 }
 
 // The main screen has just one mode: its size in pixels.

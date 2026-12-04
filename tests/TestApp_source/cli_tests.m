@@ -1241,6 +1241,21 @@ int test_CALayer_drawInContext() {
 @end
 
 // Marking part of a layer redraws it once, then only that part.
+// iOS 4's way to make a display link.
+int test_UIScreen_displayLink() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSObject *target = [[NSObject new] autorelease];
+  id link =
+      [[UIScreen mainScreen] displayLinkWithTarget:target
+                                          selector:@selector(description)];
+  Class cls =
+      NSClassFromString([NSString stringWithUTF8String:"CADisplayLink"]);
+  int res = (link != nil && [link isKindOfClass:cls]) ? 0 : -1;
+  [link invalidate];
+  [pool drain];
+  return res;
+}
+
 // A view's content scale factor is its layer's contents scale.
 int test_CALayer_contentsScale() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -10685,6 +10700,7 @@ struct {
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_contentsScale),
+    FUNC_DEF(test_UIScreen_displayLink),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
