@@ -855,6 +855,9 @@ void CGFontRelease(CGFontRef font);
 
 void CGContextSetFont(CGContextRef c, CGFontRef font);
 void CGContextSetFontSize(CGContextRef c, CGFloat size);
+void CGContextSetTextMatrix(CGContextRef c, CGAffineTransform t);
+void CGContextSetTextPosition(CGContextRef c, CGFloat x, CGFloat y);
+CGPoint CGContextGetTextPosition(CGContextRef c);
 void CGContextShowGlyphsAtPoint(CGContextRef c, CGFloat x, CGFloat y,
                                 const CGGlyph *glyphs, size_t count);
 

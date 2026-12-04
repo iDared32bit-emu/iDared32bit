@@ -8896,6 +8896,39 @@ int test_CGFontCreateWithFontName() {
   return res;
 }
 
+// Drawing glyphs moves the text position on by their advances.
+int test_CGContextGetTextPosition() {
+  uint8_t pixels[8 * 8 * 4];
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(pixels, 8, 8, 8, 8 * 4, rgb,
+                                         kCGImageAlphaPremultipliedLast);
+  NSString *name = [NSString stringWithUTF8String:"Helvetica"];
+  CGFontRef font = CGFontCreateWithFontName((CFStringRef)name);
+  CGContextSetFont(c, font);
+  CGContextSetFontSize(c, 10);
+  int res = 0;
+  CGContextSetTextPosition(c, 3, 4);
+  CGPoint p = CGContextGetTextPosition(c);
+  if (p.x != 3 || p.y != 4)
+    res = -1;
+  CGGlyph glyphs[2] = {36, 37};
+  CGContextShowGlyphsAtPoint(c, 1, 2, glyphs, 2);
+  p = CGContextGetTextPosition(c);
+  float one = p.x - 1;
+  if (res == 0 && (one <= 0 || p.y != 2))
+    res = -2;
+  // The advance goes through the text matrix.
+  CGContextSetTextMatrix(c, CGAffineTransformMakeScale(2, 2));
+  CGContextShowGlyphsAtPoint(c, 1, 2, glyphs, 2);
+  p = CGContextGetTextPosition(c);
+  if (res == 0 && (fabs(p.x - 1 - 2 * one) > 0.001 || p.y != 2))
+    res = -3;
+  CGFontRelease(font);
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return res;
+}
+
 int test_asctime() {
   time_t t = 1764175980; // 2025-11-26 16:53:00 UTC, a Wednesday
   if (strcmp(asctime(gmtime(&t)), "Wed Nov 26 16:53:00 2025\n") != 0)
@@ -10781,6 +10814,7 @@ struct {
 #endif
     FUNC_DEF(test_asctime),
     FUNC_DEF(test_CGFontCreateWithFontName),
+    FUNC_DEF(test_CGContextGetTextPosition),
     FUNC_DEF(test_NSString_initWithData_nil),
     FUNC_DEF(test_NSString_initWithCString_ShiftJIS),
     FUNC_DEF(test_NSString_initWithCharactersNoCopy),

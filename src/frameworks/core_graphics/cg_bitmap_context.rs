@@ -105,6 +105,7 @@ pub fn CGBitmapContextCreate(
         transform: CGAffineTransformIdentity,
         blend_mode: kCGBlendModeNormal,
         text_transform: None,
+        text_position: CGPoint { x: 0.0, y: 0.0 },
         state_stack: Vec::new(),
         line_cap: kCGLineCapButt,
         line_width: 1.0,

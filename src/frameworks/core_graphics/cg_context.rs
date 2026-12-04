@@ -149,6 +149,8 @@ pub(super) struct CGContextHostObject {
     pub(super) blend_mode: CGBlendMode,
     /// Text transform.
     pub(super) text_transform: Option<CGAffineTransform>,
+    /// Where the next glyph is drawn (not part of the graphics state).
+    pub(super) text_position: CGPoint,
     /// Line/Path data
     pub(super) line_cap: CGLineCap,
     pub(super) line_width: CGFloat,
@@ -743,6 +745,18 @@ fn CGContextSetTextMatrix(
         .text_transform = Some(transform);
 }
 
+fn CGContextSetTextPosition(env: &mut Environment, context: CGContextRef, x: CGFloat, y: CGFloat) {
+    env.objc
+        .borrow_mut::<CGContextHostObject>(context)
+        .text_position = CGPoint { x, y };
+}
+
+fn CGContextGetTextPosition(env: &mut Environment, context: CGContextRef) -> CGPoint {
+    env.objc
+        .borrow::<CGContextHostObject>(context)
+        .text_position
+}
+
 fn CGContextShowGlyphsAtPoint(
     env: &mut Environment,
     context: CGContextRef,
@@ -766,6 +780,15 @@ fn CGContextShowGlyphsAtPoint(
         .unwrap_or(CGAffineTransformIdentity);
 
     let font = &env.objc.borrow::<CGFontHostObject>(font).font;
+    // Glyphs are drawn at their advances, without kerning.
+    let advance: f32 = glyph_ids
+        .iter()
+        .map(|g| font.glyph_hor_advance(g.0).unwrap_or(0) as f32)
+        .sum();
+    let advance = text_transform.apply_to_size(CGSize {
+        width: advance * font_size / font.units_per_em() as f32,
+        height: 0.0,
+    });
 
     let mut drawer = CGBitmapContextDrawer::new(&env.objc, &mut env.mem, context);
     let fill_color = drawer.rgb_fill_color();
@@ -785,6 +808,13 @@ fn CGContextShowGlyphsAtPoint(
             )
         },
     );
+    drop(drawer);
+    env.objc
+        .borrow_mut::<CGContextHostObject>(context)
+        .text_position = CGPoint {
+        x: x + advance.width,
+        y: y + advance.height,
+    };
 }
 
 fn CGContextShowGlyphsAtPositions(
@@ -1158,6 +1188,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextSetFontSize(_, _)),
     export_c_func!(CGContextSetTextDrawingMode(_, _)),
     export_c_func!(CGContextSetTextMatrix(_, _)),
+    export_c_func!(CGContextSetTextPosition(_, _, _)),
+    export_c_func!(CGContextGetTextPosition(_)),
     export_c_func!(CGContextShowGlyphsAtPoint(_, _, _, _, _)),
     export_c_func!(CGContextShowGlyphsAtPositions(_, _, _, _)),
     export_c_func!(CGContextSetLineCap(_, _)),
