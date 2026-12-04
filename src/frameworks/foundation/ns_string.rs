@@ -33,7 +33,7 @@ use crate::objc::{
     HostObject, NSZonePtr, ObjC, TrivialHostObject,
 };
 use crate::{fs, Environment};
-use encoding_rs::{EUC_KR, SHIFT_JIS, WINDOWS_1252};
+use encoding_rs::{EUC_KR, MACINTOSH, SHIFT_JIS, WINDOWS_1252};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Write;
@@ -2163,11 +2163,16 @@ pub fn register_constant_strings(bin: &MachO, mem: &mut Mem, objc: &mut ObjC) {
         // 0x7d0.
         // See https://lists.llvm.org/pipermail/cfe-dev/2008-August/002518.html
         let (host_object, class_name) = if flags == 0x7C8 {
-            // ASCII
-            let decoded = std::str::from_utf8(mem.bytes_at(bytes, length)).unwrap();
+            // 8-bit: ASCII, or Mac OS Roman (iPhone OS's system encoding)
+            // from sources not saved as UTF-8.
+            let raw = mem.bytes_at(bytes, length);
+            let decoded = match std::str::from_utf8(raw) {
+                Ok(decoded) => decoded.to_owned(),
+                Err(_) => MACINTOSH.decode_without_bom_handling(raw).0.into_owned(),
+            };
 
             (
-                StringHostObject::Utf8(Cow::Owned(String::from(decoded))),
+                StringHostObject::Utf8(Cow::Owned(decoded)),
                 "_touchHLE_NSString_CFConstantString_UTF8",
             )
         } else if flags == 0x7D0 {
