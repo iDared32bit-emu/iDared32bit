@@ -504,6 +504,21 @@ impl Environment {
         if links("/libgcc_s.") && !links("/libstdc++.") {
             dynamic_libraries.push("/usr/lib/libstdc++.6.dylib".to_string());
         }
+        // Later SDKs' apps get libgcc's helpers (e.g. ___umodsi3 for `%`)
+        // from libSystem, so give apps importing one we lack libgcc's.
+        let imports_helper = executable
+            .sections
+            .iter()
+            .filter_map(|section| section.dyld_indirect_symbol_info.as_ref())
+            .flat_map(|info| info.indirect_undef_symbols.iter().flatten())
+            .any(|symbol| {
+                symbol.starts_with("___")
+                    && dyld::search_host_dylibs(|d| d.function_exports, symbol).is_none()
+                    && dyld::search_host_dylibs(|d| d.constant_exports, symbol).is_none()
+            });
+        if imports_helper && !dynamic_libraries.iter().any(|d| d.contains("/libgcc_s.")) {
+            dynamic_libraries.push("/usr/lib/libgcc_s.1.dylib".to_string());
+        }
 
         let mut dylibs = Vec::new();
         for dylib in &dynamic_libraries {
