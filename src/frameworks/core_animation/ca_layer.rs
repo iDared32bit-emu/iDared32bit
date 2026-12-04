@@ -57,6 +57,7 @@ pub(super) struct CALayerHostObject {
     pub(super) z_position: CGFloat,
     pub(super) background_color: Option<CGColorHostObject>,
     pub(super) corner_radius: CGFloat,
+    /// Sizes OpenGL ES drawables; drawn layers are still drawn at 1x.
     pub(super) contents_scale: CGFloat,
     pub(super) needs_display: bool,
     /// What `setNeedsDisplayInRect:` marked, `None` for the whole layer.

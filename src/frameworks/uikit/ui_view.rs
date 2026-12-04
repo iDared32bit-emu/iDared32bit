@@ -49,8 +49,8 @@ use crate::frameworks::foundation::ns_string::{from_rust_string, get_static_str,
 use crate::frameworks::foundation::{ns_array, NSInteger, NSTimeInterval, NSUInteger};
 use crate::mem::{ConstVoidPtr, GuestUSize};
 use crate::objc::{
-    autorelease, id, msg, msg_class, msg_send, nil, objc_classes, release, retain,
-    todo_objc_setter, Class, ClassExports, HostObject, NSZonePtr, ObjC, SEL,
+    autorelease, id, msg, msg_class, msg_send, nil, objc_classes, release, retain, Class,
+    ClassExports, HostObject, NSZonePtr, ObjC, SEL,
 };
 use crate::Environment;
 
@@ -1381,10 +1381,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setContentScaleFactor:(CGFloat)factor {
-    todo_objc_setter!(this, factor);
+    let layer: id = msg![env; this layer];
+    () = msg![env; layer setContentsScale:factor];
 }
 - (CGFloat)contentScaleFactor {
-    1.0 // TODO
+    let layer: id = msg![env; this layer];
+    msg![env; layer contentsScale]
 }
 
 @end

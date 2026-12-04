@@ -1008,6 +1008,8 @@ CFTimeInterval CACurrentMediaTime();
 - (void)setAffineTransform:(CGAffineTransform)transform;
 - (void)setAnchorPoint:(CGPoint)point;
 - (void)setCornerRadius:(CGFloat)radius;
+- (CGFloat)contentsScale;
+- (void)setContentsScale:(CGFloat)scale;
 - (CGPoint)position;
 - (void)setPosition:(CGPoint)position;
 - (CGRect)bounds;
@@ -1107,6 +1109,8 @@ typedef enum {
 @end
 @class UIWindow;
 @interface UIView : UIResponder
+- (CGFloat)contentScaleFactor;
+- (void)setContentScaleFactor:(CGFloat)factor;
 - (instancetype)initWithFrame:(CGRect)frame;
 - (CALayer *)layer;
 - (CGRect)bounds;

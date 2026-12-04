@@ -303,7 +303,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     let (width, height) = {
         let bounds: CGRect = msg![env; drawable bounds];
+        // As on iOS, the drawable is its size in pixels.
+        let scale: f32 = msg![env; drawable contentsScale];
         let CGSize { width, height } = bounds.size;
+        let (width, height) = (width * scale, height * scale);
         assert!((0.0..(u32::MAX as f32)).contains(&width));
         assert!((0.0..(u32::MAX as f32)).contains(&height));
         let scale_hack = env.options.scale_hack.get();

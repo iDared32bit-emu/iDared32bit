@@ -1241,6 +1241,23 @@ int test_CALayer_drawInContext() {
 @end
 
 // Marking part of a layer redraws it once, then only that part.
+// A view's content scale factor is its layer's contents scale.
+int test_CALayer_contentsScale() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  UIView *view = [[UIView new] autorelease];
+  int res = 0;
+  if ([view contentScaleFactor] != 1 || [[view layer] contentsScale] != 1)
+    res = -1;
+  [view setContentScaleFactor:2];
+  if (res == 0 && [[view layer] contentsScale] != 2)
+    res = -2;
+  [[view layer] setContentsScale:3];
+  if (res == 0 && [view contentScaleFactor] != 3)
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 int test_CALayer_setNeedsDisplayInRect() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   CountingLayer *layer = [[CountingLayer new] autorelease];
@@ -10667,6 +10684,7 @@ struct {
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
+    FUNC_DEF(test_CALayer_contentsScale),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
