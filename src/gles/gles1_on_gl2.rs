@@ -2153,7 +2153,12 @@ impl GLES for GLES1OnGL2<'_> {
                 decoded.as_ptr() as *const _,
             )
         } else {
-            unimplemented!("CompressedTexImage2D internalformat: {:#x}", internalformat);
+            // As an iPhone's GPU does for formats it lacks (e.g. AMD's ATC).
+            log!(
+                "CompressedTexImage2D internalformat {:#x}: GL_INVALID_ENUM",
+                internalformat,
+            );
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
         }
     }
     unsafe fn CopyTexImage2D(

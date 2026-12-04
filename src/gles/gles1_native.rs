@@ -627,10 +627,14 @@ impl GLES for GLES1Native<'_> {
 
         // OES_compressed_paletted_texture is in the common profile of OpenGL ES
         // 1.1, so we can reasonably assume it's supported.
+        // Other formats go to the host as they are: an iPhone's GPU rejects
+        // them (e.g. AMD's ATC) with GL_INVALID_ENUM, and games fall back.
         if !native_pvrtc && PalettedTextureFormat::get_info(internalformat).is_none() {
-            unimplemented!("CompressedTexImage2D internalformat: {:#x}", internalformat);
+            log!(
+                "CompressedTexImage2D internalformat {:#x} isn't an iPhone one",
+                internalformat,
+            );
         }
-        log_dbg!("Directly supported texture format: {:#x}", internalformat);
         gles11::CompressedTexImage2D(
             target,
             level,
