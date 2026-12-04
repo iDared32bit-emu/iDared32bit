@@ -445,7 +445,13 @@ pub(super) fn draw_text_field_border(env: &mut Environment, view: id, style: NSI
             height: height as f32,
         },
     };
-    canvas.rounded_rect(full, radius, Some((scale, top, bottom)), |_| [1.0; 4]);
+    // Only a line lets the background colour show through.
+    let fill = if style == UITextBorderStyleLine {
+        0.0
+    } else {
+        1.0
+    };
+    canvas.rounded_rect(full, radius, Some((scale, top, bottom)), |_| [fill; 4]);
     set_layer_image(env, view, canvas);
 }
 

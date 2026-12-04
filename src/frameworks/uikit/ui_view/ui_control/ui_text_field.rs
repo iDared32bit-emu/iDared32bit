@@ -376,7 +376,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     // A border is drawn as the layer's image; without one, there's none.
     let layer: id = msg![env; this layer];
     () = msg![env; layer setContents:nil];
-    if style != UITextBorderStyleNone {
+    // A line is drawn over the field's own background colour.
+    if style != UITextBorderStyleNone && style != UITextBorderStyleLine {
         let clear: id = msg_class![env; UIColor clearColor];
         () = msg![env; this setBackgroundColor:clear];
         let text_label = env.objc.borrow::<UITextFieldHostObject>(this).text_label;
