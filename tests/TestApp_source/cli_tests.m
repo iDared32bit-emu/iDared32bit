@@ -8524,6 +8524,24 @@ int test_CGContext_paths() {
   CGContextSetBlendMode(c, kCGBlendModeNormal);
   if (!IS(3, 3, 0, 0, 0, 0) || !IS(0, 0, 255, 0, 0, 255))
     return -7;
+
+  // Color keeps the background's luminosity: red on white stays white.
+  CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+  CGContextSetBlendMode(c, 14); // kCGBlendModeColor
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+  if (!IS(3, 3, 255, 255, 255, 255))
+    return -8;
+  // Luminosity takes the source's: black on red gives black.
+  CGContextSetBlendMode(c, kCGBlendModeNormal);
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+  CGContextSetBlendMode(c, 15); // kCGBlendModeLuminosity
+  CGContextSetRGBFillColor(c, 0, 0, 0, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+  CGContextSetBlendMode(c, kCGBlendModeNormal);
+  if (!IS(3, 3, 0, 0, 0, 255))
+    return -9;
 #undef IS
 #undef PIXEL
 

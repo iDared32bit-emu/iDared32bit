@@ -11,8 +11,9 @@ use super::cg_color_space::{
     CGColorSpaceHostObject, CGColorSpaceRef,
 };
 use super::cg_context::{
-    blend_mode_name, kCGBlendModeClear, kCGBlendModeCopy, kCGBlendModeDarken, kCGBlendModeLighten,
-    kCGBlendModeMultiply, kCGBlendModeNormal, kCGBlendModeScreen, kCGBlendModeSourceAtop,
+    blend_mode_name, kCGBlendModeClear, kCGBlendModeColor, kCGBlendModeCopy, kCGBlendModeDarken,
+    kCGBlendModeHue, kCGBlendModeLighten, kCGBlendModeLuminosity, kCGBlendModeMultiply,
+    kCGBlendModeNormal, kCGBlendModeSaturation, kCGBlendModeScreen, kCGBlendModeSourceAtop,
     kCGBlendModeSourceIn, kCGBlendModeSourceOut, CGBlendMode, CGContextHostObject, CGContextRef,
     CGContextSubclass,
 };
@@ -346,6 +347,25 @@ fn blend_premultiplied(
         ),
         kCGBlendModeSourceOut => ((0.0, 0.0, 0.0), true, false, fg.3 * neg_bg_a),
         kCGBlendModeSourceAtop => ((bg.3 * fg.0, bg.3 * fg.1, bg.3 * fg.2), false, true, bg.3),
+        kCGBlendModeHue | kCGBlendModeSaturation | kCGBlendModeColor | kCGBlendModeLuminosity => {
+            // These work on straight colors.
+            let straight = |c: (f32, f32, f32, f32)| {
+                if c.3 == 0.0 {
+                    (0.0, 0.0, 0.0)
+                } else {
+                    (c.0 / c.3, c.1 / c.3, c.2 / c.3)
+                }
+            };
+            let (cb, cs) = (straight(bg), straight(fg));
+            let b = match blend_mode {
+                kCGBlendModeHue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+                kCGBlendModeSaturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+                kCGBlendModeColor => set_lum(cs, lum(cb)),
+                _ => set_lum(cb, lum(cs)),
+            };
+            let a = fg.3 * bg.3;
+            ((a * b.0, a * b.1, a * b.2), true, true, standard_alpha)
+        }
         _ => unimplemented!(
             "blend mode {} / {}",
             blend_mode,
@@ -362,6 +382,52 @@ fn blend_premultiplied(
         fg.2 * fg_out + blend_res.2 + bg.2 * bg_out,
         new_a,
     )
+}
+
+// Helpers for the non-separable blend modes, from the same spec.
+type Rgb = (f32, f32, f32);
+fn lum(c: Rgb) -> f32 {
+    0.3 * c.0 + 0.59 * c.1 + 0.11 * c.2
+}
+fn clip_color(c: Rgb) -> Rgb {
+    let l = lum(c);
+    let n = c.0.min(c.1).min(c.2);
+    let x = c.0.max(c.1).max(c.2);
+    let f = |v: f32| {
+        let v = if n < 0.0 {
+            l + (v - l) * l / (l - n)
+        } else {
+            v
+        };
+        if x > 1.0 {
+            l + (v - l) * (1.0 - l) / (x - l)
+        } else {
+            v
+        }
+    };
+    (f(c.0), f(c.1), f(c.2))
+}
+fn set_lum(c: Rgb, l: f32) -> Rgb {
+    let d = l - lum(c);
+    clip_color((c.0 + d, c.1 + d, c.2 + d))
+}
+fn sat(c: Rgb) -> f32 {
+    c.0.max(c.1).max(c.2) - c.0.min(c.1).min(c.2)
+}
+fn set_sat(c: Rgb, s: f32) -> Rgb {
+    let (n, x) = (c.0.min(c.1).min(c.2), c.0.max(c.1).max(c.2));
+    let f = |v: f32| {
+        if x == n {
+            0.0
+        } else if v == x {
+            s
+        } else if v == n {
+            0.0
+        } else {
+            (v - n) * s / (x - n)
+        }
+    };
+    (f(c.0), f(c.1), f(c.2))
 }
 
 /// per component offsets (r, g, b, a)
