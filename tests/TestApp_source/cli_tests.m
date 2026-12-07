@@ -10830,6 +10830,32 @@ int test_NSFileManager_destinationOfSymbolicLink() {
   return res;
 }
 
+int test_NSValue_nonretainedObject() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSObject *obj = [NSObject new];
+  NSValue *a = [NSValue valueWithNonretainedObject:obj];
+  NSValue *b = [NSValue valueWithNonretainedObject:obj];
+  int res = 0;
+  if ([obj retainCount] != 1)
+    res = -1;
+  else if ([a nonretainedObjectValue] != obj || [a pointerValue] != obj)
+    res = -2;
+  else if (a == b || ![a isEqual:b] || [a hash] != [b hash])
+    res = -3;
+  else if ([a isEqual:[NSValue valueWithNonretainedObject:pool]] ||
+           [a isEqual:[NSNumber numberWithInt:(int)obj]])
+    res = -4;
+  // Usable as a dictionary key for the object.
+  NSMutableDictionary *dict = [NSMutableDictionary new];
+  [dict setObject:obj forKey:a];
+  if (res == 0 && [dict objectForKey:b] != obj)
+    res = -5;
+  [dict release];
+  [obj release];
+  [pool drain];
+  return res;
+}
+
 #define FUNC_DEF(func)                                                         \
   { &func, #func }
 struct {
@@ -11066,6 +11092,7 @@ struct {
     FUNC_DEF(test_pipe),
     FUNC_DEF(test_NSScanner_scanDouble),
     FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
+    FUNC_DEF(test_NSValue_nonretainedObject),
 };
 // clang-format on
 

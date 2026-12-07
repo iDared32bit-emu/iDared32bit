@@ -57,8 +57,10 @@ fn init_int(env: &mut Environment, this: id, value: i32) -> id {
     retain(env, number)
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(super) enum NSValueHostObject {
+    /// From `valueWithNonretainedObject:`.
+    Object(id),
     CGPoint(CGPoint),
     CGSize(CGSize),
     CGRect(CGRect),
@@ -147,6 +149,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg_class![env; NSNumber numberWithUnsignedInt:(ptr.to_bits())]
 }
 
++ (id)valueWithNonretainedObject:(id)object {
+    let host_object = Box::new(NSValueHostObject::Object(object));
+    let new = env.objc.alloc_object(this, host_object, &mut env.mem);
+    autorelease(env, new)
+}
+
 + (id)valueWithCGPoint:(CGPoint)value {
     let host_object = Box::new(NSValueHostObject::CGPoint(value));
     let new = env.objc.alloc_object(this, host_object, &mut env.mem);
@@ -169,6 +177,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host_object = Box::new(NSValueHostObject::CATransform3D(value));
     let new = env.objc.alloc_object(this, host_object, &mut env.mem);
     autorelease(env, new)
+}
+
+- (id)nonretainedObjectValue {
+    match env.objc.borrow::<NSValueHostObject>(this) {
+        NSValueHostObject::Object(object) => *object,
+        _ => unimplemented!()
+    }
 }
 
 - (CGPoint)CGPointValue {
@@ -208,7 +223,46 @@ pub const CLASSES: ClassExports = objc_classes! {
     retain(env, this)
 }
 
+- (NSUInteger)hash {
+    // Equal values must have equal hashes. Only objects are hashed, as
+    // the other values hold floats.
+    match env.objc.borrow::<NSValueHostObject>(this) {
+        NSValueHostObject::Object(object) => {
+            super::hash_helper(&object.to_bits())
+        }
+        _ => 0,
+    }
+}
+
+- (bool)isEqual:(id)other {
+    if this == other {
+        return true;
+    }
+    let value_class: Class = msg_class![env; NSValue class];
+    let number_class: Class = msg_class![env; NSNumber class];
+    if other == nil
+        || !msg![env; other isKindOfClass:value_class]
+        || msg![env; other isKindOfClass:number_class]
+    {
+        return false;
+    }
+    msg![env; this isEqualToValue:other]
+}
+
+- (bool)isEqualToValue:(id)other {
+    other != nil
+        && env.objc.borrow::<NSValueHostObject>(this)
+            == env.objc.borrow::<NSValueHostObject>(other)
+}
+
 - (MutVoidPtr)pointerValue {
+    if let Some(NSValueHostObject::Object(object)) = env
+        .objc
+        .get_host_object(this)
+        .and_then(|o| o.as_any().downcast_ref())
+    {
+        return object.cast();
+    }
     let class: Class = msg![env; this class];
     assert!(class == env.objc.get_known_class("NSNumber", &mut env.mem));
     // According to the docs, `If the value object was not created to hold

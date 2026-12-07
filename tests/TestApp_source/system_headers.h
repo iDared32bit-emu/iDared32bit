@@ -285,6 +285,9 @@ typedef enum {
 @end
 
 @interface NSValue : NSObject
++ (NSValue *)valueWithNonretainedObject:(id)object;
+- (id)nonretainedObjectValue;
+- (void *)pointerValue;
 @end
 
 @interface NSNumber : NSValue
