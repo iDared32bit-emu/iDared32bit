@@ -10856,6 +10856,45 @@ int test_NSValue_nonretainedObject() {
   return res;
 }
 
+int test_CGImageSource() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSURL *url = [NSURL
+      fileURLWithPath:[NSString
+                          stringWithUTF8String:"test_1x1_black_pixel.jpg"]];
+  NSURL *missing = [NSURL
+      fileURLWithPath:[NSString stringWithUTF8String:"/does/not/exist.png"]];
+  int res = 0;
+  CGImageSourceRef source = CGImageSourceCreateWithURL((CFURLRef)url, NULL);
+  if (source == NULL || CGImageSourceGetStatus(source) != 0)
+    res = -1;
+  CFDictionaryRef props =
+      res ? NULL : CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+  int width = 0;
+  if (res == 0 &&
+      (props == NULL ||
+       !CFNumberGetValue(CFDictionaryGetValue(props,
+                                              kCGImagePropertyPixelWidth),
+                         kCFNumberIntType, &width) ||
+       width != 1 ||
+       CFDictionaryGetValue(props, kCGImagePropertyOrientation) != NULL))
+    res = -2;
+  CGImageRef image =
+      res ? NULL : CGImageSourceCreateImageAtIndex(source, 0, NULL);
+  if (res == 0 && (image == NULL || CGImageGetWidth(image) != 1 ||
+                   CGImageSourceCreateImageAtIndex(source, 1, NULL) != NULL))
+    res = -3;
+  if (res == 0 && CGImageSourceCreateWithURL((CFURLRef)missing, NULL))
+    res = -4;
+  if (image)
+    CGImageRelease(image);
+  if (props)
+    CFRelease(props);
+  if (source)
+    CFRelease(source);
+  [pool drain];
+  return res;
+}
+
 #define FUNC_DEF(func)                                                         \
   { &func, #func }
 struct {
@@ -11093,6 +11132,7 @@ struct {
     FUNC_DEF(test_NSScanner_scanDouble),
     FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
     FUNC_DEF(test_NSValue_nonretainedObject),
+    FUNC_DEF(test_CGImageSource),
 };
 // clang-format on
 

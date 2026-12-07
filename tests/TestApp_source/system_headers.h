@@ -739,6 +739,18 @@ void CGImageRelease(CGImageRef image);
 CGImageRef CGImageMaskCreate(size_t, size_t, size_t, size_t, size_t,
                              CGDataProviderRef, const CGFloat *, bool);
 
+// `CGImageSource.h`
+
+typedef struct _CGImageSource *CGImageSourceRef;
+extern const CFStringRef kCGImagePropertyPixelWidth;
+extern const CFStringRef kCGImagePropertyOrientation;
+CGImageSourceRef CGImageSourceCreateWithURL(CFURLRef, CFDictionaryRef);
+int CGImageSourceGetStatus(CGImageSourceRef);
+CGImageRef CGImageSourceCreateImageAtIndex(CGImageSourceRef, CFIndex,
+                                           CFDictionaryRef);
+CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef, CFIndex,
+                                                   CFDictionaryRef);
+
 // `CGColor.h`
 
 typedef struct _CGColor *CGColorRef;
