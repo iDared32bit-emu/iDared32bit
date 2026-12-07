@@ -8956,6 +8956,13 @@ int test_uname() {
       ncpu < 1 || activecpu != ncpu) {
     return -4;
   }
+  int line = 0, mib[2] = {CTL_HW, HW_CACHELINE}, line2 = 0;
+  len = sizeof(line);
+  if (sysctlbyname("hw.cachelinesize", &line, &len, NULL, 0) != 0 ||
+      sysctl(mib, 2, &line2, &len, NULL, 0) != 0 || line != 32 ||
+      line2 != line) {
+    return -5;
+  }
   return 0;
 }
 

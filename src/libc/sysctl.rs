@@ -51,6 +51,7 @@ const HW_USERMEM: i32 = 6;
 const HW_PAGESIZE: i32 = 7;
 const HW_BUS_FREQ: i32 = 14;
 const HW_CPU_FREQ: i32 = 15;
+const HW_CACHELINE: i32 = 16;
 const HW_MEMSIZE: i32 = 24;
 
 /// There is probably more idiomatic way to express "a variable sized array of
@@ -65,7 +66,7 @@ enum SysCtlNamePath {
 // Clippy complains about the type.
 // Below values corresponds to the original iPhone.
 // Reference https://www.mail-archive.com/misc@openbsd.org/msg80988.html
-static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 21] = [
+static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 22] = [
     // Generic CPU, I/O
     (SysCtlNamePath::Length2(CTL_HW, HW_MACHINE), "hw.machine", SysInfoType::String(b"iPhone1,1")),
     (SysCtlNamePath::Length2(CTL_HW, HW_MODEL), "hw.model", SysInfoType::String(b"M68AP")),
@@ -78,6 +79,8 @@ static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 21] = [
     (SysCtlNamePath::Undefined, "hw.cpufrequency_min", SysInfoType::Int64(412000000)),
     (SysCtlNamePath::Undefined, "hw.cpufrequency_max", SysInfoType::Int64(412000000)),
     (SysCtlNamePath::Length2(CTL_HW, HW_BUS_FREQ), "hw.busfrequency", SysInfoType::Int64(103000000)),
+    // The ARM1176's cache lines are 32 bytes.
+    (SysCtlNamePath::Length2(CTL_HW, HW_CACHELINE), "hw.cachelinesize", SysInfoType::Int32(32)),
     (SysCtlNamePath::Length2(CTL_HW, HW_PHYSMEM), "hw.physmem", SysInfoType::Int32(121634816)),
     (SysCtlNamePath::Length2(CTL_HW, HW_USERMEM), "hw.usermem", SysInfoType::Int32(93564928)),
     (SysCtlNamePath::Length2(CTL_HW, HW_MEMSIZE), "hw.memsize", SysInfoType::Int32(121634816)),
