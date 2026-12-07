@@ -427,6 +427,8 @@ typedef enum {
 - (BOOL)isExecutableFileAtPath:(NSString *)path;
 - (NSDictionary *)attributesOfFileSystemForPath:(NSString *)path
                                           error:(NSError **)error;
+- (NSString *)destinationOfSymbolicLinkAtPath:(NSString *)path
+                                        error:(NSError **)error;
 - (NSDirectoryEnumerator *)enumeratorAtPath:(NSString *)path;
 - (NSDirectoryEnumerator *)enumeratorAtURL:(NSURL *)url
                 includingPropertiesForKeys:(NSArray *)keys

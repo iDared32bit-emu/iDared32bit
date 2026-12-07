@@ -10808,6 +10808,28 @@ int test_pipe() {
   return 0;
 }
 
+int test_NSFileManager_destinationOfSymbolicLink() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *missing = [NSString stringWithUTF8String:"/does/not/exist"];
+  NSError *error = nil;
+  int res = 0;
+  // A real path that isn't a symbolic link.
+  if ([fm destinationOfSymbolicLinkAtPath:NSHomeDirectory() error:&error] ||
+      !error)
+    res = -1;
+  error = nil;
+  if (res == 0 &&
+      ([fm destinationOfSymbolicLinkAtPath:missing error:&error] ||
+       [error code] != 260))
+    res = -2;
+  if (res == 0 &&
+      [fm destinationOfSymbolicLinkAtPath:missing error:NULL])
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 #define FUNC_DEF(func)                                                         \
   { &func, #func }
 struct {
@@ -11043,6 +11065,7 @@ struct {
     FUNC_DEF(test_tempfile),
     FUNC_DEF(test_pipe),
     FUNC_DEF(test_NSScanner_scanDouble),
+    FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
 };
 // clang-format on
 

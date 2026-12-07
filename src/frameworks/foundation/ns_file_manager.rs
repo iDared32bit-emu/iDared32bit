@@ -528,6 +528,20 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
     file_attributes_common(env, guest_path)
 }
 
+- (id)destinationOfSymbolicLinkAtPath:(id)path // NSString *
+                                 error:(MutPtr<id>)error { // NSError **
+    let path = ns_string::to_rust_string(env, path);
+    // Our file system has no symbolic links, so this is never one.
+    let code = if env.fs.exists(GuestPath::new(&path)) {
+        NSFileReadUnknownError
+    } else {
+        NSFileReadNoSuchFileError
+    };
+    log!("destinationOfSymbolicLinkAtPath:{path:?}: not a symbolic link");
+    set_file_error(env, error, code);
+    nil
+}
+
 - (id)attributesOfItemAtPath:(id)path // NSString *
                        error:(MutPtr<id>)error { // NSError **
     // TODO: other attributes
