@@ -2103,6 +2103,15 @@ int test_sscanf() {
   if (!(matched == 4 && l == -7 && ul == 8 && ll == -5000000000LL &&
         q == 6000000000LL))
     return -101;
+  // %i with a lone 0 or sign at the end of the input
+  a = 5;
+  matched = sscanf("a\tb\t0", "%[^\t]\t%[^\t]\t%i", str, str1, &a);
+  if (!(matched == 3 && strcmp(str, "a") == 0 && strcmp(str1, "b") == 0 &&
+        a == 0))
+    return -102;
+  matched = sscanf("-", "%i", &a);
+  if (matched != 0)
+    return -103;
   return 0;
 }
 

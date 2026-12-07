@@ -1136,10 +1136,15 @@ where
         if base == 0 {
             let curr: u8 = getc_fn(env, subject, offset + whitespace_len + len)?.into();
             base = if curr == b'0' {
-                let next: u8 = getc_fn(env, subject, offset + whitespace_len + len + 1)?.into();
-                ungetc_fn(env, subject, next);
+                // A lone 0 at the end of the input is octal 0.
+                let next = getc_fn(env, subject, offset + whitespace_len + len + 1)
+                    .map(Into::<u8>::into)
+                    .ok();
+                if let Some(next) = next {
+                    ungetc_fn(env, subject, next);
+                }
                 ungetc_fn(env, subject, curr);
-                if next == b'x' || next == b'X' {
+                if matches!(next, Some(b'x' | b'X')) {
                     16
                 } else {
                     8
@@ -1193,6 +1198,10 @@ where
     let s = std::str::from_utf8(&chars).unwrap();
     log_dbg!("strtol_inner_generic('{}', {})", s, base);
 
+    // Input ended before the base could be detected: no number.
+    if base == 0 {
+        return Err(());
+    }
     assert!((2..=36).contains(&base));
     let magnitude_len = len - prefix_length;
     let res = if magnitude_len > 0 {
