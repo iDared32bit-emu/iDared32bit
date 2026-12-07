@@ -7684,6 +7684,35 @@ bool test_case_CFURLHasDirectoryPath(const char *str) {
   return res;
 }
 
+int test_CFURLCreateAbsoluteURLWithBytes() {
+  const char *base_str = "/a/b/";
+  CFURLRef base = CFURLCreateFromFileSystemRepresentation(
+      NULL, (const UInt8 *)base_str, strlen(base_str), true);
+  const char *rel = "c/../d.png";
+  CFURLRef url = CFURLCreateAbsoluteURLWithBytes(
+      NULL, (const UInt8 *)rel, strlen(rel), kCFStringEncodingUTF8, base, true);
+  CFRelease(base);
+  if (!url)
+    return -1;
+  NSString *path = [(NSURL *)url path];
+  int res = [path isEqualToString:[NSString stringWithUTF8String:"/a/b/d.png"]]
+                ? 0
+                : -2;
+  CFRelease(url);
+  if (res)
+    return res;
+
+  const char *full = "http://example.com/x/y";
+  url = CFURLCreateAbsoluteURLWithBytes(NULL, (const UInt8 *)full, strlen(full),
+                                        kCFStringEncodingASCII, NULL, true);
+  if (!url)
+    return -3;
+  NSString *str = [(NSURL *)url absoluteString];
+  res = [str isEqualToString:[NSString stringWithUTF8String:full]] ? 0 : -4;
+  CFRelease(url);
+  return res;
+}
+
 int test_CFBundleCopyResourceURLsOfType() {
 #ifdef DEFINE_ME_WHEN_BUILDING_ON_MACOS
   const char *app = path_test_app();
@@ -11133,6 +11162,7 @@ struct {
     FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
     FUNC_DEF(test_NSValue_nonretainedObject),
     FUNC_DEF(test_CGImageSource),
+    FUNC_DEF(test_CFURLCreateAbsoluteURLWithBytes),
 };
 // clang-format on
 
