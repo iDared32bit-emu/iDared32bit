@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::libc::errno::{set_errno, ENOENT, ENOMEM};
+use crate::libc::errno::{set_errno, EINVAL, ENOENT, ENOMEM};
 use crate::libc::unistd::{getpid, getppid};
 use crate::mem::{guest_size_of, ConstPtr, GuestUSize, MutPtr, MutVoidPtr, PAGE_SIZE};
 use crate::window::DeviceFamily;
@@ -52,6 +52,12 @@ const HW_PAGESIZE: i32 = 7;
 const HW_BUS_FREQ: i32 = 14;
 const HW_CPU_FREQ: i32 = 15;
 const HW_CACHELINE: i32 = 16;
+const HW_L1ICACHESIZE: i32 = 17;
+const HW_L1DCACHESIZE: i32 = 18;
+const HW_L2SETTINGS: i32 = 19;
+const HW_L2CACHESIZE: i32 = 20;
+const HW_L3SETTINGS: i32 = 21;
+const HW_L3CACHESIZE: i32 = 22;
 const HW_MEMSIZE: i32 = 24;
 
 /// There is probably more idiomatic way to express "a variable sized array of
@@ -66,7 +72,7 @@ enum SysCtlNamePath {
 // Clippy complains about the type.
 // Below values corresponds to the original iPhone.
 // Reference https://www.mail-archive.com/misc@openbsd.org/msg80988.html
-static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 22] = [
+static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 30] = [
     // Generic CPU, I/O
     (SysCtlNamePath::Length2(CTL_HW, HW_MACHINE), "hw.machine", SysInfoType::String(b"iPhone1,1")),
     (SysCtlNamePath::Length2(CTL_HW, HW_MODEL), "hw.model", SysInfoType::String(b"M68AP")),
@@ -81,6 +87,16 @@ static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 22] = [
     (SysCtlNamePath::Length2(CTL_HW, HW_BUS_FREQ), "hw.busfrequency", SysInfoType::Int64(103000000)),
     // The ARM1176's cache lines are 32 bytes.
     (SysCtlNamePath::Length2(CTL_HW, HW_CACHELINE), "hw.cachelinesize", SysInfoType::Int32(32)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L1ICACHESIZE), "hw.l1icachesize", SysInfoType::Int32(16384)),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L1DCACHESIZE), "hw.l1dcachesize", SysInfoType::Int32(16384)),
+    // No L2 or L3 cache, so these give an error.
+    (SysCtlNamePath::Length2(CTL_HW, HW_L2SETTINGS), "hw.l2settings", SysInfoType::NotPresent),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L2CACHESIZE), "hw.l2cachesize", SysInfoType::NotPresent),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L3SETTINGS), "hw.l3settings", SysInfoType::NotPresent),
+    (SysCtlNamePath::Length2(CTL_HW, HW_L3CACHESIZE), "hw.l3cachesize", SysInfoType::NotPresent),
+    // Per level (memory, L1, ...): CPUs sharing it, and its size.
+    (SysCtlNamePath::Undefined, "hw.cacheconfig", SysInfoType::U64Array(&[1, 1, 0, 0, 0, 0, 0, 0, 0, 0])),
+    (SysCtlNamePath::Undefined, "hw.cachesize", SysInfoType::U64Array(&[121634816, 16384, 0, 0, 0, 0, 0, 0, 0, 0])),
     (SysCtlNamePath::Length2(CTL_HW, HW_PHYSMEM), "hw.physmem", SysInfoType::Int32(121634816)),
     (SysCtlNamePath::Length2(CTL_HW, HW_USERMEM), "hw.usermem", SysInfoType::Int32(93564928)),
     (SysCtlNamePath::Length2(CTL_HW, HW_MEMSIZE), "hw.memsize", SysInfoType::Int32(121634816)),
@@ -144,6 +160,9 @@ enum SysInfoType {
     String(&'static [u8]),
     Int32(i32),
     Int64(i64),
+    U64Array(&'static [u64]),
+    /// A name the hardware doesn't have, giving EINVAL.
+    NotPresent,
     Struct,
 }
 
@@ -380,10 +399,15 @@ where
 
     let (name_str, val) = name_lookup(env);
     let val = for_device_family(env, name_str, val);
+    if let SysInfoType::NotPresent = val {
+        set_errno(env, EINVAL);
+        return -1;
+    }
     let len: GuestUSize = match val {
         SysInfoType::String(str) => str.len() as GuestUSize + 1,
         SysInfoType::Int32(_) => guest_size_of::<i32>(),
         SysInfoType::Int64(_) => guest_size_of::<i64>(),
+        SysInfoType::U64Array(nums) => nums.len() as GuestUSize * 8,
         _ => unimplemented!(),
     };
     if oldp.is_null() {
@@ -409,6 +433,11 @@ where
         }
         SysInfoType::Int64(num) => {
             env.mem.write(oldp.cast(), num);
+        }
+        SysInfoType::U64Array(nums) => {
+            for (i, &num) in nums.iter().enumerate() {
+                env.mem.write(oldp.cast::<u64>() + i as GuestUSize, num);
+            }
         }
         _ => unimplemented!(),
     }

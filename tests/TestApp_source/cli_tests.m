@@ -8963,6 +8963,23 @@ int test_uname() {
       line2 != line) {
     return -5;
   }
+  int l1d = 0;
+  mib[1] = HW_L1DCACHESIZE;
+  if (sysctl(mib, 2, &l1d, &len, NULL, 0) != 0 || l1d != 16384) {
+    return -6;
+  }
+  // No L2 cache.
+  int l2 = 0;
+  if (sysctlbyname("hw.l2cachesize", &l2, &len, NULL, 0) != -1 ||
+      errno != EINVAL) {
+    return -7;
+  }
+  unsigned long long sizes[10] = {0};
+  len = sizeof(sizes);
+  if (sysctlbyname("hw.cachesize", sizes, &len, NULL, 0) != 0 ||
+      len != sizeof(sizes) || sizes[1] != 16384 || sizes[2] != 0) {
+    return -8;
+  }
   return 0;
 }
 
