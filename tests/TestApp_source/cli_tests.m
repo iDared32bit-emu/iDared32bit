@@ -9139,6 +9139,13 @@ int test_CGContextGetTextPosition() {
   p = CGContextGetTextPosition(c);
   if (res == 0 && (fabs(p.x - 1 - 2 * one) > 0.001 || p.y != 2))
     res = -3;
+  // CGContextShowGlyphs draws at, and moves on, the text position.
+  CGContextSetTextMatrix(c, CGAffineTransformIdentity);
+  CGContextSetTextPosition(c, 5, 6);
+  CGContextShowGlyphs(c, glyphs, 2);
+  p = CGContextGetTextPosition(c);
+  if (res == 0 && (fabs(p.x - 5 - one) > 0.001 || p.y != 6))
+    res = -4;
   CGFontRelease(font);
   CGContextRelease(c);
   CGColorSpaceRelease(rgb);

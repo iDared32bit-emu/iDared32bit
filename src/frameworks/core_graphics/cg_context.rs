@@ -817,6 +817,16 @@ fn CGContextShowGlyphsAtPoint(
     };
 }
 
+fn CGContextShowGlyphs(
+    env: &mut Environment,
+    context: CGContextRef,
+    glyphs: ConstPtr<CGGlyph>,
+    count: GuestUSize,
+) {
+    let CGPoint { x, y } = CGContextGetTextPosition(env, context);
+    CGContextShowGlyphsAtPoint(env, context, x, y, glyphs, count);
+}
+
 fn CGContextShowGlyphsAtPositions(
     env: &mut Environment,
     context: CGContextRef,
@@ -1190,6 +1200,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CGContextSetTextMatrix(_, _)),
     export_c_func!(CGContextSetTextPosition(_, _, _)),
     export_c_func!(CGContextGetTextPosition(_)),
+    export_c_func!(CGContextShowGlyphs(_, _, _)),
     export_c_func!(CGContextShowGlyphsAtPoint(_, _, _, _, _)),
     export_c_func!(CGContextShowGlyphsAtPositions(_, _, _, _)),
     export_c_func!(CGContextSetLineCap(_, _)),
