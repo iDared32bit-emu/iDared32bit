@@ -8948,6 +8948,14 @@ int test_uname() {
     return -3;
   }
 #endif
+  // One CPU, all of it active.
+  int ncpu = 0, activecpu = 0;
+  len = sizeof(ncpu);
+  if (sysctlbyname("hw.ncpu", &ncpu, &len, NULL, 0) != 0 ||
+      sysctlbyname("hw.activecpu", &activecpu, &len, NULL, 0) != 0 ||
+      ncpu < 1 || activecpu != ncpu) {
+    return -4;
+  }
   return 0;
 }
 
