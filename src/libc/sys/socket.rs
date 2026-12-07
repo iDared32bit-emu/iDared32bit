@@ -1043,7 +1043,7 @@ fn accept(
         }
         Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
             if is_nonblocking(env, socket) {
-                // What a non-blocking socket is for: try again later.
+                // Non-blocking: try again later.
                 set_errno(env, EAGAIN);
                 return -1;
             }
@@ -1133,7 +1133,7 @@ fn recvfrom(
                     Ok(n) => n,
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                         if dont_wait || is_nonblocking(env, socket) {
-                            // What a non-blocking socket is for: try again later.
+                            // Non-blocking: try again later.
                             set_errno(env, EAGAIN);
                             return -1;
                         }
@@ -1172,7 +1172,7 @@ fn recvfrom(
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                         if dont_wait || is_nonblocking(env, socket) {
-                            // What a non-blocking socket is for: try again later.
+                            // Non-blocking: try again later.
                             set_errno(env, EAGAIN);
                             return -1;
                         }
@@ -1271,7 +1271,7 @@ fn send(
                 Ok(written) => written,
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                     if is_nonblocking(env, socket) {
-                        // What a non-blocking socket is for: try again later.
+                        // Non-blocking: try again later.
                         set_errno(env, EAGAIN);
                         return -1;
                     }
@@ -1384,7 +1384,7 @@ fn sendto(
                 Ok(written) => written,
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                     if is_nonblocking(env, socket) {
-                        // What a non-blocking socket is for: try again later.
+                        // Non-blocking: try again later.
                         set_errno(env, EAGAIN);
                         return -1;
                     }
