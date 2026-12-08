@@ -114,6 +114,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     todo_objc_setter!(this, value);
 }
 
+- (())setScrollIndicatorInsets:(UIEdgeInsets)insets {
+    todo_objc_setter!(this, insets);
+}
+
 - (())setContentInset:(UIEdgeInsets)insets {
     todo_objc_setter!(this, insets);
 }
