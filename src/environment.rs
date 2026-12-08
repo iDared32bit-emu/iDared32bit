@@ -144,6 +144,9 @@ pub struct Environment {
     pub return_to_app_picker: bool,
     /// When an app being quit is given up on, like iOS's watchdog does.
     pub quit_deadline: Option<Instant>,
+    /// When the main thread last handled UIKit events, for reporting a
+    /// main thread that stops reaching its run loop.
+    pub main_events_at: Option<Instant>,
     /// Set while threads' coroutines are dropped, so the forced unwinds that
     /// run through them aren't caught and taken for crashes.
     pub unwinding_threads: bool,
@@ -772,6 +775,7 @@ impl Environment {
             is_app_picker: false,
             return_to_app_picker: false,
             quit_deadline: None,
+            main_events_at: None,
             unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
@@ -923,6 +927,7 @@ impl Environment {
             is_app_picker: true,
             return_to_app_picker: false,
             quit_deadline: None,
+            main_events_at: None,
             unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
@@ -985,6 +990,7 @@ impl Environment {
             is_app_picker: true,
             return_to_app_picker: false,
             quit_deadline: None,
+            main_events_at: None,
             unwinding_threads: false,
             dump_file: None,
             yielder: std::ptr::null(),
@@ -1806,6 +1812,7 @@ impl Environment {
             is_app_picker: false,
             return_to_app_picker: false,
             quit_deadline: None,
+            main_events_at: None,
             unwinding_threads: false,
             yielder: std::ptr::null(),
             remaining_ticks: None,
@@ -1984,6 +1991,14 @@ impl Environment {
     /// decrementing semaphores, setting the thread to be unblocked, etc.).
     /// It is not required that the thread is switched to immediately.
     fn schedule_next_thread(&mut self) -> ThreadId {
+        if self
+            .main_events_at
+            .is_some_and(|at| at.elapsed() > Duration::from_secs(15))
+        {
+            echo!("Warning: main thread hasn't reached its run loop in 15s.");
+            self.stack_trace_all();
+            self.main_events_at = None;
+        }
         // GDB can allow schedule_next_thread to be called twice in a row -
         // we make sure that this works by immediately fufilling conditions
         // (relocking mutexes, decrementing semaphores, etc.)!

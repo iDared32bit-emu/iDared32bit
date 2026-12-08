@@ -124,6 +124,9 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
     use crate::window::Event;
     use crate::window::TextInputEvent;
 
+    if env.current_thread == 0 {
+        env.main_events_at = Some(Instant::now());
+    }
     // NSRunLoop will never call this function in headless mode.
     while let Some(event) = env.window_mut().pop_event() {
         match event {
