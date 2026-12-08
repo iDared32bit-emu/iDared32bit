@@ -518,6 +518,7 @@ fn substitute_classes(
     // don't support yet. This isn't "ad blocking" because ads no longer work
     // on real devices anyway :)
     if !(name.starts_with("AdMob")
+        || name.starts_with("GAD") // Google AdMob
         || name.starts_with("AdWhirl")
         || name.starts_with("AltAds")
         || name.starts_with("AS_") // Burstly's internal classes
