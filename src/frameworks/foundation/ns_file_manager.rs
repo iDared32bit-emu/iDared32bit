@@ -559,6 +559,26 @@ includingPropertiesForKeys:(id)_keys // NSArray*, only prefetching
     attributes
 }
 
+// Our files have no permissions, owners or data protection to set, so
+// those are only logged. TODO: modification dates.
+- (bool)setAttributes:(id)attributes // NSDictionary*
+         ofItemAtPath:(id)path // NSString*
+                error:(MutPtr<id>)error { // NSError**
+    let path = ns_string::to_rust_string(env, path);
+    if !env.fs.exists(GuestPath::new(&path)) {
+        set_file_error(env, error, NSFileNoSuchFileError);
+        return false;
+    }
+    let keys: id = msg![env; attributes allKeys];
+    let count: NSUInteger = msg![env; keys count];
+    for i in 0..count {
+        let key: id = msg![env; keys objectAtIndex:i];
+        let key = ns_string::to_rust_string(env, key);
+        log!("setAttributes: ignoring {key:?} for {path:?}");
+    }
+    true
+}
+
 // Deprecated in iPhone OS 2.0.
 - (id)fileSystemAttributesAtPath:(id)path { // NSString*
     msg![env; this attributesOfFileSystemForPath:path error:(MutPtr::<id>::null())]
