@@ -26,7 +26,7 @@ impl State {
     pub fn cancel_pending(&self, thread_id: ThreadId) -> bool {
         self.threads
             .values()
-            .any(|host_obj| host_obj.thread_id == thread_id && host_obj.cancel_pending)
+            .any(|o| o.thread_id == thread_id && o.cancel_pending && o.cancel_enabled)
     }
 }
 
@@ -101,6 +101,8 @@ struct ThreadHostObject {
     attr: pthread_attr_t,
     /// `pthread_cancel()` was called: it ends at a cancellation point.
     cancel_pending: bool,
+    /// `pthread_setcancelstate()`: while off, a cancel waits.
+    cancel_enabled: bool,
 }
 
 /// What a cancelled thread returns.
@@ -272,6 +274,7 @@ pub fn pthread_create(
             joined_by: None,
             attr,
             cancel_pending: false,
+            cancel_enabled: true,
         },
     );
 
@@ -351,6 +354,7 @@ pub fn pthread_for_main_thread(env: &mut Environment) -> pthread_t {
                 joined_by: None,
                 attr: DEFAULT_ATTR,
                 cancel_pending: false,
+                cancel_enabled: true,
             },
         );
         log_dbg!(
@@ -465,13 +469,35 @@ fn pthread_setcanceltype(_env: &mut Environment, type_: i32, oldtype: MutPtr<i32
 }
 // Deferred cancellation, the default: the thread ends at its next
 // cancellation point. TODO: pthread_cond_wait() and timedwait() are ones
-// too, but must lock the mutex again first; cancellation state isn't
-// supported.
+// too, but must lock the mutex again first.
 fn pthread_cancel(env: &mut Environment, thread: pthread_t) -> i32 {
     let Some(host_object) = State::get(env).threads.get_mut(&thread) else {
         return ESRCH;
     };
     host_object.cancel_pending = true;
+    0
+}
+const PTHREAD_CANCEL_ENABLE: i32 = 1;
+const PTHREAD_CANCEL_DISABLE: i32 = 0;
+fn pthread_setcancelstate(env: &mut Environment, state: i32, oldstate: MutPtr<i32>) -> i32 {
+    if state != PTHREAD_CANCEL_ENABLE && state != PTHREAD_CANCEL_DISABLE {
+        return EINVAL;
+    }
+    let thread_id = env.current_thread;
+    let threads = &mut State::get(env).threads;
+    // The main thread may have no object yet, but is never cancelled.
+    let old = match threads.values_mut().find(|o| o.thread_id == thread_id) {
+        Some(o) => std::mem::replace(&mut o.cancel_enabled, state == PTHREAD_CANCEL_ENABLE),
+        None => true,
+    };
+    if !oldstate.is_null() {
+        let old = if old {
+            PTHREAD_CANCEL_ENABLE
+        } else {
+            PTHREAD_CANCEL_DISABLE
+        };
+        env.mem.write(oldstate, old);
+    }
     0
 }
 fn pthread_testcancel(env: &mut Environment) {
@@ -580,6 +606,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_exit(_)),
     export_c_func!(pthread_detach(_)),
     export_c_func!(pthread_setcanceltype(_, _)),
+    export_c_func!(pthread_setcancelstate(_, _)),
     export_c_func!(pthread_cancel(_)),
     export_c_func!(pthread_testcancel()),
     export_c_func!(pthread_mach_thread_np(_)),
