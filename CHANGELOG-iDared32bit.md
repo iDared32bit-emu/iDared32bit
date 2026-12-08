@@ -13,6 +13,7 @@ Usability:
 - Fixed some games that stopped responding to taps.
 - Fixed the keyboard staying open after typing a name in some games.
 - Fixed crashes and error messages in some games when pressing Home.
+- Games that stop on Game Center now say so, instead of showing a technical error.
 
 Compatibility:
 
