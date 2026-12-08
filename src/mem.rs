@@ -616,14 +616,15 @@ impl Mem {
         self.malloc_size_in_heap(None, ptr)
     }
 
-    /// Get size of allocation at `ptr` in `heap`.
+    /// Get size of allocation at `ptr` in `heap`, or 0 if `ptr` isn't one,
+    /// as on Darwin.
     pub fn malloc_size_in_heap(
         &mut self,
         heap: Option<&mut HeapAllocator>,
         ptr: ConstVoidPtr,
     ) -> GuestUSize {
         let (_, heap) = self.allocators_mut(heap);
-        heap.find_allocated_size(ptr.to_bits())
+        heap.allocated_size(ptr.to_bits()).unwrap_or(0)
     }
 
     /// Resize allocation at `old_ptr` to `size` bytes in the default heap.
@@ -643,7 +644,8 @@ impl Mem {
         }
         // TODO: for a moment we always assume that we do not have enough size
         //       to realloc inplace
-        let old_size = self.malloc_size_in_heap(heap.as_deref_mut(), old_ptr.cast_const());
+        let (_, heap_) = self.allocators_mut(heap.as_deref_mut());
+        let old_size = heap_.find_allocated_size(old_ptr.to_bits());
         if old_size >= size {
             return old_ptr;
         }
