@@ -8,7 +8,7 @@
 use super::{NSTimeInterval, NSUInteger};
 use crate::frameworks::foundation::ns_string;
 use crate::libc::mach::host::PHYSICAL_MEMORY;
-use crate::objc::{id, msg, msg_class, objc_classes, ClassExports};
+use crate::objc::{autorelease, id, msg, msg_class, objc_classes, ClassExports};
 use crate::Environment;
 use std::time::Instant;
 
@@ -68,6 +68,18 @@ pub const CLASSES: ClassExports = objc_classes! {
     let main_bundle: id = msg_class![env; NSBundle mainBundle];
     let name_key: id = ns_string::get_static_str(env, "CFBundleName");
     msg![env; main_bundle objectForInfoDictionaryKey:name_key]
+}
+
+- (id)operatingSystemVersionString {
+    // As iPhone OS formats it, with the first release's build of the version
+    // we report.
+    let device: id = msg_class![env; UIDevice currentDevice];
+    let version: id = msg![env; device systemVersion];
+    let version = ns_string::to_rust_string(env, version);
+    let build = if version == "3.2" { "7B367" } else { "5A347" };
+    let string = format!("Version {version} (Build {build})");
+    let string = ns_string::from_rust_string(env, string);
+    autorelease(env, string)
 }
 
 @end
