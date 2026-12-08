@@ -46,6 +46,8 @@ pub struct State {
     warned_mixer_get_rate: bool,
     warned_mixer_output_rate_proc: bool,
     warned_invalid_host_devices: HashSet<*mut ALCdevice>,
+    /// Set by `alcMacOSXRenderingQuality`, None for the default.
+    rendering_quality: Option<ALint>,
 }
 impl State {
     fn get(env: &mut Environment) -> &mut Self {
@@ -897,6 +899,16 @@ fn alcMacOSXGetMixerOutputRate(env: &mut Environment) -> ALdouble {
     }
     0.0
 }
+// Only picks the 3D panning algorithm, which our mixer doesn't model.
+fn alcMacOSXRenderingQuality(env: &mut Environment, value: ALint) {
+    State::get(env).rendering_quality = Some(value);
+}
+fn alcMacOSXGetRenderingQuality(env: &mut Environment) -> ALint {
+    // ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY_LOW ('rdlo'), assumed to be
+    // iPhone OS's default, as it was the cheaper one.
+    const LOW: ALint = 0x72646c6f;
+    State::get(env).rendering_quality.unwrap_or(LOW)
+}
 
 fn alDopplerFactor(env: &mut Environment, value: ALfloat) {
     try_get_context!(env, context);
@@ -1074,6 +1086,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(alBufferDataStatic(_, _, _, _, _)),
     export_c_func!(alcMacOSXMixerOutputRate(_)),
     export_c_func!(alcMacOSXGetMixerOutputRate()),
+    export_c_func!(alcMacOSXRenderingQuality(_)),
+    export_c_func!(alcMacOSXGetRenderingQuality()),
     export_c_func!(alcGetContextsDevice(_)),
     export_c_func!(alcGetCurrentContext()),
     export_c_func!(alcGetEnumValue(_, _)),
