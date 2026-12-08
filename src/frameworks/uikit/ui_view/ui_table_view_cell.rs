@@ -5,13 +5,14 @@
  */
 //! `UITableViewCell`.
 //!
-//! Only the default style: an optional image, then a single text label.
-//! Accessories are remembered but not drawn yet.
+//! An optional image, then the text label, and in the styles other than the
+//! default one a detail label too. Fonts, colours and spacing are from memory
+//! of iPhone OS 3, not measured. Accessory types aren't drawn yet.
 
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::get_static_str;
 use crate::frameworks::foundation::NSInteger;
-use crate::frameworks::uikit::ui_font::UITextAlignmentCenter;
+use crate::frameworks::uikit::ui_font::{UITextAlignmentCenter, UITextAlignmentRight};
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_super, nil, objc_classes, release,
     retain, ClassExports, NSZonePtr,
@@ -20,6 +21,12 @@ use crate::Environment;
 
 pub type UITableViewCellStyle = NSInteger;
 const UITableViewCellStyleDefault: UITableViewCellStyle = 0;
+/// Detail at the right, in blue.
+const UITableViewCellStyleValue1: UITableViewCellStyle = 1;
+/// A small blue right-aligned title, then the detail.
+const UITableViewCellStyleValue2: UITableViewCellStyle = 2;
+/// Detail under the title, in grey.
+const UITableViewCellStyleSubtitle: UITableViewCellStyle = 3;
 
 type UITableViewCellAccessoryType = NSInteger;
 const UITableViewCellAccessoryNone: UITableViewCellAccessoryType = 0;
@@ -62,6 +69,9 @@ pub struct UITableViewCellHostObject {
     /// These views are strong references.
     content_view: id,
     text_label: id,
+    /// nil in the default style.
+    detail_text_label: id,
+    style: UITableViewCellStyle,
     /// Made when first asked for.
     image_view: id,
     background_view: id,
@@ -89,6 +99,8 @@ impl Default for UITableViewCellHostObject {
             superclass: Default::default(),
             content_view: nil,
             text_label: nil,
+            detail_text_label: nil,
+            style: UITableViewCellStyleDefault,
             image_view: nil,
             background_view: nil,
             selected_background_view: nil,
@@ -130,9 +142,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)initWithStyle:(UITableViewCellStyle)style
     reuseIdentifier:(id)reuse_identifier { // NSString*
-    if style != UITableViewCellStyleDefault {
-        log!("TODO: UITableViewCell style {}, using the default style", style);
-    }
+    let style = if (UITableViewCellStyleDefault..=UITableViewCellStyleSubtitle).contains(&style) {
+        style
+    } else {
+        log!("UITableViewCell style {} is unknown, using the default style", style);
+        UITableViewCellStyleDefault
+    };
     let frame = CGRect {
         origin: CGPoint { x: 0.0, y: 0.0 },
         size: CGSize { width: 320.0, height: DEFAULT_ROW_HEIGHT },
@@ -158,17 +173,53 @@ pub const CLASSES: ClassExports = objc_classes! {
     () = msg![env; content_view setBackgroundColor:clear];
     () = msg![env; this addSubview:content_view];
 
-    let text_label: id = msg_class![env; UILabel new];
-    let font: id = msg_class![env; UIFont boldSystemFontOfSize:(20.0 as CGFloat)];
-    () = msg![env; text_label setFont:font];
-    () = msg![env; text_label setBackgroundColor:clear];
     let white: id = msg_class![env; UIColor whiteColor];
-    () = msg![env; text_label setHighlightedTextColor:white];
-    () = msg![env; content_view addSubview:text_label];
+    let make_label = |env: &mut Environment, bold, size: CGFloat, color: id| {
+        let label: id = msg_class![env; UILabel new];
+        let font: id = if bold {
+            msg_class![env; UIFont boldSystemFontOfSize:size]
+        } else {
+            msg_class![env; UIFont systemFontOfSize:size]
+        };
+        () = msg![env; label setFont:font];
+        if color != nil {
+            () = msg![env; label setTextColor:color];
+        }
+        () = msg![env; label setBackgroundColor:clear];
+        () = msg![env; label setHighlightedTextColor:white];
+        () = msg![env; content_view addSubview:label];
+        label
+    };
+    let blue = color(env, 0.22, 0.33, 0.53);
+    let (text_label, detail_text_label) = match style {
+        UITableViewCellStyleValue1 => (
+            make_label(env, true, 17.0, nil),
+            make_label(env, false, 17.0, blue),
+        ),
+        UITableViewCellStyleValue2 => {
+            let title_blue = color(env, 0.32, 0.4, 0.57);
+            let text_label = make_label(env, true, 12.0, title_blue);
+            () = msg![env; text_label setTextAlignment:UITextAlignmentRight];
+            (text_label, make_label(env, true, 15.0, nil))
+        }
+        UITableViewCellStyleSubtitle => {
+            let gray: id = msg_class![env; UIColor grayColor];
+            (
+                make_label(env, true, 18.0, nil),
+                make_label(env, false, 14.0, gray),
+            )
+        }
+        _ => (make_label(env, true, 20.0, nil), nil),
+    };
+    if style == UITableViewCellStyleValue1 {
+        () = msg![env; detail_text_label setTextAlignment:UITextAlignmentRight];
+    }
 
     let host = env.objc.borrow_mut::<UITableViewCellHostObject>(this);
     host.content_view = content_view;
     host.text_label = text_label;
+    host.detail_text_label = detail_text_label;
+    host.style = style;
     host.selected_background_view = selected_background_view;
     host.reuse_identifier = reuse_identifier;
     this
@@ -178,6 +229,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let &UITableViewCellHostObject {
         content_view,
         text_label,
+        detail_text_label,
         image_view,
         background_view,
         selected_background_view,
@@ -192,6 +244,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     release(env, delete_button);
     release(env, content_view);
     release(env, text_label);
+    release(env, detail_text_label);
     release(env, image_view);
     release(env, background_view);
     release(env, selected_background_view);
@@ -212,6 +265,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (id)textLabel {
     env.objc.borrow::<UITableViewCellHostObject>(this).text_label
+}
+- (id)detailTextLabel {
+    env.objc.borrow::<UITableViewCellHostObject>(this).detail_text_label
 }
 - (id)imageView {
     let image_view = env.objc.borrow::<UITableViewCellHostObject>(this).image_view;
@@ -480,14 +536,50 @@ pub const CLASSES: ClassExports = objc_classes! {
             text_x += size.width + 10.0;
         }
     }
-    let frame = CGRect {
-        origin: CGPoint { x: text_x, y: 0.0 },
-        size: CGSize {
-            width: (content_frame.size.width - text_x - 10.0).max(0.0),
-            height: bounds.size.height,
-        },
+    let width = (content_frame.size.width - text_x - 10.0).max(0.0);
+    let height = bounds.size.height;
+    let &UITableViewCellHostObject { detail_text_label, style, .. } = env.objc.borrow(this);
+    let rect = |x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat| CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize { width: width.max(0.0), height },
     };
-    () = msg![env; text_label setFrame:frame];
+    let fitted = |env: &mut Environment, label: id| -> CGSize {
+        let max = CGSize { width, height };
+        msg![env; label sizeThatFits:max]
+    };
+    match style {
+        UITableViewCellStyleValue1 => {
+            // The detail at the right, the title taking what's left.
+            let detail = fitted(env, detail_text_label).width.min(width);
+            let frame = rect(text_x + width - detail, 0.0, detail, height);
+            () = msg![env; detail_text_label setFrame:frame];
+            let frame = rect(text_x, 0.0, width - detail - 10.0, height);
+            () = msg![env; text_label setFrame:frame];
+        }
+        UITableViewCellStyleValue2 => {
+            // A fixed column for the title, then the detail.
+            let title_width = 67.0;
+            let frame = rect(text_x, 0.0, title_width, height);
+            () = msg![env; text_label setFrame:frame];
+            let x = text_x + title_width + 6.0;
+            let frame = rect(x, 0.0, width - title_width - 6.0, height);
+            () = msg![env; detail_text_label setFrame:frame];
+        }
+        UITableViewCellStyleSubtitle => {
+            // Both lines, centred together.
+            let title = fitted(env, text_label).height;
+            let detail = fitted(env, detail_text_label).height;
+            let top = ((height - title - detail) / 2.0).round();
+            let frame = rect(text_x, top, width, title);
+            () = msg![env; text_label setFrame:frame];
+            let frame = rect(text_x, top + title, width, detail);
+            () = msg![env; detail_text_label setFrame:frame];
+        }
+        _ => {
+            let frame = rect(text_x, 0.0, width, height);
+            () = msg![env; text_label setFrame:frame];
+        }
+    }
 }
 
 @end
