@@ -2189,6 +2189,8 @@ struct VertexArrayState {
     enabled: bool,
     size: GLint,
     type_: GLenum,
+    /// Only for ES 2.0's generic vertex attributes.
+    normalized: bool,
     stride: GLsizei,
     /// Host pointer, or offset into `buffer`.
     pointer: *const GLvoid,
@@ -2200,6 +2202,7 @@ impl Default for VertexArrayState {
             enabled: false,
             size: 4,
             type_: gles11::FLOAT,
+            normalized: false,
             stride: 0,
             pointer: std::ptr::null(),
             buffer: 0,
@@ -2208,7 +2211,8 @@ impl Default for VertexArrayState {
 }
 
 /// A vertex array object: the arrays in `VAO_ARRAYS` order (texture
-/// coordinates for each unit last), then the element array buffer.
+/// coordinates for each unit last), or in ES 2.0 the generic vertex
+/// attributes, then the element array buffer.
 #[derive(Clone, Default)]
 struct VertexArrayObject {
     arrays: Vec<VertexArrayState>,
@@ -2243,7 +2247,10 @@ fn texture_units(gles: &mut dyn GLES) -> GLuint {
     units.try_into().unwrap()
 }
 
-unsafe fn save_vertex_array_object(gles: &mut dyn GLES) -> VertexArrayObject {
+unsafe fn save_vertex_array_object(gles: &mut dyn GLES, es2: bool) -> VertexArrayObject {
+    if es2 {
+        return save_es2_vertex_array_object(gles);
+    }
     let mut client_active_texture = 0;
     gles.GetIntegerv(gles11::CLIENT_ACTIVE_TEXTURE, &mut client_active_texture);
     let mut arrays = Vec::new();
@@ -2265,6 +2272,7 @@ unsafe fn save_vertex_array_object(gles: &mut dyn GLES) -> VertexArrayObject {
             enabled: gles.IsEnabled(array) != 0,
             size: size.map_or(3, |size| get(gles, size)),
             type_: get(gles, type_) as GLenum,
+            normalized: false,
             stride: get(gles, stride),
             pointer: std::ptr::null(),
             buffer: get(gles, buffer) as GLuint,
@@ -2281,7 +2289,10 @@ unsafe fn save_vertex_array_object(gles: &mut dyn GLES) -> VertexArrayObject {
     }
 }
 
-unsafe fn load_vertex_array_object(gles: &mut dyn GLES, vao: &VertexArrayObject) {
+unsafe fn load_vertex_array_object(gles: &mut dyn GLES, vao: &VertexArrayObject, es2: bool) {
+    if es2 {
+        return load_es2_vertex_array_object(gles, vao);
+    }
     let mut client_active_texture = 0;
     gles.GetIntegerv(gles11::CLIENT_ACTIVE_TEXTURE, &mut client_active_texture);
     let mut array_buffer = 0;
@@ -2319,6 +2330,67 @@ unsafe fn load_vertex_array_object(gles: &mut dyn GLES, vao: &VertexArrayObject)
     gles.BindBuffer(gles11::ELEMENT_ARRAY_BUFFER, vao.element_buffer);
 }
 
+fn vertex_attribs(gles: &mut dyn GLES) -> GLuint {
+    let mut count = 0;
+    unsafe { gles.GetIntegerv(gles20::MAX_VERTEX_ATTRIBS, &mut count) };
+    count.try_into().unwrap()
+}
+
+unsafe fn save_es2_vertex_array_object(gles: &mut dyn GLES) -> VertexArrayObject {
+    let mut arrays = Vec::new();
+    for i in 0..vertex_attribs(gles) {
+        let get = |gles: &mut dyn GLES, pname| {
+            let mut value = 0;
+            gles.GetVertexAttribiv(i, pname, &mut value);
+            value
+        };
+        let mut pointer = std::ptr::null_mut();
+        let pname = gles20::VERTEX_ATTRIB_ARRAY_POINTER;
+        gles.GetVertexAttribPointerv(i, pname, &mut pointer);
+        arrays.push(VertexArrayState {
+            enabled: get(gles, gles20::VERTEX_ATTRIB_ARRAY_ENABLED) != 0,
+            size: get(gles, gles20::VERTEX_ATTRIB_ARRAY_SIZE),
+            type_: get(gles, gles20::VERTEX_ATTRIB_ARRAY_TYPE) as GLenum,
+            normalized: get(gles, gles20::VERTEX_ATTRIB_ARRAY_NORMALIZED) != 0,
+            stride: get(gles, gles20::VERTEX_ATTRIB_ARRAY_STRIDE),
+            pointer: pointer.cast_const(),
+            buffer: get(gles, gles20::VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) as GLuint,
+        });
+    }
+    let mut element_buffer = 0;
+    gles.GetIntegerv(gles20::ELEMENT_ARRAY_BUFFER_BINDING, &mut element_buffer);
+    VertexArrayObject {
+        arrays,
+        element_buffer: element_buffer as GLuint,
+    }
+}
+
+unsafe fn load_es2_vertex_array_object(gles: &mut dyn GLES, vao: &VertexArrayObject) {
+    let mut array_buffer = 0;
+    gles.GetIntegerv(gles20::ARRAY_BUFFER_BINDING, &mut array_buffer);
+    let default = VertexArrayState::default();
+    for i in 0..vertex_attribs(gles) {
+        let state = vao.arrays.get(i as usize).unwrap_or(&default);
+        gles.BindBuffer(gles20::ARRAY_BUFFER, state.buffer);
+        let &VertexArrayState {
+            size,
+            type_,
+            normalized,
+            stride,
+            pointer,
+            ..
+        } = state;
+        gles.VertexAttribPointer(i, size, type_, normalized.into(), stride, pointer);
+        if state.enabled {
+            gles.EnableVertexAttribArray(i);
+        } else {
+            gles.DisableVertexAttribArray(i);
+        }
+    }
+    gles.BindBuffer(gles20::ARRAY_BUFFER, array_buffer as GLuint);
+    gles.BindBuffer(gles20::ELEMENT_ARRAY_BUFFER, vao.element_buffer);
+}
+
 fn glGenVertexArraysOES(env: &mut Environment, n: GLsizei, arrays: MutPtr<GLuint>) {
     let n: GuestUSize = n.try_into().unwrap();
     for i in 0..n {
@@ -2346,9 +2418,10 @@ fn glBindVertexArrayOES(env: &mut Environment, array: GLuint) {
         .cloned()
         .flatten()
         .unwrap_or_default();
+    let es2 = is_es2(env);
     let saved = with_ctx_and_mem(env, |gles, _mem| unsafe {
-        let saved = save_vertex_array_object(gles);
-        load_vertex_array_object(gles, &new);
+        let saved = save_vertex_array_object(gles, es2);
+        load_vertex_array_object(gles, &new, es2);
         Some(saved)
     });
     let Some(saved) = saved else {

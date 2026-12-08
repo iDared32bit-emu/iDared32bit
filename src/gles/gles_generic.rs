@@ -539,6 +539,13 @@ pub trait GLES {
     );
     unsafe fn EnableVertexAttribArray(&mut self, index: GLuint);
     unsafe fn DisableVertexAttribArray(&mut self, index: GLuint);
+    unsafe fn GetVertexAttribiv(&mut self, index: GLuint, pname: GLenum, params: *mut GLint);
+    unsafe fn GetVertexAttribPointerv(
+        &mut self,
+        index: GLuint,
+        pname: GLenum,
+        pointer: *mut *mut GLvoid,
+    );
     unsafe fn VertexAttribPointer(
         &mut self,
         index: GLuint,
@@ -711,6 +718,17 @@ macro_rules! es2_passthrough {
         }
         unsafe fn DisableVertexAttribArray(&mut self, index: GLuint) {
             $gl::DisableVertexAttribArray(index)
+        }
+        unsafe fn GetVertexAttribiv(&mut self, index: GLuint, pname: GLenum, params: *mut GLint) {
+            $gl::GetVertexAttribiv(index, pname, params)
+        }
+        unsafe fn GetVertexAttribPointerv(
+            &mut self,
+            index: GLuint,
+            pname: GLenum,
+            pointer: *mut *mut GLvoid,
+        ) {
+            $gl::GetVertexAttribPointerv(index, pname, pointer)
         }
         unsafe fn VertexAttribPointer(
             &mut self,
