@@ -18,7 +18,12 @@ use crate::Environment;
 
 // Top level constants
 const CTL_KERN: i32 = 1;
+const CTL_NET: i32 = 4;
 const CTL_HW: i32 = 6;
+
+// CTL_NET
+const PF_ROUTE: i32 = 17;
+const NET_RT_IFLIST: i32 = 3;
 
 // CTL_KERN
 const KERN_OSTYPE: i32 = 1;
@@ -253,6 +258,20 @@ fn sysctl(
                 newp,
                 newlen,
             )
+        }
+        6 if (
+            env.mem.read(name),
+            env.mem.read(name + 1),
+            env.mem.read(name + 4),
+        ) == (CTL_NET, PF_ROUTE, NET_RT_IFLIST) =>
+        {
+            // We have no network interfaces (see `if_nametoindex`), so the
+            // list is empty.
+            log!("sysctl() for NET_RT_IFLIST: no network interfaces here");
+            if !oldlenp.is_null() {
+                env.mem.write(oldlenp, 0);
+            }
+            0
         }
         _ => unimplemented!("sysctl() for name length {name_len} is unimplemented!"),
     }
