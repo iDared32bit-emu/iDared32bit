@@ -1796,6 +1796,16 @@ const QUICK_OPTIONS: &[QuickOption] = &[
         desktop_only: false,
     },
     QuickOption {
+        label: "Experimental OpenGL ES 2.0",
+        footer: "For games that need OpenGL ES 2.0. Many still won't work.",
+        kind: QuickOptionKind::Switch {
+            default: false,
+            on: Some("--allow-opengl-es-2"),
+            off: None,
+        },
+        desktop_only: false,
+    },
+    QuickOption {
         label: "Fullscreen (override)",
         footer: "",
         kind: QuickOptionKind::Switch {
