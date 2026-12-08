@@ -34,6 +34,8 @@ pub struct UIAlertViewHostObject {
     dismissed: bool,
     /// The tap that closed the host's alert is being delivered.
     delivering_tap: bool,
+    /// Shown without buttons and not yet dismissed (retained meanwhile).
+    waiting: bool,
 }
 impl_HostObject_with_superclass!(UIAlertViewHostObject);
 
@@ -180,6 +182,17 @@ pub const CLASSES: ClassExports = objc_classes! {
     let buttons: Vec<String> = button_titles.iter().map(|&b| to_string(env, b)).collect();
     log!("UIAlertView: title: {:?}, message: {:?}, buttons: {:?}", title, message, buttons);
 
+    // A "please wait" alert, closed by the game itself. The host's alert
+    // would block the work it waits for (and can't be closed on iOS), so
+    // it isn't shown. TODO: draw alerts in the game's window.
+    // It stays alive while shown, as on iOS.
+    if buttons.is_empty() {
+        log!("UIAlertView without buttons isn't shown, as it would block");
+        retain(env, this);
+        env.objc.borrow_mut::<UIAlertViewHostObject>(this).waiting = true;
+        return;
+    }
+
     let cancel_button = usize::try_from(cancel_index)
         .ok()
         .filter(|&i| i < buttons.len());
@@ -228,6 +241,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     tell_delegate(env, this, "alertView:willDismissWithButtonIndex:", index);
     tell_delegate(env, this, "alertView:didDismissWithButtonIndex:", index);
+    if std::mem::take(&mut env.objc.borrow_mut::<UIAlertViewHostObject>(this).waiting) {
+        release(env, this);
+    }
 }
 
 @end
