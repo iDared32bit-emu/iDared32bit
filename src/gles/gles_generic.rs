@@ -485,6 +485,16 @@ pub trait GLES {
     unsafe fn GetAttribLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint;
     unsafe fn GetUniformLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint;
     unsafe fn Uniform1i(&mut self, location: GLint, v0: GLint);
+    unsafe fn Uniform1fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn BindAttribLocation(&mut self, program: GLuint, index: GLuint, name: *const GLchar);
+    unsafe fn BlendColor(
+        &mut self,
+        red: GLclampf,
+        green: GLclampf,
+        blue: GLclampf,
+        alpha: GLclampf,
+    );
     unsafe fn UniformMatrix4fv(
         &mut self,
         location: GLint,
@@ -565,6 +575,23 @@ macro_rules! es2_passthrough {
         }
         unsafe fn Uniform1i(&mut self, location: GLint, v0: GLint) {
             $gl::Uniform1i(location, v0)
+        }
+        unsafe fn Uniform1fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
+            $gl::Uniform1fv(location, count, value)
+        }
+        unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
+            $gl::Uniform4fv(location, count, value)
+        }
+        unsafe fn BindAttribLocation(
+            &mut self,
+            program: GLuint,
+            index: GLuint,
+            name: *const GLchar,
+        ) {
+            $gl::BindAttribLocation(program, index, name)
+        }
+        unsafe fn BlendColor(&mut self, r: GLclampf, g: GLclampf, b: GLclampf, a: GLclampf) {
+            $gl::BlendColor(r, g, b, a)
         }
         unsafe fn UniformMatrix4fv(
             &mut self,

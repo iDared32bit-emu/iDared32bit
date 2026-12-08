@@ -1913,6 +1913,74 @@ fn glGetUniformLocation(env: &mut Environment, program: GLuint, name: ConstPtr<u
 fn glUniform1i(env: &mut Environment, location: GLint, v0: GLint) {
     with_ctx_and_mem(env, |gles, _mem| unsafe { gles.Uniform1i(location, v0) })
 }
+fn glUniform1fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, count.max(0) as GuestUSize);
+        gles.Uniform1fv(location, count, value)
+    })
+}
+fn glUniform4fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 4) as GuestUSize);
+        gles.Uniform4fv(location, count, value)
+    })
+}
+fn glBindAttribLocation(env: &mut Environment, program: GLuint, index: GLuint, name: ConstPtr<u8>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let name = mem.ptr_at(name, mem.cstr_at(name).len() as GuestUSize + 1);
+        gles.BindAttribLocation(program, index, name as *const _)
+    })
+}
+fn glBlendColor(env: &mut Environment, r: GLclampf, g: GLclampf, b: GLclampf, a: GLclampf) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.BlendColor(r, g, b, a) })
+}
+fn glGetShaderiv(env: &mut Environment, shader: GLuint, pname: GLenum, params: MutPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        gles.GetShaderiv(shader, pname, mem.ptr_at_mut(params, 1))
+    })
+}
+fn glGetProgramiv(env: &mut Environment, program: GLuint, pname: GLenum, params: MutPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        gles.GetProgramiv(program, pname, mem.ptr_at_mut(params, 1))
+    })
+}
+/// Copies an info log as `glGet*InfoLog` does: cut to fit, null-terminated.
+fn write_info_log(
+    env: &mut Environment,
+    log: &str,
+    size: GLsizei,
+    len: MutPtr<GLsizei>,
+    out: MutPtr<u8>,
+) {
+    let n = log.len().min((size.max(1) - 1) as usize);
+    if size > 0 {
+        env.mem.bytes_at_mut(out, n as GuestUSize + 1)[..n].copy_from_slice(&log.as_bytes()[..n]);
+        env.mem.write(out + n as GuestUSize, 0);
+    }
+    if !len.is_null() {
+        env.mem.write(len, if size > 0 { n as GLsizei } else { 0 });
+    }
+}
+fn glGetShaderInfoLog(
+    env: &mut Environment,
+    shader: GLuint,
+    size: GLsizei,
+    len: MutPtr<GLsizei>,
+    out: MutPtr<u8>,
+) {
+    let log = with_ctx_and_mem(env, |gles, _mem| unsafe { gles.GetShaderInfoLog(shader) });
+    write_info_log(env, &log, size, len, out);
+}
+fn glGetProgramInfoLog(
+    env: &mut Environment,
+    program: GLuint,
+    size: GLsizei,
+    len: MutPtr<GLsizei>,
+    out: MutPtr<u8>,
+) {
+    let log = with_ctx_and_mem(env, |gles, _mem| unsafe { gles.GetProgramInfoLog(program) });
+    write_info_log(env, &log, size, len, out);
+}
 fn glUniformMatrix4fv(
     env: &mut Environment,
     location: GLint,
@@ -2310,6 +2378,14 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glGetAttribLocation(_, _)),
     export_c_func!(glGetUniformLocation(_, _)),
     export_c_func!(glUniform1i(_, _)),
+    export_c_func!(glUniform1fv(_, _, _)),
+    export_c_func!(glUniform4fv(_, _, _)),
+    export_c_func!(glBindAttribLocation(_, _, _)),
+    export_c_func!(glBlendColor(_, _, _, _)),
+    export_c_func!(glGetShaderiv(_, _, _)),
+    export_c_func!(glGetProgramiv(_, _, _)),
+    export_c_func!(glGetShaderInfoLog(_, _, _, _)),
+    export_c_func!(glGetProgramInfoLog(_, _, _, _)),
     export_c_func!(glUniformMatrix4fv(_, _, _, _)),
     export_c_func!(glEnableVertexAttribArray(_)),
     export_c_func!(glDisableVertexAttribArray(_)),
