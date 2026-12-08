@@ -44,7 +44,7 @@ pub struct State {
     warned_null_device: bool,
     warned_mixer_rate: bool,
     warned_mixer_get_rate: bool,
-    warned_mixer_output_rate_proc: bool,
+    warned_absent_procs: HashSet<String>,
     warned_invalid_host_devices: HashSet<*mut ALCdevice>,
     /// Set by `alcMacOSXRenderingQuality`, None for the default.
     rendering_quality: Option<ALint>,
@@ -421,11 +421,24 @@ fn alcGetProcAddress(
     {
         Ptr::from_bits(ptr.addr_with_thumb_bit())
     } else {
-        if mangled_func_name == "_alcMacOSMixerOutputRate" {
+        // Not in iPhone OS 2/3's OpenAL: a misspelling, and later iOS
+        // versions' ASA (reverb, occlusion) and source notifications.
+        const ABSENT: &[&str] = &[
+            "_alcMacOSMixerOutputRate",
+            "_alcASAGetListener",
+            "_alcASASetListener",
+            "_alcASAGetSource",
+            "_alcASASetSource",
+            "_alSourceAddNotification",
+            "_alSourceRemoveNotification",
+        ];
+        if ABSENT.contains(&mangled_func_name.as_str()) {
             let state = State::get(env);
-            if !state.warned_mixer_output_rate_proc {
-                log!("Tolerating nonexistent alcMacOSMixerOutputRate() func in alcGetProcAddress(), returning NULL.");
-                state.warned_mixer_output_rate_proc = true;
+            if state.warned_absent_procs.insert(mangled_func_name.clone()) {
+                log!(
+                    "Tolerating nonexistent {}() func in alcGetProcAddress(), returning NULL.",
+                    &mangled_func_name[1..]
+                );
             }
             return Ptr::null();
         }
