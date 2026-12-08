@@ -264,3 +264,5 @@ com.chillingo.orderup: --allow-opengl-es-2
 
 # Pixel Gun 3D
 zombiegun3d: --allow-opengl-es-2
+# Ninja Slash
+com.doopop.ninjaslash: --allow-opengl-es-2
