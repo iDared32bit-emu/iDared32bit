@@ -14,7 +14,6 @@ use crate::objc::{
 };
 use crate::Environment;
 
-// TODO: toolbar
 // TODO: animations
 
 #[derive(Default)]
@@ -28,6 +27,10 @@ struct UINavigationControllerHostObject {
     /// `UINavigationBar*`, made when first needed. Retained.
     navigation_bar: id,
     navigation_bar_hidden: bool,
+    /// `UIToolbar*`, made when first needed. Retained.
+    toolbar: id,
+    /// The toolbar is hidden unless asked for.
+    toolbar_shown: bool,
 }
 
 /// A navigation bar's height.
@@ -49,6 +52,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host_object = env.objc.borrow_mut::<UINavigationControllerHostObject>(this);
     let stack = std::mem::take(&mut host_object.navigation_stack);
     let bar = std::mem::replace(&mut host_object.navigation_bar, nil);
+    let toolbar = std::mem::replace(&mut host_object.toolbar, nil);
+    release(env, toolbar);
     for vc in stack {
         () = msg![env; vc _touchHLE_setNavigationController:nil];
         release(env, vc);
@@ -79,6 +84,52 @@ pub const CLASSES: ClassExports = objc_classes! {
     () = msg![env; view addSubview:bar];
     env.objc.borrow_mut::<UINavigationControllerHostObject>(this).navigation_bar = bar;
     bar
+}
+
+// At the bottom of its view, showing the top view controller's
+// `toolbarItems`. Hidden unless asked for.
+- (id)toolbar {
+    let toolbar = env.objc.borrow::<UINavigationControllerHostObject>(this).toolbar;
+    if toolbar != nil {
+        return toolbar;
+    }
+    let view: id = msg![env; this view];
+    let bounds: CGRect = msg![env; view bounds];
+    let frame = CGRect {
+        origin: CGPoint {
+            x: bounds.origin.x,
+            y: bounds.origin.y + bounds.size.height - BAR_HEIGHT,
+        },
+        size: CGSize { width: bounds.size.width, height: BAR_HEIGHT },
+    };
+    let toolbar: id = msg_class![env; UIToolbar alloc];
+    let toolbar: id = msg![env; toolbar initWithFrame:frame];
+    let mask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    () = msg![env; toolbar setAutoresizingMask:mask];
+    let shown = env.objc.borrow::<UINavigationControllerHostObject>(this).toolbar_shown;
+    () = msg![env; toolbar setHidden:(!shown)];
+    () = msg![env; view addSubview:toolbar];
+    env.objc.borrow_mut::<UINavigationControllerHostObject>(this).toolbar = toolbar;
+    update_toolbar_items(env, this);
+    toolbar
+}
+- (bool)isToolbarHidden {
+    !env.objc.borrow::<UINavigationControllerHostObject>(this).toolbar_shown
+}
+- (())setToolbarHidden:(bool)hidden {
+    () = msg![env; this setToolbarHidden:hidden animated:false];
+}
+// TODO: animation
+- (())setToolbarHidden:(bool)hidden animated:(bool)_animated {
+    env.objc.borrow_mut::<UINavigationControllerHostObject>(this).toolbar_shown = !hidden;
+    let toolbar: id = msg![env; this toolbar];
+    () = msg![env; toolbar setHidden:hidden];
+    let top_vc: id = msg![env; this topViewController];
+    if top_vc != nil {
+        let self_view: id = msg![env; this view];
+        let vc_view: id = msg![env; top_vc view];
+        place_under_bar(env, this, self_view, vc_view);
+    }
 }
 
 // The bar's back button pops the top view controller. Popping a view
@@ -136,6 +187,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let bar: id = msg![env; this navigationBar];
     let item: id = msg![env; view_controller navigationItem];
     () = msg![env; bar pushNavigationItem:item animated:false];
+    update_toolbar_items(env, this);
     place_under_bar(env, this, self_view, vc_view);
     // TODO: animations
     () = msg![env; view_controller viewWillAppear:false];
@@ -204,6 +256,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     () = msg![env; popped_vc _touchHLE_setNavigationController:nil];
     let bar: id = msg![env; this navigationBar];
     let _: id = msg![env; bar popNavigationItemAnimated:false];
+    update_toolbar_items(env, this);
 
     // Finish the appearance transition.
     () = msg![env; popped_vc viewDidDisappear:animated];
@@ -270,6 +323,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         () = msg![env; vc _touchHLE_setNavigationController:nil];
         let _: id = msg![env; bar popNavigationItemAnimated:false];
     }
+    update_toolbar_items(env, this);
 
     () = msg![env; top_vc viewDidDisappear:animated];
     () = msg![env; view_controller viewDidAppear:animated];
@@ -395,16 +449,44 @@ pub const CLASSES: ClassExports = objc_classes! {
 };
 
 const UIViewAutoresizingFlexibleWidth: NSUInteger = 1 << 1;
+const UIViewAutoresizingFlexibleTopMargin: NSUInteger = 1 << 3;
 const UIViewAutoresizingFlexibleHeight: NSUInteger = 1 << 4;
 
-/// Sizes a view controller's view to fill the space under the bar, or the
-/// whole view while the bar is hidden.
+/// Shows the top view controller's items in the toolbar, if there is one.
+fn update_toolbar_items(env: &mut Environment, this: id) {
+    let toolbar = env
+        .objc
+        .borrow::<UINavigationControllerHostObject>(this)
+        .toolbar;
+    if toolbar == nil {
+        return;
+    }
+    let top_vc: id = msg![env; this topViewController];
+    let items: id = if top_vc == nil {
+        nil
+    } else {
+        msg![env; top_vc toolbarItems]
+    };
+    () = msg![env; toolbar setItems:items animated:false];
+}
+
+/// Sizes a view controller's view to fill the space under the bar and above
+/// the toolbar, or the whole view while they're hidden.
 fn place_under_bar(env: &mut Environment, this: id, self_view: id, vc_view: id) {
     let hidden = env
         .objc
         .borrow::<UINavigationControllerHostObject>(this)
         .navigation_bar_hidden;
     let bar_height = if hidden { 0.0 } else { BAR_HEIGHT };
+    let toolbar_height = if env
+        .objc
+        .borrow::<UINavigationControllerHostObject>(this)
+        .toolbar_shown
+    {
+        BAR_HEIGHT
+    } else {
+        0.0
+    };
     let bounds: CGRect = msg![env; self_view bounds];
     let frame = CGRect {
         origin: CGPoint {
@@ -413,7 +495,7 @@ fn place_under_bar(env: &mut Environment, this: id, self_view: id, vc_view: id) 
         },
         size: CGSize {
             width: bounds.size.width,
-            height: (bounds.size.height - bar_height).max(0.0),
+            height: (bounds.size.height - bar_height - toolbar_height).max(0.0),
         },
     };
     () = msg![env; vc_view setFrame:frame];

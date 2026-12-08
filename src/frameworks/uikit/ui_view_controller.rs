@@ -68,6 +68,9 @@ struct UIViewControllerHostObject {
     navigation_item: id,
     /// The navigation controller this one is on the stack of. Weak.
     navigation_controller: id,
+    /// `NSArray*` of `UIBarButtonItem*`s for the navigation controller's
+    /// toolbar. Retained.
+    toolbar_items: id,
 }
 impl HostObject for UIViewControllerHostObject {}
 
@@ -124,10 +127,12 @@ pub const CLASSES: ClassExports = objc_classes! {
         tab_bar_item,
         title,
         navigation_item,
+        toolbar_items,
         ..
     } = env.objc.borrow(this);
     release(env, title);
     release(env, navigation_item);
+    release(env, toolbar_items);
     release(env, modal_view_controller);
     release(env, edit_button_item);
     release(env, tab_bar_item);
@@ -274,6 +279,28 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 - (())_touchHLE_setNavigationController:(id)controller {
     env.objc.borrow_mut::<UIViewControllerHostObject>(this).navigation_controller = controller;
+}
+- (id)toolbarItems {
+    env.objc.borrow::<UIViewControllerHostObject>(this).toolbar_items
+}
+- (())setToolbarItems:(id)items { // NSArray*
+    () = msg![env; this setToolbarItems:items animated:false];
+}
+- (())setToolbarItems:(id)items // NSArray*
+             animated:(bool)animated {
+    retain(env, items);
+    let host_object = env.objc.borrow_mut::<UIViewControllerHostObject>(this);
+    let old = std::mem::replace(&mut host_object.toolbar_items, items);
+    let navigation_controller = host_object.navigation_controller;
+    release(env, old);
+    // The navigation controller's toolbar shows its top controller's items.
+    if navigation_controller != nil {
+        let top: id = msg![env; navigation_controller topViewController];
+        if top == this {
+            let toolbar: id = msg![env; navigation_controller toolbar];
+            () = msg![env; toolbar setItems:items animated:animated];
+        }
+    }
 }
 - (bool)isEditing {
     env.objc.borrow::<UIViewControllerHostObject>(this).editing
