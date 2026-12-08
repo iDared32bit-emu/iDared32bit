@@ -382,7 +382,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // TODO: also the navigation controller for the controllers it pushes.
 - (id)parentViewController {
-    env.objc.borrow::<UIViewControllerHostObject>(this).parent_view_controller
+    // A controller on a navigation stack has the navigation controller.
+    let host = env.objc.borrow::<UIViewControllerHostObject>(this);
+    if host.parent_view_controller != nil {
+        host.parent_view_controller
+    } else {
+        host.navigation_controller
+    }
 }
 
 // Like iPhone OS 3, the modal view covers the whole window. There's no
