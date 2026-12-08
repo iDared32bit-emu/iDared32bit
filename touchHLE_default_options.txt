@@ -258,3 +258,6 @@ com.3dMovieCalc.3DMovieCalculator: --landscape-left
 
 # Flappy Bird
 com.dotgears.flap: --allow-opengl-es-2
+
+# Order Up!! To Go
+com.chillingo.orderup: --allow-opengl-es-2
