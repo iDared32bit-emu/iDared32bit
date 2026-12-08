@@ -10779,6 +10779,60 @@ cleanup:
   return result;
 }
 
+static NSDictionary *game(const char *name, bool free, int price) {
+  NSArray *keys =
+      [NSArray arrayWithObjects:[NSString stringWithUTF8String:"name"],
+                                [NSString stringWithUTF8String:"isFree"],
+                                [NSString stringWithUTF8String:"price"], nil];
+  NSArray *values =
+      [NSArray arrayWithObjects:[NSString stringWithUTF8String:name],
+                                [NSNumber numberWithBool:free],
+                                [NSNumber numberWithInt:price], nil];
+  return [NSDictionary dictionaryWithObjects:values forKeys:keys];
+}
+
+static int count_matching(NSArray *games, const char *format, ...) {
+  // Only %@ and %K strings are passed by these tests.
+  va_list ap;
+  va_start(ap, format);
+  id arg = va_arg(ap, id);
+  va_end(ap);
+  NSString *f = [NSString stringWithUTF8String:format];
+  NSPredicate *p = [NSPredicate predicateWithFormat:f, arg];
+  return (int)[[games filteredArrayUsingPredicate:p] count];
+}
+
+int test_NSPredicate() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSArray *games = [NSArray arrayWithObjects:game("Solitaire", true, 0),
+                                             game("Mahjongg", false, 199),
+                                             game("NinJump", false, 99), nil];
+  NSString *jump = [NSString stringWithUTF8String:"jump"];
+  NSString *price = [NSString stringWithUTF8String:"price"];
+  int res = 0;
+  if (count_matching(games, "isFree == YES", nil) != 1)
+    res = -1;
+  else if (count_matching(games, "isFree == NO", nil) != 2)
+    res = -2;
+  else if (count_matching(games, "price > 50 AND NOT (price >= 199)", nil) != 1)
+    res = -3;
+  else if (count_matching(games, "name CONTAINS[c] %@", jump) != 1 ||
+           count_matching(games, "name CONTAINS %@", jump) != 0)
+    res = -4;
+  else if (count_matching(games, "%K < 100 || name BEGINSWITH 'Mah'", price) !=
+           3)
+    res = -5;
+  else if (count_matching(games, "name == \"Mahjongg\"", nil) != 1 ||
+           count_matching(games, "name != nil", nil) != 3)
+    res = -6;
+  else if (![[NSPredicate
+               predicateWithFormat:[NSString stringWithUTF8String:"SELF == 3"]]
+               evaluateWithObject:[NSNumber numberWithInt:3]])
+    res = -7;
+  [pool drain];
+  return res;
+}
+
 // clang-format off
 static void *pipe_writer(void *write_fd) {
   usleep(10000);
@@ -11170,6 +11224,7 @@ struct {
     FUNC_DEF(test_NSValue_nonretainedObject),
     FUNC_DEF(test_CGImageSource),
     FUNC_DEF(test_CFURLCreateAbsoluteURLWithBytes),
+    FUNC_DEF(test_NSPredicate),
 };
 // clang-format on
 

@@ -158,6 +158,12 @@ typedef struct {
 - (BOOL)isEqualToArray:(NSArray *)otherArray;
 - (id)objectEnumerator;
 - (NSArray *)sortedArrayUsingDescriptors:(NSArray *)descriptors;
+- (NSArray *)filteredArrayUsingPredicate:(id)predicate;
+@end
+
+@interface NSPredicate : NSObject
++ (NSPredicate *)predicateWithFormat:(NSString *)format, ...;
+- (BOOL)evaluateWithObject:(id)object;
 @end
 
 @interface NSMutableArray<ObjectType> : NSArray

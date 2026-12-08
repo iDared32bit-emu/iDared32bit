@@ -293,6 +293,17 @@ pub const CLASSES: ClassExports = objc_classes! {
     autorelease(env, res_imm)
 }
 
+- (id)filteredArrayUsingPredicate:(id)predicate { // NSPredicate*
+    let mut matches = Vec::new();
+    for object in objects_via_primitives(env, this) {
+        if msg![env; predicate evaluateWithObject:object] {
+            matches.push(retain(env, object));
+        }
+    }
+    let new = from_vec(env, matches);
+    autorelease(env, new)
+}
+
 - (id)sortedArrayUsingSelector:(SEL)comparator {
     let new = msg![env; this mutableCopy];
     () = msg![env; new sortUsingSelector:comparator];
