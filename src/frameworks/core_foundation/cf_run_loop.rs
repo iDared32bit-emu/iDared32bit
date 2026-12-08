@@ -14,8 +14,10 @@ use crate::frameworks::foundation::ns_run_loop::{
     run_run_loop, run_run_loop_single_iteration, stop_run_loop,
 };
 use crate::frameworks::foundation::ns_string;
+use crate::frameworks::uikit;
 use crate::objc::{id, msg, msg_class};
 use crate::Environment;
+use std::time::{Duration, Instant};
 
 pub type CFRunLoopRef = super::CFTypeRef;
 pub type CFRunLoopMode = super::cf_string::CFStringRef;
@@ -50,11 +52,25 @@ fn CFRunLoopRunInMode(
 ) -> i32 {
     let default_mode = ns_string::get_static_str(env, kCFRunLoopDefaultMode);
     let common_modes = ns_string::get_static_str(env, kCFRunLoopCommonModes);
-    // TODO: handle other modes
-    assert!(
-        msg![env; mode isEqualToString:default_mode]
-            || msg![env; mode isEqualToString:common_modes]
-    );
+    if !msg![env; mode isEqualToString:default_mode]
+        && !msg![env; mode isEqualToString:common_modes]
+    {
+        // Other modes (e.g. UITrackingRunLoopMode) only have UIKit's events
+        // here: we don't record timers' modes, and display links are timers,
+        // so running them could re-enter a game's frame.
+        // TODO: timers added for the common modes.
+        let deadline = Instant::now() + Duration::from_secs_f64(seconds.max(0.0));
+        loop {
+            if env.current_thread == 0 {
+                uikit::handle_events(env);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return 3; // kCFRunLoopRunTimedOut
+            }
+            env.sleep((deadline - now).min(Duration::from_millis(1000 / 60)));
+        }
+    }
     let current_run_loop = CFRunLoopGetCurrent(env);
     if seconds == 0.0 {
         run_run_loop_single_iteration(env, current_run_loop);
