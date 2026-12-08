@@ -530,6 +530,8 @@ fn substitute_classes(
         || name.starts_with("FLStat")
         || name.starts_with("InMobi")
         || MOBCLIX_HELPERS.contains(&name)
+        || name == "VGVunglePub" // Vungle's entry point; its classes are VG*
+        || name == "VungleManager" // Vungle's Unity plugin
         || name.starts_with("Tapjoy"))
     {
         return None;
