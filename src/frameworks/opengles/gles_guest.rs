@@ -60,6 +60,7 @@ const SUPPORTED_COMPRESSED_TEXTURE_FORMATS: &[GLenum] = &[
 ///
 /// In case of missing EAGL context for a current thread,
 /// returns a default value.
+#[track_caller]
 fn with_ctx_and_mem<T, U: Default>(env: &mut Environment, f: T) -> U
 where
     T: FnOnce(&mut dyn GLES, &mut Mem) -> U,
@@ -82,6 +83,7 @@ where
         return U::default();
     }
 
+    let log_errors = env.options.log_gl_errors;
     let mut gles = super::sync_context(
         &mut env.framework_state.opengles,
         &mut env.objc,
@@ -92,9 +94,14 @@ where
     );
 
     //panic_on_gl_errors(&mut *gles);
+    if log_errors {
+        log_gl_errors(gles.as_mut(), "before");
+    }
     let res = f(gles.as_mut(), &mut env.mem);
     //panic_on_gl_errors(&mut *gles);
-    #[allow(clippy::let_and_return)]
+    if log_errors {
+        log_gl_errors(gles.as_mut(), "after");
+    }
     res
 }
 
@@ -103,10 +110,12 @@ where
 /// Needed because for return types such as `*mut GLvoid` we cannnot
 /// return a default value in case EAGL context is missing for
 /// a current thread.
+#[track_caller]
 fn with_ctx_and_mem_no_skip<T, U>(env: &mut Environment, f: T) -> U
 where
     T: FnOnce(&mut dyn GLES, &mut Mem) -> U,
 {
+    let log_errors = env.options.log_gl_errors;
     let mut gles = super::sync_context(
         &mut env.framework_state.opengles,
         &mut env.objc,
@@ -117,10 +126,43 @@ where
     );
 
     //panic_on_gl_errors(&mut **gles);
+    if log_errors {
+        log_gl_errors(gles.as_mut(), "before");
+    }
     let res = f(gles.as_mut(), &mut env.mem);
     //panic_on_gl_errors(&mut **gles);
-    #[allow(clippy::let_and_return)]
+    if log_errors {
+        log_gl_errors(gles.as_mut(), "after");
+    }
     res
+}
+
+/// For `--log-gl-errors`: logs each error once per call site. The errors
+/// are taken, so the app's own `glGetError` no longer sees them.
+#[track_caller]
+fn log_gl_errors(gles: &mut dyn GLES, when: &str) {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static SEEN: Mutex<Option<HashSet<(u32, GLenum, bool)>>> = Mutex::new(None);
+    let line = std::panic::Location::caller().line();
+    loop {
+        let err = unsafe { gles.GetError() };
+        if err == 0 {
+            break;
+        }
+        let mut seen = SEEN.lock().unwrap();
+        if seen
+            .get_or_insert_with(HashSet::new)
+            .insert((line, err, when == "after"))
+        {
+            log!(
+                "GL error {:#x} {} the call at gles_guest.rs:{}",
+                err,
+                when,
+                line,
+            );
+        }
+    }
 }
 
 /// Useful for debugging

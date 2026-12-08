@@ -295,6 +295,11 @@ Other options:
         and nothing else. Should be enabled only for games which really
         need this behaviour.
 
+    --log-gl-errors
+        Debugging aid: check for OpenGL errors before and after every OpenGL ES
+        call a game makes, and log each one once, with the call's line in
+        gles_guest.rs. The game's own glGetError then no longer sees them.
+
     --zero-stack-after-guest-to-host-call=<bytes>
         After a guest-to-host call returns, zero out the given number of
         bytes immediately below the current stack pointer (i.e. the unused
