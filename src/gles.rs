@@ -71,6 +71,7 @@ pub mod util;
 
 use touchHLE_gl_bindings::gl21compat as gl21compat_raw;
 pub use touchHLE_gl_bindings::gles11 as gles11_raw;
+pub use touchHLE_gl_bindings::gles20 as gles20_raw;
 
 use gles1_native::GLES1NativeContext;
 use gles1_on_gl2::GLES1OnGL2Context;
@@ -119,6 +120,25 @@ impl GLESImplementation {
             Self::GLES1OnGL2 => GLES1OnGL2Context::new(window).map(boxer),
         }
     }
+}
+
+/// Try to create an OpenGL ES 2.0 context (see `--allow-opengl-es-2`),
+/// panicking on failure: natively, else on OpenGL 2.1.
+pub fn create_gles2_ctx(env: &mut Environment) -> Box<dyn GLESContext> {
+    env.on_parent_stack_in_coroutine(|window, options| {
+        log!("Creating an OpenGL ES 2.0 context:");
+        let native = match options.gles1_implementation {
+            Some(GLESImplementation::GLES1OnGL2) => Err("not chosen".to_string()),
+            _ => GLES1NativeContext::new_es2(window),
+        };
+        match native {
+            Ok(ctx) => Box::new(ctx) as Box<dyn GLESContext>,
+            Err(err) => {
+                log!("Native OpenGL ES 2.0 failed: {}. Trying OpenGL 2.1.", err);
+                Box::new(GLES1OnGL2Context::new(window).expect("No OpenGL ES 2.0!"))
+            }
+        }
+    })
 }
 
 /// Try to create an OpenGL ES 1.1 context using the configured strategies,

@@ -2618,4 +2618,53 @@ impl GLES for GLES1OnGL2<'_> {
     unsafe fn UnmapBufferOES(&mut self, target: GLenum) -> GLboolean {
         gl21::UnmapBuffer(target)
     }
+
+    super::gles_generic::es2_passthrough!(gl21);
+    unsafe fn ShaderSource(&mut self, shader: GLuint, source: &str) {
+        let source = glsl_es_to_glsl_120(source);
+        let len = source.len() as GLint;
+        gl21::ShaderSource(shader, 1, &(source.as_ptr() as *const _), &len)
+    }
+}
+
+/// Turns GLSL ES 1.00 into GLSL 1.20, which OpenGL 2.1 takes: the two
+/// differ mostly in precision qualifiers, which 1.20 lacks.
+fn glsl_es_to_glsl_120(source: &str) -> String {
+    let mut out = String::from("#version 120\n#define lowp\n#define mediump\n#define highp\n");
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("#version") {
+            out.push('\n');
+            continue;
+        }
+        // Default precision statements, e.g. "precision mediump float;".
+        let mut line = line.to_string();
+        while let Some(start) = find_word(&line, "precision") {
+            let end = line[start..]
+                .find(';')
+                .map_or(line.len(), |i| start + i + 1);
+            line.replace_range(start..end, "");
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+fn find_word(s: &str, word: &str) -> Option<usize> {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    s.match_indices(word)
+        .map(|(i, _)| i)
+        .find(|&i| !s[..i].ends_with(is_ident) && !s[i + word.len()..].starts_with(is_ident))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn glsl_es_is_turned_into_120() {
+        let es = "#version 100\nprecision mediump float; varying lowp vec2 v;\n";
+        let out = super::glsl_es_to_glsl_120(es);
+        assert!(out.starts_with("#version 120\n"));
+        assert!(!out.contains("precision"));
+        assert!(out.ends_with("\n\n varying lowp vec2 v;\n"));
+    }
 }

@@ -281,6 +281,11 @@ Other options:
         Enabling this option may solve some rendering issues, but implies
         a performance hit which is undesirable in most of the cases.
 
+    --allow-opengl-es-2
+        Lets games make OpenGL ES 2.0 contexts. Only a small part of
+        OpenGL ES 2.0 is there yet, so most games that need it will still
+        stop, but this shows how far each gets.
+
     --allow-network-access
         Allow games to access the Internet and the local network.
 

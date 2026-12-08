@@ -14,6 +14,7 @@
 
 use super::gles11_raw as gles11;
 use super::gles11_raw::types::*;
+use super::gles20_raw as gles20;
 use super::gles_generic::GLES;
 use super::util::{try_decode_pvrtc, PalettedTextureFormat};
 use super::GLESContext;
@@ -24,6 +25,35 @@ use std::marker::PhantomData;
 pub struct GLES1NativeContext {
     gl_ctx: GLContext,
     is_loaded: bool,
+    /// An OpenGL ES 2.0 context (see [Self::new_es2]).
+    es2: bool,
+}
+impl GLES1NativeContext {
+    /// A native OpenGL ES 2.0 context instead. ES 1.1's framebuffer object
+    /// functions go to ES 2.0's core ones, which take the same values.
+    pub fn new_es2(window: &mut Window) -> Result<Self, String> {
+        Ok(Self {
+            gl_ctx: window.create_gl_context(GLVersion::GLES20)?,
+            is_loaded: false,
+            es2: true,
+        })
+    }
+}
+/// Loads the bindings for a context, ES 2.0 ones too for an ES 2.0 one.
+fn load(es2: bool, loader: &mut dyn FnMut(&'static str) -> *const std::ffi::c_void) {
+    if !es2 {
+        gles11::load_with(loader);
+        return;
+    }
+    gles11::load_with(|s| {
+        // glFramebuffer*, glRenderbuffer*, glGenerateMipmap, glBlendEquation
+        let core = s.contains("buffer") || s.contains("Mipmap") || s.contains("BlendEquation");
+        match s.strip_suffix("OES") {
+            Some(name) if core => loader(name),
+            _ => loader(s),
+        }
+    });
+    gles20::load_with(loader);
 }
 impl GLESContext for GLES1NativeContext {
     fn description() -> &'static str {
@@ -34,6 +64,7 @@ impl GLESContext for GLES1NativeContext {
         Ok(Self {
             gl_ctx: window.create_gl_context(GLVersion::GLES11)?,
             is_loaded: false,
+            es2: false,
         })
     }
 
@@ -50,7 +81,7 @@ impl GLESContext for GLES1NativeContext {
         unsafe {
             window.make_gl_context_current(&self.gl_ctx);
         }
-        gles11::load_with(|s| window.gl_get_proc_address(s));
+        load(self.es2, &mut |s| window.gl_get_proc_address(s));
         self.is_loaded = true;
         Box::new(GLES1Native {
             _gl_lifetime: PhantomData,
@@ -69,7 +100,7 @@ impl GLESContext for GLES1NativeContext {
         }
 
         make_current_fn(&self.gl_ctx);
-        gles11::load_with(loader_fn);
+        load(self.es2, loader_fn);
         self.is_loaded = true;
         Box::new(GLES1Native {
             _gl_lifetime: PhantomData,
@@ -897,5 +928,11 @@ impl GLES for GLES1Native<'_> {
     }
     unsafe fn UnmapBufferOES(&mut self, target: GLenum) -> GLboolean {
         gles11::UnmapBufferOES(target)
+    }
+
+    super::gles_generic::es2_passthrough!(gles20);
+    unsafe fn ShaderSource(&mut self, shader: GLuint, source: &str) {
+        let len = source.len() as GLint;
+        gles20::ShaderSource(shader, 1, &(source.as_ptr() as *const _), &len)
     }
 }

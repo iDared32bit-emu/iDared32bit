@@ -18,7 +18,7 @@ use touchHLE_gl_bindings::gles11::{
 
 use crate::dyld::{export_c_func, FunctionExports};
 use crate::frameworks::opengles::eagl::EAGLContextHostObject;
-use crate::gles::{gles11_raw as gles11, GLES}; // constants only
+use crate::gles::{gles11_raw as gles11, gles20_raw as gles20, GLES}; // constants only
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestISize, GuestUSize, Mem, MutPtr, MutVoidPtr, Ptr};
 use crate::objc::nil;
 use crate::Environment;
@@ -183,6 +183,14 @@ fn panic_on_gl_errors(gles: &mut dyn GLES) {
     if did_error {
         panic!();
     }
+}
+
+/// Whether the current context is an OpenGL ES 2.0 one, which has no
+/// fixed-function state (`--allow-opengl-es-2`).
+fn is_es2(env: &mut Environment) -> bool {
+    let thread = env.current_thread;
+    let ctx = *env.framework_state.opengles.current_ctx_for_thread(thread);
+    ctx.is_some_and(|ctx| env.objc.borrow::<EAGLContextHostObject>(ctx).api == 2)
 }
 
 // Generic state manipulation
@@ -860,8 +868,9 @@ fn glPointSizePointerOES(
 
 // Drawing
 fn glDrawArrays(env: &mut Environment, mode: GLenum, first: GLint, count: GLsizei) {
+    let es2 = is_es2(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        let fog_state_backup = clamp_fog_state_values(gles);
+        let fog_state_backup = (!es2).then(|| clamp_fog_state_values(gles)).flatten();
         gles.DrawArrays(mode, first, count);
         restore_fog_state_values(gles, fog_state_backup);
     })
@@ -873,8 +882,9 @@ fn glDrawElements(
     type_: GLenum,
     indices: ConstVoidPtr,
 ) {
+    let es2 = is_es2(env);
     with_ctx_and_mem(env, |gles, mem| unsafe {
-        let fog_state_backup = clamp_fog_state_values(gles);
+        let fog_state_backup = (!es2).then(|| clamp_fog_state_values(gles)).flatten();
         let indices = translate_pointer_or_offset_to_host(
             gles,
             mem,
@@ -1808,6 +1818,139 @@ unsafe fn restore_fog_state_values(gles: &mut dyn GLES, from_backup: Option<(f32
     }
 }
 
+// OpenGL ES 2.0 (only what games seen so far use)
+fn glCreateShader(env: &mut Environment, type_: GLenum) -> GLuint {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.CreateShader(type_) })
+}
+fn glShaderSource(
+    env: &mut Environment,
+    shader: GLuint,
+    count: GLsizei,
+    strings: ConstPtr<ConstPtr<u8>>,
+    lengths: ConstPtr<GLint>,
+) {
+    let mut source = Vec::new();
+    for i in 0..count.max(0) as GuestUSize {
+        let string = env.mem.read(strings + i);
+        let length = if lengths.is_null() {
+            -1
+        } else {
+            env.mem.read(lengths + i)
+        };
+        if length < 0 {
+            source.extend_from_slice(env.mem.cstr_at(string));
+        } else {
+            source.extend_from_slice(env.mem.bytes_at(string, length as GuestUSize));
+        }
+    }
+    let source = String::from_utf8_lossy(&source).into_owned();
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.ShaderSource(shader, &source)
+    })
+}
+fn glCompileShader(env: &mut Environment, shader: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.CompileShader(shader);
+        let mut ok = 0;
+        gles.GetShaderiv(shader, gles20::COMPILE_STATUS, &mut ok);
+        if ok == 0 {
+            log!(
+                "Shader {} failed to compile: {}",
+                shader,
+                gles.GetShaderInfoLog(shader)
+            );
+        }
+    })
+}
+fn glDeleteShader(env: &mut Environment, shader: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.DeleteShader(shader) })
+}
+fn glCreateProgram(env: &mut Environment) -> GLuint {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.CreateProgram() })
+}
+fn glAttachShader(env: &mut Environment, program: GLuint, shader: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.AttachShader(program, shader)
+    })
+}
+fn glDetachShader(env: &mut Environment, program: GLuint, shader: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.DetachShader(program, shader)
+    })
+}
+fn glLinkProgram(env: &mut Environment, program: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.LinkProgram(program);
+        let mut ok = 0;
+        gles.GetProgramiv(program, gles20::LINK_STATUS, &mut ok);
+        if ok == 0 {
+            log!(
+                "Program {} failed to link: {}",
+                program,
+                gles.GetProgramInfoLog(program)
+            );
+        }
+    })
+}
+fn glUseProgram(env: &mut Environment, program: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.UseProgram(program) })
+}
+fn glDeleteProgram(env: &mut Environment, program: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.DeleteProgram(program) })
+}
+fn glGetAttribLocation(env: &mut Environment, program: GLuint, name: ConstPtr<u8>) -> GLint {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let name = mem.ptr_at(name, mem.cstr_at(name).len() as GuestUSize + 1);
+        gles.GetAttribLocation(program, name as *const _)
+    })
+}
+fn glGetUniformLocation(env: &mut Environment, program: GLuint, name: ConstPtr<u8>) -> GLint {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let name = mem.ptr_at(name, mem.cstr_at(name).len() as GuestUSize + 1);
+        gles.GetUniformLocation(program, name as *const _)
+    })
+}
+fn glUniform1i(env: &mut Environment, location: GLint, v0: GLint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe { gles.Uniform1i(location, v0) })
+}
+fn glUniformMatrix4fv(
+    env: &mut Environment,
+    location: GLint,
+    count: GLsizei,
+    transpose: GLboolean,
+    value: ConstPtr<GLfloat>,
+) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 16) as GuestUSize);
+        gles.UniformMatrix4fv(location, count, transpose, value)
+    })
+}
+fn glEnableVertexAttribArray(env: &mut Environment, index: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.EnableVertexAttribArray(index)
+    })
+}
+fn glDisableVertexAttribArray(env: &mut Environment, index: GLuint) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.DisableVertexAttribArray(index)
+    })
+}
+fn glVertexAttribPointer(
+    env: &mut Environment,
+    index: GLuint,
+    size: GLint,
+    type_: GLenum,
+    normalized: GLboolean,
+    stride: GLsizei,
+    pointer: ConstVoidPtr,
+) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let pointer =
+            translate_pointer_or_offset_to_host(gles, mem, pointer, gles11::ARRAY_BUFFER_BINDING);
+        gles.VertexAttribPointer(index, size, type_, normalized, stride, pointer)
+    })
+}
+
 // GL_OES_vertex_array_object
 // Not every host has vertex array objects, and gles1_on_gl2 keeps some
 // array state itself, so they are done here: binding one saves the client
@@ -2153,6 +2296,24 @@ pub const FUNCTIONS: FunctionExports = &[
     // Drawing
     export_c_func!(glDrawArrays(_, _, _)),
     export_c_func!(glDrawElements(_, _, _, _)),
+    // OpenGL ES 2.0
+    export_c_func!(glCreateShader(_)),
+    export_c_func!(glShaderSource(_, _, _, _)),
+    export_c_func!(glCompileShader(_)),
+    export_c_func!(glDeleteShader(_)),
+    export_c_func!(glCreateProgram()),
+    export_c_func!(glAttachShader(_, _)),
+    export_c_func!(glDetachShader(_, _)),
+    export_c_func!(glLinkProgram(_)),
+    export_c_func!(glUseProgram(_)),
+    export_c_func!(glDeleteProgram(_)),
+    export_c_func!(glGetAttribLocation(_, _)),
+    export_c_func!(glGetUniformLocation(_, _)),
+    export_c_func!(glUniform1i(_, _)),
+    export_c_func!(glUniformMatrix4fv(_, _, _, _)),
+    export_c_func!(glEnableVertexAttribArray(_)),
+    export_c_func!(glDisableVertexAttribArray(_)),
+    export_c_func!(glVertexAttribPointer(_, _, _, _, _, _)),
     // Clearing
     export_c_func!(glClear(_)),
     export_c_func!(glClearColor(_, _, _, _)),

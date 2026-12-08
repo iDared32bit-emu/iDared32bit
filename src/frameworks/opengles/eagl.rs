@@ -16,7 +16,7 @@ use crate::gles::gles11_raw as gles11; // constants only
 use crate::gles::gles11_raw::types::*;
 use crate::gles::present::{present_frame, FpsCounter, TextureCoordinates};
 use crate::gles::util::to_pot_texture_dim;
-use crate::gles::{create_gles1_ctx, gles1_on_gl2, GLESContext, GLES};
+use crate::gles::{create_gles1_ctx, create_gles2_ctx, gles1_on_gl2, GLESContext, GLES};
 use crate::mem::MutPtr;
 use crate::objc::{id, msg, nil, objc_classes, release, retain, ClassExports, HostObject};
 use crate::options::Options;
@@ -59,6 +59,15 @@ pub const CONSTANTS: ConstantExports = &[
 /// of it.
 pub static GLES2_REFUSED: AtomicBool = AtomicBool::new(false);
 
+/// An OpenGL ES 2.0 context was made (`--allow-opengl-es-2`). Its frames
+/// always go through composition, as the fast path draws with ES 1.1.
+pub static GLES2_IN_USE: AtomicBool = AtomicBool::new(false);
+
+fn allowed_api(env: &Environment, api: EAGLRenderingAPI) -> bool {
+    api == kEAGLRenderingAPIOpenGLES1
+        || (api == kEAGLRenderingAPIOpenGLES2 && env.options.allow_gles2)
+}
+
 /// EAGL 1.0, as on iPhone OS 2 and 3.
 fn EAGLGetVersion(env: &mut Environment, major: MutPtr<u32>, minor: MutPtr<u32>) {
     if !major.is_null() {
@@ -73,12 +82,12 @@ pub const FUNCTIONS: FunctionExports = &[export_c_func!(EAGLGetVersion(_, _))];
 
 type EAGLRenderingAPI = u32;
 const kEAGLRenderingAPIOpenGLES1: EAGLRenderingAPI = 1;
-#[allow(dead_code)]
 const kEAGLRenderingAPIOpenGLES2: EAGLRenderingAPI = 2;
 #[allow(dead_code)]
 const kEAGLRenderingAPIOpenGLES3: EAGLRenderingAPI = 3;
 
 pub(super) struct EAGLContextHostObject {
+    pub(super) api: EAGLRenderingAPI,
     pub(super) gles_ctx: Option<Box<dyn GLESContext>>,
     /// Mapping of OpenGL ES renderbuffer names to `EAGLDrawable` instances
     /// (always `CAEAGLLayer*`). Retains the instance so it won't dangle.
@@ -114,6 +123,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 + (id)alloc {
     let host_object = Box::new(EAGLContextHostObject {
+        api: kEAGLRenderingAPIOpenGLES1,
         gles_ctx: None,
         renderbuffer_drawable_bindings: Rc::new(RefCell::new(HashMap::new())),
         fps_counter: None,
@@ -150,7 +160,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithAPI:(EAGLRenderingAPI)api sharegroup:(id)group {
-    if api != kEAGLRenderingAPIOpenGLES1 {
+    if !allowed_api(env, api) {
         log!(
             "TODO: App requested EAGL initWithAPI:{} sharegroup:{:?}, returning nil as we only support API 1 for now",
             api,
@@ -177,7 +187,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     env.window.as_mut().unwrap().set_share_with_current_context(true);
 
-    let mut gles1_ins = create_gles1_ctx(env);
+    let mut gles1_ins = create_ctx(env, this, api);
 
     let window = env.window.as_mut().expect("OpenGL ES is not supported in headless mode");
     let drawable_framebuffer = {
@@ -204,7 +214,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (id)initWithAPI:(EAGLRenderingAPI)api {
-    if api != kEAGLRenderingAPIOpenGLES1 {
+    if !allowed_api(env, api) {
         log!(
             "TODO: App requested EAGL initWithAPI:{}, returning nil as we only support API 1 for now",
             api
@@ -214,7 +224,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     GLES2_REFUSED.store(false, Ordering::Relaxed);
 
-    let mut gles1_ins = create_gles1_ctx(env);
+    let mut gles1_ins = create_ctx(env, this, api);
 
     let window = env.window.as_mut().expect("OpenGL ES is not supported in headless mode");
     let drawable_framebuffer = {
@@ -237,8 +247,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (EAGLRenderingAPI)API {
-    // TODO: support later API versions
-    kEAGLRenderingAPIOpenGLES1
+    env.objc.borrow::<EAGLContextHostObject>(this).api
 }
 
 - (id)sharegroup {
@@ -447,6 +456,16 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+fn create_ctx(env: &mut Environment, this: id, api: EAGLRenderingAPI) -> Box<dyn GLESContext> {
+    env.objc.borrow_mut::<EAGLContextHostObject>(this).api = api;
+    if api == kEAGLRenderingAPIOpenGLES2 {
+        GLES2_IN_USE.store(true, Ordering::Relaxed);
+        create_gles2_ctx(env)
+    } else {
+        create_gles1_ctx(env)
+    }
+}
 
 /// Implement framerate limiting.
 ///

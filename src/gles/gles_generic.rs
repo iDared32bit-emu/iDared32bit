@@ -466,4 +466,132 @@ pub trait GLES {
     unsafe fn GetBufferParameteriv(&mut self, target: GLenum, pname: GLenum, params: *mut GLint);
     unsafe fn MapBufferOES(&mut self, target: GLenum, access: GLenum) -> *mut GLvoid;
     unsafe fn UnmapBufferOES(&mut self, target: GLenum) -> GLboolean;
+
+    // OpenGL ES 2.0 (only what games seen so far use, for ES 2.0 contexts)
+    unsafe fn CreateShader(&mut self, type_: GLenum) -> GLuint;
+    unsafe fn ShaderSource(&mut self, shader: GLuint, source: &str);
+    unsafe fn CompileShader(&mut self, shader: GLuint);
+    unsafe fn DeleteShader(&mut self, shader: GLuint);
+    unsafe fn CreateProgram(&mut self) -> GLuint;
+    unsafe fn AttachShader(&mut self, program: GLuint, shader: GLuint);
+    unsafe fn DetachShader(&mut self, program: GLuint, shader: GLuint);
+    unsafe fn LinkProgram(&mut self, program: GLuint);
+    unsafe fn UseProgram(&mut self, program: GLuint);
+    unsafe fn DeleteProgram(&mut self, program: GLuint);
+    unsafe fn GetShaderiv(&mut self, shader: GLuint, pname: GLenum, params: *mut GLint);
+    unsafe fn GetProgramiv(&mut self, program: GLuint, pname: GLenum, params: *mut GLint);
+    unsafe fn GetShaderInfoLog(&mut self, shader: GLuint) -> String;
+    unsafe fn GetProgramInfoLog(&mut self, program: GLuint) -> String;
+    unsafe fn GetAttribLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint;
+    unsafe fn GetUniformLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint;
+    unsafe fn Uniform1i(&mut self, location: GLint, v0: GLint);
+    unsafe fn UniformMatrix4fv(
+        &mut self,
+        location: GLint,
+        count: GLsizei,
+        transpose: GLboolean,
+        value: *const GLfloat,
+    );
+    unsafe fn EnableVertexAttribArray(&mut self, index: GLuint);
+    unsafe fn DisableVertexAttribArray(&mut self, index: GLuint);
+    unsafe fn VertexAttribPointer(
+        &mut self,
+        index: GLuint,
+        size: GLint,
+        type_: GLenum,
+        normalized: GLboolean,
+        stride: GLsizei,
+        pointer: *const GLvoid,
+    );
 }
+
+/// The OpenGL ES 2.0 methods of [GLES] that are passed through as they are,
+/// for an implementation whose bindings are `$gl`. `ShaderSource` is left to
+/// the implementation.
+macro_rules! es2_passthrough {
+    ($gl:ident) => {
+        unsafe fn CreateShader(&mut self, type_: GLenum) -> GLuint {
+            $gl::CreateShader(type_)
+        }
+        unsafe fn CompileShader(&mut self, shader: GLuint) {
+            $gl::CompileShader(shader)
+        }
+        unsafe fn DeleteShader(&mut self, shader: GLuint) {
+            $gl::DeleteShader(shader)
+        }
+        unsafe fn CreateProgram(&mut self) -> GLuint {
+            $gl::CreateProgram()
+        }
+        unsafe fn AttachShader(&mut self, program: GLuint, shader: GLuint) {
+            $gl::AttachShader(program, shader)
+        }
+        unsafe fn DetachShader(&mut self, program: GLuint, shader: GLuint) {
+            $gl::DetachShader(program, shader)
+        }
+        unsafe fn LinkProgram(&mut self, program: GLuint) {
+            $gl::LinkProgram(program)
+        }
+        unsafe fn UseProgram(&mut self, program: GLuint) {
+            $gl::UseProgram(program)
+        }
+        unsafe fn DeleteProgram(&mut self, program: GLuint) {
+            $gl::DeleteProgram(program)
+        }
+        unsafe fn GetShaderiv(&mut self, shader: GLuint, pname: GLenum, params: *mut GLint) {
+            $gl::GetShaderiv(shader, pname, params)
+        }
+        unsafe fn GetProgramiv(&mut self, program: GLuint, pname: GLenum, params: *mut GLint) {
+            $gl::GetProgramiv(program, pname, params)
+        }
+        unsafe fn GetShaderInfoLog(&mut self, shader: GLuint) -> String {
+            let mut buf = vec![0u8; 4096];
+            let mut len = 0;
+            $gl::GetShaderInfoLog(shader, 4096, &mut len, buf.as_mut_ptr() as *mut _);
+            buf.truncate(len.max(0) as usize);
+            String::from_utf8_lossy(&buf).into_owned()
+        }
+        unsafe fn GetProgramInfoLog(&mut self, program: GLuint) -> String {
+            let mut buf = vec![0u8; 4096];
+            let mut len = 0;
+            $gl::GetProgramInfoLog(program, 4096, &mut len, buf.as_mut_ptr() as *mut _);
+            buf.truncate(len.max(0) as usize);
+            String::from_utf8_lossy(&buf).into_owned()
+        }
+        unsafe fn GetAttribLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint {
+            $gl::GetAttribLocation(program, name)
+        }
+        unsafe fn GetUniformLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint {
+            $gl::GetUniformLocation(program, name)
+        }
+        unsafe fn Uniform1i(&mut self, location: GLint, v0: GLint) {
+            $gl::Uniform1i(location, v0)
+        }
+        unsafe fn UniformMatrix4fv(
+            &mut self,
+            location: GLint,
+            count: GLsizei,
+            transpose: GLboolean,
+            value: *const GLfloat,
+        ) {
+            $gl::UniformMatrix4fv(location, count, transpose, value)
+        }
+        unsafe fn EnableVertexAttribArray(&mut self, index: GLuint) {
+            $gl::EnableVertexAttribArray(index)
+        }
+        unsafe fn DisableVertexAttribArray(&mut self, index: GLuint) {
+            $gl::DisableVertexAttribArray(index)
+        }
+        unsafe fn VertexAttribPointer(
+            &mut self,
+            index: GLuint,
+            size: GLint,
+            type_: GLenum,
+            normalized: GLboolean,
+            stride: GLsizei,
+            pointer: *const GLvoid,
+        ) {
+            $gl::VertexAttribPointer(index, size, type_, normalized, stride, pointer)
+        }
+    };
+}
+pub(super) use es2_passthrough;
