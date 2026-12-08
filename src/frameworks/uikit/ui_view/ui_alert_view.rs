@@ -23,6 +23,10 @@ pub struct UIAlertViewHostObject {
     message: id,
     /// Weak reference, like in UIKit.
     delegate: id,
+    /// Which of `DELEGATE_METHODS` the delegate had when it was set. UIKit
+    /// checks only then, so a delegate freed while it's being told about a
+    /// tap isn't messaged again unless it has the dismiss methods.
+    delegate_has: [bool; 3],
     /// `NSString*`s, in index order.
     button_titles: Vec<id>,
     cancel_button_index: NSInteger,
@@ -120,7 +124,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.objc.borrow::<UIAlertViewHostObject>(this).delegate
 }
 - (())setDelegate:(id)delegate {
-    env.objc.borrow_mut::<UIAlertViewHostObject>(this).delegate = delegate;
+    let mut delegate_has = [false; 3];
+    if delegate != nil {
+        for (has, name) in delegate_has.iter_mut().zip(DELEGATE_METHODS) {
+            let sel = env.objc.register_host_selector(name.to_string(), &mut env.mem);
+            *has = msg![env; delegate respondsToSelector:sel];
+        }
+    }
+    let host = env.objc.borrow_mut::<UIAlertViewHostObject>(this);
+    host.delegate = delegate;
+    host.delegate_has = delegate_has;
 }
 
 - (NSInteger)addButtonWithTitle:(id)title { // NSString*
@@ -221,18 +234,26 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 };
 
-/// Sends `selector` (taking the alert and a button index) to the delegate,
-/// if it has it.
+const DELEGATE_METHODS: [&str; 3] = [
+    "alertView:clickedButtonAtIndex:",
+    "alertView:willDismissWithButtonIndex:",
+    "alertView:didDismissWithButtonIndex:",
+];
+
+/// Sends `selector` (one of `DELEGATE_METHODS`) to the delegate, if it had
+/// it when it was set.
 fn tell_delegate(env: &mut crate::Environment, this: id, selector: &str, index: NSInteger) {
-    let delegate = env.objc.borrow::<UIAlertViewHostObject>(this).delegate;
-    if delegate == nil {
+    let i = DELEGATE_METHODS
+        .iter()
+        .position(|&m| m == selector)
+        .unwrap();
+    let host = env.objc.borrow::<UIAlertViewHostObject>(this);
+    let delegate = host.delegate;
+    if delegate == nil || !host.delegate_has[i] {
         return;
     }
     let sel: SEL = env
         .objc
         .register_host_selector(selector.to_string(), &mut env.mem);
-    let responds: bool = msg![env; delegate respondsToSelector:sel];
-    if responds {
-        () = crate::objc::msg_send(env, (delegate, sel, this, index));
-    }
+    () = crate::objc::msg_send(env, (delegate, sel, this, index));
 }
