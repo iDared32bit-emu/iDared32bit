@@ -50,7 +50,8 @@ pub struct State {
     /// Bundles made by `bundleWithPath:`, by standardized path. As on iOS,
     /// they live for good, and the same path gives the same bundle.
     bundles: HashMap<String, id>,
-    localization_tables: HashMap<id, id>, // NSString* to NSDictionary*
+    /// (`NSBundle*`, `NSString*` table name) to `NSDictionary*`.
+    localization_tables: HashMap<(id, id), id>,
 }
 
 pub struct NSBundleHostObject {
@@ -396,9 +397,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     } else {
         table_name
     };
-    // TODO: support arbitrary bundles, not only main one
-    assert_eq!(this, env.framework_state.foundation.ns_bundle.main_bundle.unwrap());
-    let dict = if let Some(&table_dict) = env.framework_state.foundation.ns_bundle.localization_tables.get(&name) {
+    let dict = if let Some(&table_dict) = env.framework_state.foundation.ns_bundle.localization_tables.get(&(this, name)) {
         table_dict
     } else {
         let extension = ns_string::get_static_str(env, "strings");
@@ -406,7 +405,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         if dict_url == nil {
             log!("Warning: Unable to locate localization table named '{}', caching as nil", to_rust_string(env, name));
             retain(env, name);
-            env.framework_state.foundation.ns_bundle.localization_tables.insert(name, nil);
+            env.framework_state.foundation.ns_bundle.localization_tables.insert((this, name), nil);
             nil
         } else {
             let dict = {
@@ -421,7 +420,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             };
             retain(env, name);
             retain(env, dict);
-            env.framework_state.foundation.ns_bundle.localization_tables.insert(name, dict);
+            env.framework_state.foundation.ns_bundle.localization_tables.insert((this, name), dict);
             dict
         }
     };
