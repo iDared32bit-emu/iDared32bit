@@ -6,7 +6,7 @@
 //! The Core Motion framework.
 
 use crate::dyld::HostDylib;
-use crate::objc::{objc_classes, ClassExports};
+use crate::objc::{id, nil, objc_classes, ClassExports};
 
 pub const DYLIB: HostDylib = HostDylib {
     path: "/System/Library/Frameworks/CoreMotion.framework/CoreMotion",
@@ -40,6 +40,26 @@ const CLASSES: ClassExports = objc_classes! {
     // Here we always return true since we don't model that readiness state.
     true
 }
+
+// No gyroscope (see above), so these act as on a device without one.
+- (id)gyroData {
+    nil
+}
+- (bool)isGyroActive {
+    false
+}
+- (())setGyroUpdateInterval:(f64)_interval {}
+- (())startGyroUpdates {}
+- (())stopGyroUpdates {}
+- (id)deviceMotion {
+    nil
+}
+- (bool)isDeviceMotionActive {
+    false
+}
+- (())setDeviceMotionUpdateInterval:(f64)_interval {}
+- (())startDeviceMotionUpdates {}
+- (())stopDeviceMotionUpdates {}
 
 @end
 
