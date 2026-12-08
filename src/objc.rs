@@ -55,8 +55,8 @@ use classes::{
     class_addMethod, class_copyPropertyList, class_getClassMethod, class_getInstanceMethod,
     class_getInstanceSize, class_getMethodImplementation, class_getProperty, class_getSuperclass,
     class_replaceMethod, method_exchangeImplementations, method_getImplementation,
-    method_getTypeEncoding, method_setImplementation, objc_getClass, property_getAttributes,
-    property_getName, ClassHostObject, FakeClass, UnimplementedClass,
+    method_getTypeEncoding, method_setImplementation, objc_getClass, objc_lookUpClass,
+    property_getAttributes, property_getName, ClassHostObject, FakeClass, UnimplementedClass,
 };
 pub(crate) use messages::objc_msgSend;
 use messages::{
@@ -249,6 +249,7 @@ const FUNCTIONS: FunctionExports = &[
     export_c_func!(objc_msgSendSuper2(_, _)),
     export_c_func!(objc_msgSendSuper2_stret(_, _, _)),
     export_c_func!(objc_getClass(_)),
+    export_c_func!(objc_lookUpClass(_)),
     export_c_func!(objc_getProperty(_, _, _, _)),
     export_c_func!(objc_setProperty(_, _, _, _, _, _)),
     export_c_func!(objc_setProperty_nonatomic(_, _, _, _)),

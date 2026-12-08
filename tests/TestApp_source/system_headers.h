@@ -1260,6 +1260,7 @@ NSString *NSStringFromCGRect(CGRect);
 
 Class NSClassFromString(NSString *);
 id objc_getClass(const char *name);
+id objc_lookUpClass(const char *name);
 void NSLog(NSString *, ...);
 
 #endif // TOUCHHLE_SYSTEM_HEADERS_H

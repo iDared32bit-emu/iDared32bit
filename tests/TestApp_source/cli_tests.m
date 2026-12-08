@@ -1412,6 +1412,9 @@ int test_NSClassFromString() {
     res = -3;
   else if (objc_getClass("NoSuchClass") != nil)
     res = -4;
+  else if (objc_lookUpClass("NSXMLParser") != objc_getClass("NSXMLParser") ||
+           objc_lookUpClass("NoSuchClass") != nil)
+    res = -5;
   [pool drain];
   return res;
 }
