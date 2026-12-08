@@ -61,7 +61,8 @@ fn getaddrinfo(
     hints: ConstPtr<addrinfo>,
     res: MutPtr<MutPtr<addrinfo>>,
 ) -> i32 {
-    if !env.options.network_access {
+    // Local addresses (no node) need no network.
+    if !node_name.is_null() && !env.options.network_access {
         log_dbg!(
             "Network access is disabled, getaddrinfo({:?}, {:?}, {:?}, {:?}) -> EAI_FAIL",
             node_name,
@@ -76,7 +77,7 @@ fn getaddrinfo(
 
     let hint = env.mem.read(hints);
     let ai_flags = hint.ai_flags;
-    assert_eq!(ai_flags, AI_PASSIVE);
+    assert!(ai_flags == AI_PASSIVE || ai_flags == 0);
     let ai_family = hint.ai_family;
     assert_eq!(ai_family, AF_INET);
     assert!(hint.ai_socktype == SOCK_STREAM || hint.ai_socktype == SOCK_DGRAM);
@@ -92,7 +93,13 @@ fn getaddrinfo(
     let mut addr_info = hint;
     let port: u16 = env.mem.cstr_at_utf8(serv_name).unwrap().parse().unwrap();
     log_dbg!("getaddrinfo: port {}", port);
-    let addr = sockaddr::from_ipv4_parts([0; 4], port);
+    // Any address to bind to, else the loopback one to connect to.
+    let ip = if ai_flags == AI_PASSIVE {
+        [0; 4]
+    } else {
+        [127, 0, 0, 1]
+    };
+    let addr = sockaddr::from_ipv4_parts(ip, port);
 
     let tmp_addr = env.mem.alloc_and_write(addr);
     addr_info.ai_addr = tmp_addr;
