@@ -90,6 +90,8 @@ pub(super) struct EAGLContextHostObject {
     pub vertex_arrays: super::gles_guest::VertexArrays,
     /// Renderbuffers given `GL_STENCIL_INDEX8_OES` storage (see `gles_guest`).
     pub stencil_renderbuffers: std::collections::HashSet<GLuint>,
+    /// The app's framebuffer and renderbuffer names (see `gles_guest`).
+    pub fbo_names: Rc<RefCell<super::gles_guest::FboNames>>,
     /// On iOS, the framebuffer object SDL bound as current for this
     /// context's own view right after it was created. There is no true
     /// "default framebuffer" 0 on iOS the way there is on desktop GL: SDL
@@ -119,6 +121,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         mapped_buffers: HashMap::new(),
         vertex_arrays: Default::default(),
         stencil_renderbuffers: Default::default(),
+        fbo_names: Default::default(),
         drawable_framebuffer: 0,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
@@ -196,6 +199,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.window.as_mut().unwrap().set_share_with_current_context(false);
 
     env.objc.borrow_mut::<EAGLContextHostObject>(this).renderbuffer_drawable_bindings = env.objc.borrow::<EAGLContextHostObject>(group).renderbuffer_drawable_bindings.clone();
+    env.objc.borrow_mut::<EAGLContextHostObject>(this).fbo_names = env.objc.borrow::<EAGLContextHostObject>(group).fbo_names.clone();
     this
 }
 

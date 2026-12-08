@@ -23,6 +23,9 @@ use crate::mem::{ConstPtr, ConstVoidPtr, GuestISize, GuestUSize, Mem, MutPtr, Mu
 use crate::objc::nil;
 use crate::Environment;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::slice::from_raw_parts;
 
 // These types are the same size in guest code (32-bit) and host code (64-bit).
@@ -242,6 +245,7 @@ fn glGetFloatv(env: &mut Environment, pname: GLenum, params: MutPtr<GLfloat>) {
     });
 }
 fn glGetIntegerv(env: &mut Environment, pname: GLenum, params: MutPtr<GLint>) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         match pname {
             gles11::NUM_COMPRESSED_TEXTURE_FORMATS => {
@@ -265,6 +269,17 @@ fn glGetIntegerv(env: &mut Environment, pname: GLenum, params: MutPtr<GLint>) {
                 // 1 is an initial value
                 // TODO: This is an OpenGL ES 2.0 extension, not supported yet
                 mem.write(params, 1 as _);
+            }
+            gles11::FRAMEBUFFER_BINDING_OES | gles11::RENDERBUFFER_BINDING_OES => {
+                let mut host = 0;
+                unsafe { gles.GetIntegerv(pname, &mut host) };
+                let names = names.borrow();
+                let map = if pname == gles11::FRAMEBUFFER_BINDING_OES {
+                    &names.framebuffers
+                } else {
+                    &names.renderbuffers
+                };
+                mem.write(params, FboNames::to_guest(map, host as _) as _);
             }
             _ => {
                 let params = mem.ptr_at_mut(params, 16 /* upper bound */);
@@ -1353,38 +1368,130 @@ fn glMultiTexCoord4x(
 }
 
 // OES_framebuffer_object
+
+/// The app's framebuffer and renderbuffer names, mapped to the host's.
+/// On iOS, SDL makes its view's framebuffer and renderbuffers in every
+/// context first, so the host's names don't start at 1 as on a device,
+/// and an app binding a name it assumes (e.g. framebuffer 1) would get
+/// SDL's. Each map goes from the app's name to the host's.
+#[derive(Default)]
+pub struct FboNames {
+    framebuffers: HashMap<GLuint, GLuint>,
+    renderbuffers: HashMap<GLuint, GLuint>,
+}
+impl FboNames {
+    /// The lowest names not in use, as a device would give.
+    fn gen(map: &mut HashMap<GLuint, GLuint>, hosts: &[GLuint]) -> Vec<GLuint> {
+        let mut guest = 1;
+        hosts
+            .iter()
+            .map(|&host| {
+                while map.contains_key(&guest) {
+                    guest += 1;
+                }
+                map.insert(guest, host);
+                guest
+            })
+            .collect()
+    }
+    fn to_guest(map: &HashMap<GLuint, GLuint>, host: GLuint) -> GLuint {
+        map.iter()
+            .find(|&(_, &h)| h == host)
+            .map_or(0, |(&guest, _)| guest)
+    }
+}
+
+fn fbo_names(env: &mut Environment) -> Rc<RefCell<FboNames>> {
+    let current_ctx = env
+        .framework_state
+        .opengles
+        .current_ctx_for_thread(env.current_thread);
+    match *current_ctx {
+        Some(ctx) => env
+            .objc
+            .borrow::<EAGLContextHostObject>(ctx)
+            .fbo_names
+            .clone(),
+        None => Default::default(),
+    }
+}
+
 fn glGenFramebuffersOES(env: &mut Environment, n: GLsizei, framebuffers: MutPtr<GLuint>) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         let n_usize: GuestUSize = n.try_into().unwrap();
-        let framebuffers = mem.ptr_at_mut(framebuffers, n_usize);
-        unsafe { gles.GenFramebuffersOES(n, framebuffers) }
+        let mut hosts = vec![0; n_usize as usize];
+        unsafe { gles.GenFramebuffersOES(n, hosts.as_mut_ptr()) };
+        let guests = FboNames::gen(&mut names.borrow_mut().framebuffers, &hosts);
+        for (i, guest) in guests.into_iter().enumerate() {
+            mem.write(framebuffers + i as GuestUSize, guest);
+        }
     })
 }
 fn glGenRenderbuffersOES(env: &mut Environment, n: GLsizei, renderbuffers: MutPtr<GLuint>) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         let n_usize: GuestUSize = n.try_into().unwrap();
-        let renderbuffers = mem.ptr_at_mut(renderbuffers, n_usize);
-        unsafe { gles.GenRenderbuffersOES(n, renderbuffers) }
+        let mut hosts = vec![0; n_usize as usize];
+        unsafe { gles.GenRenderbuffersOES(n, hosts.as_mut_ptr()) };
+        let guests = FboNames::gen(&mut names.borrow_mut().renderbuffers, &hosts);
+        for (i, guest) in guests.into_iter().enumerate() {
+            mem.write(renderbuffers + i as GuestUSize, guest);
+        }
     })
 }
 fn glIsFramebufferOES(env: &mut Environment, framebuffer: GLuint) -> GLboolean {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.IsFramebufferOES(framebuffer)
+        match names.borrow().framebuffers.get(&framebuffer) {
+            Some(&host) => gles.IsFramebufferOES(host),
+            None => gles11::FALSE,
+        }
     })
 }
 fn glIsRenderbufferOES(env: &mut Environment, renderbuffer: GLuint) -> GLboolean {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.IsRenderbufferOES(renderbuffer)
+        match names.borrow().renderbuffers.get(&renderbuffer) {
+            Some(&host) => gles.IsRenderbufferOES(host),
+            None => gles11::FALSE,
+        }
     })
 }
 fn glBindFramebufferOES(env: &mut Environment, target: GLenum, framebuffer: GLuint) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.BindFramebufferOES(target, framebuffer)
+        let map = &mut names.borrow_mut().framebuffers;
+        // As in OpenGL, binding a name that wasn't made makes it.
+        let host = match map.get(&framebuffer) {
+            _ if framebuffer == 0 => 0,
+            Some(&host) => host,
+            None => {
+                let mut host = 0;
+                gles.GenFramebuffersOES(1, &mut host);
+                map.insert(framebuffer, host);
+                host
+            }
+        };
+        gles.BindFramebufferOES(target, host)
     })
 }
 fn glBindRenderbufferOES(env: &mut Environment, target: GLenum, renderbuffer: GLuint) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
-        gles.BindRenderbufferOES(target, renderbuffer)
+        let map = &mut names.borrow_mut().renderbuffers;
+        // As in OpenGL, binding a name that wasn't made makes it.
+        let host = match map.get(&renderbuffer) {
+            _ if renderbuffer == 0 => 0,
+            Some(&host) => host,
+            None => {
+                let mut host = 0;
+                gles.GenRenderbuffersOES(1, &mut host);
+                map.insert(renderbuffer, host);
+                host
+            }
+        };
+        gles.BindRenderbufferOES(target, host)
     })
 }
 fn glRenderbufferStorageOES(
@@ -1424,6 +1531,12 @@ fn glFramebufferRenderbufferOES(
     renderbuffertarget: GLenum,
     renderbuffer: GLuint,
 ) {
+    let renderbuffer = match fbo_names(env).borrow().renderbuffers.get(&renderbuffer) {
+        _ if renderbuffer == 0 => 0,
+        Some(&host) => host,
+        // Not a renderbuffer: an error, but not one of SDL's.
+        None => GLuint::MAX,
+    };
     let (depth, stencil) = with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.FramebufferRenderbufferOES(target, attachment, renderbuffertarget, renderbuffer);
         let attached = |gles: &mut dyn GLES, attachment| {
@@ -1489,9 +1602,23 @@ fn glGetFramebufferAttachmentParameterivOES(
     pname: GLenum,
     params: MutPtr<GLint>,
 ) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         let params = mem.ptr_at_mut(params, 1);
-        unsafe { gles.GetFramebufferAttachmentParameterivOES(target, attachment, pname, params) }
+        unsafe { gles.GetFramebufferAttachmentParameterivOES(target, attachment, pname, params) };
+        if pname == gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_OES {
+            let mut type_ = 0;
+            let type_pname = gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_OES;
+            unsafe {
+                gles.GetFramebufferAttachmentParameterivOES(
+                    target, attachment, type_pname, &mut type_,
+                );
+            }
+            if type_ as GLenum == gles11::RENDERBUFFER_OES {
+                let map = &names.borrow().renderbuffers;
+                unsafe { *params = FboNames::to_guest(map, *params as _) as _ };
+            }
+        }
     })
 }
 fn glGetRenderbufferParameterivOES(
@@ -1517,17 +1644,27 @@ fn glCheckFramebufferStatusOES(env: &mut Environment, target: GLenum) -> GLenum 
     })
 }
 fn glDeleteFramebuffersOES(env: &mut Environment, n: GLsizei, framebuffers: ConstPtr<GLuint>) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         let n_usize: GuestUSize = n.try_into().unwrap();
-        let framebuffers = mem.ptr_at(framebuffers, n_usize);
-        unsafe { gles.DeleteFramebuffersOES(n, framebuffers) }
+        let map = &mut names.borrow_mut().framebuffers;
+        // Names that weren't made are ignored, as in OpenGL.
+        let hosts: Vec<GLuint> = (0..n_usize)
+            .filter_map(|i| map.remove(&mem.read(framebuffers + i)))
+            .collect();
+        unsafe { gles.DeleteFramebuffersOES(hosts.len() as _, hosts.as_ptr()) }
     })
 }
 fn glDeleteRenderbuffersOES(env: &mut Environment, n: GLsizei, renderbuffers: ConstPtr<GLuint>) {
+    let names = fbo_names(env);
     with_ctx_and_mem(env, |gles, mem| {
         let n_usize: GuestUSize = n.try_into().unwrap();
-        let renderbuffers = mem.ptr_at(renderbuffers, n_usize);
-        unsafe { gles.DeleteRenderbuffersOES(n, renderbuffers) }
+        let map = &mut names.borrow_mut().renderbuffers;
+        // Names that weren't made are ignored, as in OpenGL.
+        let hosts: Vec<GLuint> = (0..n_usize)
+            .filter_map(|i| map.remove(&mem.read(renderbuffers + i)))
+            .collect();
+        unsafe { gles.DeleteRenderbuffersOES(hosts.len() as _, hosts.as_ptr()) }
     })
 }
 fn glDiscardFramebufferEXT(
