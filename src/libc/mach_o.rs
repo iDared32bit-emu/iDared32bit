@@ -6,8 +6,43 @@
 //! `Mach-O` related functions.
 
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::mem::{GuestUSize, MutPtr};
+use crate::mem::{ConstPtr, GuestUSize, MutPtr, SafeRead};
 use crate::Environment;
+
+#[derive(Default)]
+pub struct State {
+    local_arch_info: Option<ConstPtr<NXArchInfo>>,
+}
+
+#[repr(C, packed)]
+pub struct NXArchInfo {
+    name: ConstPtr<u8>,
+    cputype: i32,
+    cpusubtype: i32,
+    /// `NXByteOrder`
+    byteorder: u32,
+    description: ConstPtr<u8>,
+}
+unsafe impl SafeRead for NXArchInfo {}
+
+/// The CPU `hw.cputype` and `hw.cpusubtype` report: ARM, ARMv6.
+fn NXGetLocalArchInfo(env: &mut Environment) -> ConstPtr<NXArchInfo> {
+    if let Some(info) = env.libc_state.mach_o.local_arch_info {
+        return info;
+    }
+    let name = env.mem.alloc_and_write_cstr(b"armv6").cast_const();
+    let description = env.mem.alloc_and_write_cstr(b"arm v6").cast_const();
+    let info = env.mem.alloc_and_write(NXArchInfo {
+        name,
+        cputype: 12,   // CPU_TYPE_ARM
+        cpusubtype: 6, // CPU_SUBTYPE_ARM_V6
+        byteorder: 1,  // NX_LittleEndian
+        description,
+    });
+    let info = info.cast_const();
+    env.libc_state.mach_o.local_arch_info = Some(info);
+    info
+}
 
 fn _NSGetExecutablePath(env: &mut Environment, buf: MutPtr<u8>, buf_size: MutPtr<u32>) -> i32 {
     let binding = env.bundle.executable_path();
@@ -52,6 +87,7 @@ fn get_etext(env: &mut Environment) -> u32 {
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(_NSGetExecutablePath(_, _)),
+    export_c_func!(NXGetLocalArchInfo()),
     export_c_func!(get_end()),
     export_c_func!(get_etext()),
 ];
