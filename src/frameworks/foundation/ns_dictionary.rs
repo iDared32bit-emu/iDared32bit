@@ -23,10 +23,10 @@ use crate::frameworks::foundation::ns_keyed_archiver::{
     encode_object, get_value_to_encode_for_current_key,
 };
 use crate::fs::GuestPath;
-use crate::mem::{ConstPtr, MutPtr, Ptr, SafeRead};
+use crate::mem::{ConstPtr, ConstVoidPtr, MutPtr, Ptr, SafeRead};
 use crate::objc::{
-    autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain, Class,
-    ClassExports, HostObject, NSZonePtr, TrivialHostObject,
+    autorelease, block_invoke, id, msg, msg_class, msg_super, nil, objc_classes, release, retain,
+    Class, ClassExports, HostObject, NSZonePtr, TrivialHostObject,
 };
 use crate::{impl_HostObject_with_superclass, Environment};
 use std::collections::hash_map::Entry;
@@ -551,6 +551,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     let res: id = msg![env; keys copy];
     release(env, keys);
     autorelease(env, res)
+}
+- (())enumerateKeysAndObjectsUsingBlock:(ConstVoidPtr)block {
+    // void (^)(id key, id obj, BOOL *stop)
+    let invoke = block_invoke(env, block);
+    let stop: MutPtr<bool> = env.mem.alloc_and_write(false);
+    let keys: id = msg![env; this allKeys];
+    let count: NSUInteger = msg![env; keys count];
+    for i in 0..count {
+        let key: id = msg![env; keys objectAtIndex:i];
+        let object: id = msg![env; this objectForKey:key];
+        () = invoke.call_from_host(env, (block, key, object, stop));
+        if env.mem.read(stop) {
+            break;
+        }
+    }
+    env.mem.free(stop.cast());
 }
 - (id)allValues {
     let keys: id = msg![env; this allKeys];
