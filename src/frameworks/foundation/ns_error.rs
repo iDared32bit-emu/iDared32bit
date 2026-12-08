@@ -127,6 +127,7 @@ pub const CONSTANTS: ConstantExports = &[
         "_NSUnderlyingErrorKey",
         HostConstant::NSString(NSUnderlyingErrorKey),
     ),
+    ("_NSFilePathErrorKey", HostConstant::NSString("NSFilePath")),
     (
         "_NSCocoaErrorDomain",
         HostConstant::NSString(NSCocoaErrorDomain),
