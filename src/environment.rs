@@ -79,6 +79,9 @@ pub struct Thread {
     /// Address range of this thread's stack, used to check if addresses are in
     /// range while producing a stack trace.
     pub stack: Option<std::ops::RangeInclusive<u32>>,
+    /// The stack was given by the app (`pthread_attr_setstackaddr`), so it
+    /// isn't freed with the thread.
+    stack_from_app: bool,
     /// The guest stack pointer when each nested host-to-guest call began
     /// ([Environment::run_call]), innermost last.
     call_entry_sps: Vec<u32>,
@@ -739,6 +742,7 @@ impl Environment {
             guest_context: None,
             host_context: Some(main_thread_init_routine),
             stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=0u32.wrapping_sub(1)),
+            stack_from_app: false,
             framework_state: Default::default(),
             call_entry_sps: Vec::new(),
             unwound_regs: None,
@@ -889,6 +893,7 @@ impl Environment {
             guest_context: None,
             host_context: None,
             stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=0u32.wrapping_sub(1)),
+            stack_from_app: false,
             framework_state: Default::default(),
             call_entry_sps: Vec::new(),
             unwound_regs: None,
@@ -1169,14 +1174,19 @@ impl Environment {
 
     /// Create a new thread and return its ID. The `start_routine` and
     /// `user_data` arguments have the same meaning as the last two arguments to
-    /// `pthread_create`.
+    /// `pthread_create`. `stack_top` is the top of a stack the app gave, if
+    /// it gave one.
     pub fn new_thread(
         &mut self,
         start_routine: abi::GuestFunction,
         user_data: mem::MutVoidPtr,
         stack_size: GuestUSize,
+        stack_top: Option<GuestUSize>,
     ) -> ThreadId {
-        let stack_alloc = self.mem.alloc(stack_size);
+        let stack_alloc = match stack_top {
+            Some(top) => mem::Ptr::from_bits(top - stack_size),
+            None => self.mem.alloc(stack_size),
+        };
         let stack_high_addr = stack_alloc.to_bits() + stack_size;
         assert!(stack_high_addr.is_multiple_of(4));
 
@@ -1214,6 +1224,7 @@ impl Environment {
             guest_context: Some(Box::new(cpu::CpuContext::new())),
             host_context: Some(thread_routine),
             stack: Some(stack_alloc.to_bits()..=(stack_high_addr - 1)),
+            stack_from_app: stack_top.is_some(),
             framework_state: Default::default(),
             call_entry_sps: Vec::new(),
             unwound_regs: None,
@@ -1553,8 +1564,10 @@ impl Environment {
                 self = env;
                 let stack = self.threads[self.current_thread].stack.take().unwrap();
                 let stack: mem::MutVoidPtr = mem::Ptr::from_bits(*stack.start());
-                log_dbg!("Freeing thread {} stack {:?}", self.current_thread, stack);
-                self.mem.free(stack);
+                if !self.threads[self.current_thread].stack_from_app {
+                    log_dbg!("Freeing thread {} stack {:?}", self.current_thread, stack);
+                    self.mem.free(stack);
+                }
                 None
             } else {
                 Some(curr_host_context)

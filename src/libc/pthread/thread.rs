@@ -41,7 +41,9 @@ pub struct pthread_attr_t {
     stacksize: GuestUSize,
     policy: i32,
     schedparam: sched_param,
-    _unused: [u32; 5],
+    /// Top of a stack the app gave, or 0.
+    stackaddr: GuestUSize,
+    _unused: [u32; 4],
 }
 unsafe impl SafeRead for pthread_attr_t {}
 
@@ -58,7 +60,8 @@ const DEFAULT_ATTR: pthread_attr_t = pthread_attr_t {
     stacksize: mem::Mem::SECONDARY_THREAD_DEFAULT_STACK_SIZE,
     policy: 1, // SCHED_OTHER
     schedparam: sched_param { sched_priority: 0 },
-    _unused: [0; 5],
+    stackaddr: 0,
+    _unused: [0; 4],
 };
 
 /// Apple's `struct _opaque_pthread_t`: a magic number, the cleanup handler
@@ -146,6 +149,34 @@ pub fn pthread_attr_setdetachstate(
     let mut attr_copy = env.mem.read(attr);
     attr_copy.detachstate = detachstate;
     env.mem.write(attr, attr_copy);
+    0 // success
+}
+// Darwin's stack address is the stack's top (it grows down from there).
+fn pthread_attr_setstackaddr(
+    env: &mut Environment,
+    attr: MutPtr<pthread_attr_t>,
+    stackaddr: MutVoidPtr,
+) -> i32 {
+    if attr.is_null() || !stackaddr.to_bits().is_multiple_of(PAGE_SIZE) {
+        return EINVAL;
+    }
+    check_magic!(env, attr, MAGIC_ATTR);
+    let mut attr_copy = env.mem.read(attr);
+    attr_copy.stackaddr = stackaddr.to_bits();
+    env.mem.write(attr, attr_copy);
+    0 // success
+}
+fn pthread_attr_getstackaddr(
+    env: &mut Environment,
+    attr: MutPtr<pthread_attr_t>,
+    stackaddr: MutPtr<MutVoidPtr>,
+) -> i32 {
+    if attr.is_null() {
+        return EINVAL;
+    }
+    check_magic!(env, attr, MAGIC_ATTR);
+    let addr = env.mem.read(attr).stackaddr;
+    env.mem.write(stackaddr, Ptr::from_bits(addr));
     0 // success
 }
 fn pthread_attr_getstacksize(
@@ -241,6 +272,7 @@ fn pthread_attr_destroy(env: &mut Environment, attr: MutPtr<pthread_attr_t>) -> 
             stacksize: 0,
             policy: 0,
             schedparam: Default::default(),
+            stackaddr: 0,
             _unused: Default::default(),
         },
     );
@@ -261,7 +293,8 @@ pub fn pthread_create(
         DEFAULT_ATTR
     };
 
-    let thread_id = env.new_thread(start_routine, user_data, attr.stacksize);
+    let stack_top = (attr.stackaddr != 0).then_some(attr.stackaddr);
+    let thread_id = env.new_thread(start_routine, user_data, attr.stacksize, stack_top);
 
     let opaque = env.mem.alloc_and_write(OpaqueThread::new());
     env.mem.write(thread, opaque);
@@ -591,6 +624,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(pthread_attr_setdetachstate(_, _)),
     export_c_func!(pthread_attr_getstacksize(_, _)),
     export_c_func!(pthread_attr_setstacksize(_, _)),
+    export_c_func!(pthread_attr_setstackaddr(_, _)),
+    export_c_func!(pthread_attr_getstackaddr(_, _)),
     export_c_func!(pthread_attr_setinheritsched(_, _)),
     export_c_func!(pthread_attr_getschedpolicy(_, _)),
     export_c_func!(pthread_attr_setschedpolicy(_, _)),

@@ -96,6 +96,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         operation_queue_gf,
         this.cast(),
         crate::mem::Mem::SECONDARY_THREAD_DEFAULT_STACK_SIZE,
+        None,
     );
 }
 
