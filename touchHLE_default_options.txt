@@ -255,3 +255,6 @@ com.remedy.deathrally: --landscape-left
 
 # 3D Movie Calculator
 com.3dMovieCalc.3DMovieCalculator: --landscape-left
+
+# Flappy Bird
+com.dotgears.flap: --allow-opengl-es-2
