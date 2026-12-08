@@ -64,6 +64,8 @@ struct AudioQueueHostObject {
     /// Weak reference
     run_loop: CFRunLoopRef,
     volume: f32,
+    /// -1.0 (left) to 1.0 (right), applied to buffers as they're queued.
+    pan: f32,
     buffers: Vec<AudioQueueBufferRef>,
     /// There is also a queue of OpenAL buffers, which must be kept in sync:
     /// the nth item in this queue must also be the nth item in the OpenAL
@@ -142,6 +144,7 @@ pub type AudioQueueOutputCallback = GuestFunction;
 
 type AudioQueueParameterID = u32;
 pub const kAudioQueueParam_Volume: AudioQueueParameterID = 1;
+pub const kAudioQueueParam_Pan: AudioQueueParameterID = 13;
 
 type AudioQueueParameterValue = f32;
 
@@ -213,6 +216,7 @@ pub fn AudioQueueNewOutput(
         callback_user_data: in_user_data,
         run_loop: in_callback_run_loop,
         volume: 1.0,
+        pan: 0.0,
         buffers: Vec::new(),
         buffer_queue: VecDeque::new(),
         is_running: AudioQueueIsRunning::Stopped,
@@ -261,12 +265,15 @@ pub fn AudioQueueGetParameter(
 ) -> OSStatus {
     return_if_null!(in_aq);
 
-    assert!(in_param_id == kAudioQueueParam_Volume); // others unimplemented
-
     let state = State::get(&mut env.framework_state);
     let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
 
-    env.mem.write(out_value, host_object.volume);
+    let value = match in_param_id {
+        kAudioQueueParam_Volume => host_object.volume,
+        kAudioQueueParam_Pan => host_object.pan,
+        _ => unimplemented!("AudioQueueGetParameter {}", in_param_id),
+    };
+    env.mem.write(out_value, value);
 
     0 // success
 }
@@ -279,10 +286,15 @@ pub fn AudioQueueSetParameter(
 ) -> OSStatus {
     return_if_null!(in_aq);
 
-    assert!(in_param_id == kAudioQueueParam_Volume); // others unimplemented
-
     let state = State::get(&mut env.framework_state);
     let host_object = state.audio_queues.get_mut(&in_aq).unwrap();
+
+    if in_param_id == kAudioQueueParam_Pan {
+        // Buffers already handed to OpenAL keep their old pan.
+        host_object.pan = in_value.clamp(-1.0, 1.0);
+        return 0; // success
+    }
+    assert!(in_param_id == kAudioQueueParam_Volume); // others unimplemented
 
     host_object.volume = in_value;
     log_dbg!(
@@ -897,6 +909,7 @@ fn prime_audio_queue(env: &mut Environment, in_aq: AudioQueueRef) -> Result<u32,
                 }
             }
         };
+        let (al_format, data) = apply_pan(al_format, data, host_object.pan);
         unsafe {
             context.BufferData(
                 next_al_buffer,
@@ -989,6 +1002,38 @@ fn decode_app_packets(
         al::AL_FORMAT_STEREO16
     };
     (al_format, sample_rate as ALsizei, pcm)
+}
+
+/// Pans PCM data by turning it into 16-bit stereo with each side's gain
+/// lowered by how far the pan is towards the other side.
+fn apply_pan(al_format: ALenum, data: Vec<u8>, pan: f32) -> (ALenum, Vec<u8>) {
+    if pan == 0.0 {
+        return (al_format, data);
+    }
+    let samples: Vec<i16> = match al_format {
+        al::AL_FORMAT_MONO8 | al::AL_FORMAT_STEREO8 => {
+            data.iter().map(|&b| (i16::from(b) - 128) << 8).collect()
+        }
+        _ => data
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&c| i16::from_le_bytes(c))
+            .collect(),
+    };
+    let stereo = matches!(al_format, al::AL_FORMAT_STEREO8 | al::AL_FORMAT_STEREO16);
+    let (left_gain, right_gain) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
+    let mut out = Vec::with_capacity(samples.len() * if stereo { 2 } else { 4 });
+    let mut push = |left: i16, right: i16| {
+        out.extend(((f32::from(left) * left_gain) as i16).to_le_bytes());
+        out.extend(((f32::from(right) * right_gain) as i16).to_le_bytes());
+    };
+    if stereo {
+        samples.as_chunks().0.iter().for_each(|&[l, r]| push(l, r));
+    } else {
+        samples.iter().for_each(|&s| push(s, s));
+    }
+    (al::AL_FORMAT_STEREO16, out)
 }
 
 /// The number of frames in an OpenAL buffer.
