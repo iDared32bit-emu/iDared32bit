@@ -47,6 +47,9 @@ pub const LANG_ID_TO_LANG_PROJ: &[(&str, &[&str])] = &[
 #[derive(Default)]
 pub struct State {
     main_bundle: Option<id>,
+    /// Bundles made by `bundleWithPath:`, by standardized path. As on iOS,
+    /// they live for good, and the same path gives the same bundle.
+    bundles: HashMap<String, id>,
     localization_tables: HashMap<id, id>, // NSString* to NSDictionary*
 }
 
@@ -111,6 +114,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     if msg![env; standardized isEqualToString:main_path] {
         return main_bundle;
     }
+    let path_key = ns_string::to_rust_string(env, standardized).to_string();
+    if let Some(&bundle) = env.framework_state.foundation.ns_bundle.bundles.get(&path_key) {
+        return bundle;
+    }
     // TODO: executablePath and executableURL are the main bundle's.
     let bundle_path: id = msg![env; standardized copy];
     let host_object = NSBundleHostObject {
@@ -129,7 +136,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         retain(env, identifier);
         env.objc.borrow_mut::<NSBundleHostObject>(bundle).bundle_identifier = identifier;
     }
-    autorelease(env, bundle)
+    // Owned by the cache.
+    env.framework_state.foundation.ns_bundle.bundles.insert(path_key, bundle);
+    bundle
 }
 
 + (id)pathForResource:(id)name // NSString*
