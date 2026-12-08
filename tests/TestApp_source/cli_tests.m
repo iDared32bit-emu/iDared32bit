@@ -5493,6 +5493,22 @@ int test_mktime_range() {
   return 0;
 }
 
+int test_mktime_normalizes() {
+  struct tm date = {0};
+  date.tm_year = 2026 - 1900;
+  date.tm_mday = 32; // January 32nd is February 1st, a Sunday.
+  date.tm_hour = 12;
+  time_t t = mktime(&date);
+  if (t == -1)
+    return -1;
+  if (date.tm_mon != 1 || date.tm_mday != 1 || date.tm_wday != 0 ||
+      date.tm_yday != 31)
+    return -2;
+  if (date.tm_gmtoff != localtime(&t)->tm_gmtoff)
+    return -3;
+  return 0;
+}
+
 int test_sbrk() {
   char *start = sbrk(0);
   if (start == (char *)-1)
@@ -11083,6 +11099,7 @@ struct {
     FUNC_DEF(test_sbrk),
     FUNC_DEF(test_CFAbsoluteTimeGetGregorianDate),
     FUNC_DEF(test_mktime_range),
+    FUNC_DEF(test_mktime_normalizes),
     FUNC_DEF(test_chmod_rmdir),
     FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_NSDate_descriptionWithCalendarFormat),

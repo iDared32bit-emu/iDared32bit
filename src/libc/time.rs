@@ -477,14 +477,18 @@ fn gmtime(env: &mut Environment, timestamp: ConstPtr<time_t>) -> MutPtr<tm> {
 
 fn localtime_r(env: &mut Environment, timestamp: ConstPtr<time_t>, res: MutPtr<tm>) -> MutPtr<tm> {
     let timestamp = env.mem.read(timestamp);
+    let calendar_date = local_calendar_date(env, timestamp);
+    env.mem.write(res, calendar_date);
+    res
+}
+fn local_calendar_date(env: &mut Environment, timestamp: time_t) -> tm {
     let (offset, is_dst, name) = host_local_time(timestamp.into());
     let local = i64::from(timestamp) + i64::from(offset);
     let mut calendar_date = timestamp_to_calendar_date(local);
     calendar_date.tm_isdst = is_dst.into();
     calendar_date.tm_gmtoff = offset;
     calendar_date.tm_zone = zone_name(env, name);
-    env.mem.write(res, calendar_date);
-    res
+    calendar_date
 }
 /// C's fixed format, e.g. "Thu Nov 26 16:53:00 2026\n".
 fn asctime(env: &mut Environment, time: ConstPtr<tm>) -> MutPtr<u8> {
@@ -550,6 +554,11 @@ fn mktime(env: &mut Environment, tm: MutPtr<tm>) -> time_t {
         set_errno(env, EOVERFLOW);
         -1
     });
+    // Normalized, with the weekday, day of the year and offset filled in.
+    if res != -1 {
+        let calendar_date = local_calendar_date(env, res);
+        env.mem.write(tm, calendar_date);
+    }
     log_dbg!("mktime({:?}) => {}", tm_value, res);
     res
 }
