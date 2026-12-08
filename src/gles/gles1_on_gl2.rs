@@ -439,6 +439,8 @@ pub struct GLES1OnGL2State {
     point_size_array_enabled: bool,
     point_size_array: PointSizeArray,
     matrix_palette: matrix_palette::MatrixPalette,
+    /// Shaders' GLSL ES source as the app gave it, for glGetShaderSource().
+    shader_sources: HashMap<GLuint, String>,
 }
 
 pub struct GLES1OnGL2Context {
@@ -467,6 +469,7 @@ impl GLESContext for GLES1OnGL2Context {
                     buffer_binding: 0,
                 },
                 matrix_palette: Default::default(),
+                shader_sources: HashMap::new(),
             },
             is_loaded: false,
         })
@@ -2621,9 +2624,14 @@ impl GLES for GLES1OnGL2<'_> {
 
     super::gles_generic::es2_passthrough!(gl21);
     unsafe fn ShaderSource(&mut self, shader: GLuint, source: &str) {
+        self.state.shader_sources.insert(shader, source.to_string());
         let source = glsl_es_to_glsl_120(source);
         let len = source.len() as GLint;
         gl21::ShaderSource(shader, 1, &(source.as_ptr() as *const _), &len)
+    }
+    unsafe fn GetShaderSource(&mut self, shader: GLuint) -> String {
+        let source = self.state.shader_sources.get(&shader);
+        source.cloned().unwrap_or_default()
     }
 }
 

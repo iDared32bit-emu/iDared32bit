@@ -486,7 +486,42 @@ pub trait GLES {
     unsafe fn GetUniformLocation(&mut self, program: GLuint, name: *const GLchar) -> GLint;
     unsafe fn Uniform1i(&mut self, location: GLint, v0: GLint);
     unsafe fn Uniform1fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn Uniform2fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn Uniform3fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
     unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn UniformMatrix3fv(
+        &mut self,
+        location: GLint,
+        count: GLsizei,
+        transpose: GLboolean,
+        value: *const GLfloat,
+    );
+    unsafe fn GetShaderSource(&mut self, shader: GLuint) -> String;
+    /// Gives the size, type and name.
+    unsafe fn GetActiveAttrib(&mut self, program: GLuint, index: GLuint)
+        -> (GLint, GLenum, String);
+    /// Gives the size, type and name.
+    unsafe fn GetActiveUniform(
+        &mut self,
+        program: GLuint,
+        index: GLuint,
+    ) -> (GLint, GLenum, String);
+    unsafe fn BlendFuncSeparate(
+        &mut self,
+        src_rgb: GLenum,
+        dst_rgb: GLenum,
+        src_alpha: GLenum,
+        dst_alpha: GLenum,
+    );
+    unsafe fn BlendEquationSeparate(&mut self, mode_rgb: GLenum, mode_alpha: GLenum);
+    unsafe fn StencilFuncSeparate(&mut self, face: GLenum, func: GLenum, ref_: GLint, mask: GLuint);
+    unsafe fn StencilOpSeparate(
+        &mut self,
+        face: GLenum,
+        sfail: GLenum,
+        dpfail: GLenum,
+        dppass: GLenum,
+    );
     unsafe fn BindAttribLocation(&mut self, program: GLuint, index: GLuint, name: *const GLchar);
     unsafe fn BlendColor(
         &mut self,
@@ -516,8 +551,8 @@ pub trait GLES {
 }
 
 /// The OpenGL ES 2.0 methods of [GLES] that are passed through as they are,
-/// for an implementation whose bindings are `$gl`. `ShaderSource` is left to
-/// the implementation.
+/// for an implementation whose bindings are `$gl`. `ShaderSource` and
+/// `GetShaderSource` are left to the implementation.
 macro_rules! es2_passthrough {
     ($gl:ident) => {
         unsafe fn CreateShader(&mut self, type_: GLenum) -> GLuint {
@@ -579,8 +614,77 @@ macro_rules! es2_passthrough {
         unsafe fn Uniform1fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
             $gl::Uniform1fv(location, count, value)
         }
+        unsafe fn Uniform2fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
+            $gl::Uniform2fv(location, count, value)
+        }
+        unsafe fn Uniform3fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
+            $gl::Uniform3fv(location, count, value)
+        }
         unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
             $gl::Uniform4fv(location, count, value)
+        }
+        unsafe fn UniformMatrix3fv(
+            &mut self,
+            location: GLint,
+            count: GLsizei,
+            transpose: GLboolean,
+            value: *const GLfloat,
+        ) {
+            $gl::UniformMatrix3fv(location, count, transpose, value)
+        }
+        unsafe fn GetActiveAttrib(
+            &mut self,
+            program: GLuint,
+            index: GLuint,
+        ) -> (GLint, GLenum, String) {
+            let mut buf = vec![0u8; 256];
+            let (mut len, mut size, mut type_) = (0, 0, 0);
+            let ptr = buf.as_mut_ptr() as *mut _;
+            $gl::GetActiveAttrib(program, index, 256, &mut len, &mut size, &mut type_, ptr);
+            buf.truncate(len.max(0) as usize);
+            (size, type_, String::from_utf8_lossy(&buf).into_owned())
+        }
+        unsafe fn GetActiveUniform(
+            &mut self,
+            program: GLuint,
+            index: GLuint,
+        ) -> (GLint, GLenum, String) {
+            let mut buf = vec![0u8; 256];
+            let (mut len, mut size, mut type_) = (0, 0, 0);
+            let ptr = buf.as_mut_ptr() as *mut _;
+            $gl::GetActiveUniform(program, index, 256, &mut len, &mut size, &mut type_, ptr);
+            buf.truncate(len.max(0) as usize);
+            (size, type_, String::from_utf8_lossy(&buf).into_owned())
+        }
+        unsafe fn BlendFuncSeparate(
+            &mut self,
+            src_rgb: GLenum,
+            dst_rgb: GLenum,
+            src_alpha: GLenum,
+            dst_alpha: GLenum,
+        ) {
+            $gl::BlendFuncSeparate(src_rgb, dst_rgb, src_alpha, dst_alpha)
+        }
+        unsafe fn BlendEquationSeparate(&mut self, mode_rgb: GLenum, mode_alpha: GLenum) {
+            $gl::BlendEquationSeparate(mode_rgb, mode_alpha)
+        }
+        unsafe fn StencilFuncSeparate(
+            &mut self,
+            face: GLenum,
+            func: GLenum,
+            ref_: GLint,
+            mask: GLuint,
+        ) {
+            $gl::StencilFuncSeparate(face, func, ref_, mask)
+        }
+        unsafe fn StencilOpSeparate(
+            &mut self,
+            face: GLenum,
+            sfail: GLenum,
+            dpfail: GLenum,
+            dppass: GLenum,
+        ) {
+            $gl::StencilOpSeparate(face, sfail, dpfail, dppass)
         }
         unsafe fn BindAttribLocation(
             &mut self,

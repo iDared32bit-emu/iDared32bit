@@ -935,4 +935,13 @@ impl GLES for GLES1Native<'_> {
         let len = source.len() as GLint;
         gles20::ShaderSource(shader, 1, &(source.as_ptr() as *const _), &len)
     }
+    unsafe fn GetShaderSource(&mut self, shader: GLuint) -> String {
+        let mut size = 0;
+        gles20::GetShaderiv(shader, gles20::SHADER_SOURCE_LENGTH, &mut size);
+        let mut buf = vec![0u8; size.max(1) as usize];
+        let mut len = 0;
+        gles20::GetShaderSource(shader, size.max(1), &mut len, buf.as_mut_ptr() as *mut _);
+        buf.truncate(len.max(0) as usize);
+        String::from_utf8_lossy(&buf).into_owned()
+    }
 }

@@ -1919,6 +1919,18 @@ fn glUniform1fv(env: &mut Environment, location: GLint, count: GLsizei, value: C
         gles.Uniform1fv(location, count, value)
     })
 }
+fn glUniform2fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 2) as GuestUSize);
+        gles.Uniform2fv(location, count, value)
+    })
+}
+fn glUniform3fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 3) as GuestUSize);
+        gles.Uniform3fv(location, count, value)
+    })
+}
 fn glUniform4fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let value = mem.ptr_at(value, (count.max(0) * 4) as GuestUSize);
@@ -1929,6 +1941,44 @@ fn glBindAttribLocation(env: &mut Environment, program: GLuint, index: GLuint, n
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let name = mem.ptr_at(name, mem.cstr_at(name).len() as GuestUSize + 1);
         gles.BindAttribLocation(program, index, name as *const _)
+    })
+}
+fn glBlendFuncSeparate(
+    env: &mut Environment,
+    src_rgb: GLenum,
+    dst_rgb: GLenum,
+    src_alpha: GLenum,
+    dst_alpha: GLenum,
+) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.BlendFuncSeparate(src_rgb, dst_rgb, src_alpha, dst_alpha)
+    })
+}
+fn glBlendEquationSeparate(env: &mut Environment, mode_rgb: GLenum, mode_alpha: GLenum) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.BlendEquationSeparate(mode_rgb, mode_alpha)
+    })
+}
+fn glStencilFuncSeparate(
+    env: &mut Environment,
+    face: GLenum,
+    func: GLenum,
+    ref_: GLint,
+    mask: GLuint,
+) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.StencilFuncSeparate(face, func, ref_, mask)
+    })
+}
+fn glStencilOpSeparate(
+    env: &mut Environment,
+    face: GLenum,
+    sfail: GLenum,
+    dpfail: GLenum,
+    dppass: GLenum,
+) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.StencilOpSeparate(face, sfail, dpfail, dppass)
     })
 }
 fn glBlendColor(env: &mut Environment, r: GLclampf, g: GLclampf, b: GLclampf, a: GLclampf) {
@@ -1980,6 +2030,77 @@ fn glGetProgramInfoLog(
 ) {
     let log = with_ctx_and_mem(env, |gles, _mem| unsafe { gles.GetProgramInfoLog(program) });
     write_info_log(env, &log, size, len, out);
+}
+fn glGetShaderSource(
+    env: &mut Environment,
+    shader: GLuint,
+    size: GLsizei,
+    len: MutPtr<GLsizei>,
+    out: MutPtr<u8>,
+) {
+    let source = with_ctx_and_mem(env, |gles, _mem| unsafe { gles.GetShaderSource(shader) });
+    write_info_log(env, &source, size, len, out);
+}
+/// `glGetActiveAttrib` and `glGetActiveUniform`, from what `get` gives.
+#[allow(clippy::too_many_arguments)]
+fn get_active(
+    env: &mut Environment,
+    get: fn(&mut dyn GLES, GLuint, GLuint) -> (GLint, GLenum, String),
+    program: GLuint,
+    index: GLuint,
+    buf_size: GLsizei,
+    len: MutPtr<GLsizei>,
+    size: MutPtr<GLint>,
+    type_: MutPtr<GLenum>,
+    name: MutPtr<u8>,
+) {
+    let (s, t, n) = with_ctx_and_mem(env, |gles, _mem| get(gles, program, index));
+    if t == 0 {
+        return; // An error, e.g. GL_INVALID_VALUE: outputs are left alone.
+    }
+    env.mem.write(size, s);
+    env.mem.write(type_, t);
+    write_info_log(env, &n, buf_size, len, name);
+}
+#[allow(clippy::too_many_arguments)]
+fn glGetActiveAttrib(
+    env: &mut Environment,
+    program: GLuint,
+    index: GLuint,
+    buf_size: GLsizei,
+    len: MutPtr<GLsizei>,
+    size: MutPtr<GLint>,
+    type_: MutPtr<GLenum>,
+    name: MutPtr<u8>,
+) {
+    let get = |gles: &mut dyn GLES, p, i| unsafe { gles.GetActiveAttrib(p, i) };
+    get_active(env, get, program, index, buf_size, len, size, type_, name)
+}
+#[allow(clippy::too_many_arguments)]
+fn glGetActiveUniform(
+    env: &mut Environment,
+    program: GLuint,
+    index: GLuint,
+    buf_size: GLsizei,
+    len: MutPtr<GLsizei>,
+    size: MutPtr<GLint>,
+    type_: MutPtr<GLenum>,
+    name: MutPtr<u8>,
+) {
+    let get = |gles: &mut dyn GLES, p, i| unsafe { gles.GetActiveUniform(p, i) };
+    get_active(env, get, program, index, buf_size, len, size, type_, name)
+}
+fn glUniformMatrix3fv(
+    env: &mut Environment,
+    location: GLint,
+    count: GLsizei,
+    transpose: GLboolean,
+    value: ConstPtr<GLfloat>,
+) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 9) as GuestUSize);
+        gles.UniformMatrix3fv(location, count, transpose, value)
+    })
 }
 fn glUniformMatrix4fv(
     env: &mut Environment,
@@ -2379,13 +2500,23 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glGetUniformLocation(_, _)),
     export_c_func!(glUniform1i(_, _)),
     export_c_func!(glUniform1fv(_, _, _)),
+    export_c_func!(glUniform2fv(_, _, _)),
+    export_c_func!(glUniform3fv(_, _, _)),
     export_c_func!(glUniform4fv(_, _, _)),
     export_c_func!(glBindAttribLocation(_, _, _)),
     export_c_func!(glBlendColor(_, _, _, _)),
+    export_c_func!(glBlendFuncSeparate(_, _, _, _)),
+    export_c_func!(glBlendEquationSeparate(_, _)),
+    export_c_func!(glStencilFuncSeparate(_, _, _, _)),
+    export_c_func!(glStencilOpSeparate(_, _, _, _)),
     export_c_func!(glGetShaderiv(_, _, _)),
     export_c_func!(glGetProgramiv(_, _, _)),
     export_c_func!(glGetShaderInfoLog(_, _, _, _)),
     export_c_func!(glGetProgramInfoLog(_, _, _, _)),
+    export_c_func!(glGetShaderSource(_, _, _, _)),
+    export_c_func!(glGetActiveAttrib(_, _, _, _, _, _, _)),
+    export_c_func!(glGetActiveUniform(_, _, _, _, _, _, _)),
+    export_c_func!(glUniformMatrix3fv(_, _, _, _)),
     export_c_func!(glUniformMatrix4fv(_, _, _, _)),
     export_c_func!(glEnableVertexAttribArray(_)),
     export_c_func!(glDisableVertexAttribArray(_)),
