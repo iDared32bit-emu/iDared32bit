@@ -1140,9 +1140,9 @@ fn CGContextStrokeLineSegments(
     CGContextStrokePath(env, context);
 }
 
-type CGGradientDrawingOptions = u32;
+pub type CGGradientDrawingOptions = u32;
 
-fn CGContextDrawLinearGradient(
+pub fn CGContextDrawLinearGradient(
     env: &mut Environment,
     context: CGContextRef,
     gradient: CGGradientRef,

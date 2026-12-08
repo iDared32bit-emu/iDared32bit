@@ -46,7 +46,7 @@ fn CGGradientCreateWithColorComponents(
     // Gray otherwise, which the context only supports alongside RGB.
     let rgb = CGColorSpaceGetModel(env, space) == kCGColorSpaceModelRGB;
     let per_color = if rgb { 4 } else { 2 };
-    let mut stops: Vec<(CGFloat, Rgba)> = (0..count)
+    let stops: Vec<(CGFloat, Rgba)> = (0..count)
         .map(|i| {
             let c = |j| env.mem.read(components + i * per_color + j);
             let color = if rgb {
@@ -64,6 +64,11 @@ fn CGGradientCreateWithColorComponents(
             (location, color)
         })
         .collect();
+    create(env, stops)
+}
+
+/// Makes a gradient from (location, straight RGBA color) stops.
+pub fn create(env: &mut Environment, mut stops: Vec<(CGFloat, Rgba)>) -> CGGradientRef {
     stops.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     let class = env
@@ -83,7 +88,7 @@ fn CGGradientRetain(env: &mut Environment, gradient: CGGradientRef) -> CGGradien
         gradient
     }
 }
-fn CGGradientRelease(env: &mut Environment, gradient: CGGradientRef) {
+pub fn CGGradientRelease(env: &mut Environment, gradient: CGGradientRef) {
     if !gradient.is_null() {
         CFRelease(env, gradient);
     }

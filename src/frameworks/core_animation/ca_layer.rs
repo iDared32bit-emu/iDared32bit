@@ -76,6 +76,8 @@ pub(super) struct CALayerHostObject {
     pub(super) contents_rect: CGRect,
     /// For CAEAGLLayer only
     pub(super) drawable_properties: id,
+    /// For CAGradientLayer only
+    pub(super) gradient: Option<super::ca_gradient_layer::Gradient>,
     /// For CAEAGLLayer only (internal state for compositor)
     pub(super) presented_pixels: Option<(Vec<u8>, u32, u32)>,
     /// Internal, only exposed when calling `drawLayer:inContext:`
@@ -389,6 +391,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             size: CGSize { width: 1.0, height: 1.0 }
         },
         drawable_properties: nil,
+        gradient: None,
         presented_pixels: None,
         cg_context: None,
         gles_texture: None,
@@ -868,7 +871,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Without a delegate that draws, only a subclass's drawInContext: does.
     let class = ObjC::read_isa(this, &env.mem);
     let sel = env.objc.lookup_selector("drawInContext:").unwrap();
-    let overridden = matches!(env.objc.get_class_method(class, sel).imp, IMP::Guest(_));
+    let overridden = matches!(env.objc.get_class_method(class, sel).imp, IMP::Guest(_))
+        || env.objc.borrow::<CALayerHostObject>(this).gradient.is_some();
     if !overridden && !delegate_has(env, "drawLayer:inContext:") {
         return;
     }
