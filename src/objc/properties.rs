@@ -206,6 +206,44 @@ pub(super) fn objc_setProperty(
     }
 }
 
+// The fixed-argument setters newer compilers use (iOS 6+).
+pub(super) fn objc_setProperty_nonatomic(
+    env: &mut Environment,
+    this: id,
+    cmd: SEL,
+    value: id,
+    offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, false, 0);
+}
+pub(super) fn objc_setProperty_nonatomic_copy(
+    env: &mut Environment,
+    this: id,
+    cmd: SEL,
+    value: id,
+    offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, false, 1);
+}
+pub(super) fn objc_setProperty_atomic(
+    env: &mut Environment,
+    this: id,
+    cmd: SEL,
+    value: id,
+    offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, true, 0);
+}
+pub(super) fn objc_setProperty_atomic_copy(
+    env: &mut Environment,
+    this: id,
+    cmd: SEL,
+    value: id,
+    offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, true, 1);
+}
+
 // note: https://opensource.apple.com/source/objc4/objc4-723/runtime/objc-accessors.mm.auto.html
 //       says that hasStrong is unused.
 pub(super) fn objc_copyStruct(
