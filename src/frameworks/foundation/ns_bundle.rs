@@ -229,13 +229,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)resourcePath {
     // This seems to be the same as the bundle path. The iPhone OS bundle
-    // structure is a lot flatter than the macOS one.
-    msg![env; this bundlePath]
+    // structure is a lot flatter than the macOS one, but bundles laid out
+    // like macOS ones (Contents/Resources) work too.
+    let bundle_path: id = msg![env; this bundlePath];
+    let resources = format!("{}/Contents/Resources", to_rust_string(env, bundle_path));
+    if env.fs.is_dir(GuestPath::new(&resources)) {
+        let resources = from_rust_string(env, resources);
+        return autorelease(env, resources);
+    }
+    bundle_path
 }
 - (id)resourceURL {
-    // This seems to be the same as the bundle path. The iPhone OS bundle
-    // structure is a lot flatter than the macOS one.
-    msg![env; this bundleURL]
+    let bundle_path: id = msg![env; this bundlePath];
+    let resource_path: id = msg![env; this resourcePath];
+    if resource_path == bundle_path {
+        return msg![env; this bundleURL];
+    }
+    msg_class![env; NSURL fileURLWithPath:resource_path]
 }
 
 - (id)executablePath {
