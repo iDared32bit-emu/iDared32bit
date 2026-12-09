@@ -7791,6 +7791,23 @@ int test_CFURLCreateAbsoluteURLWithBytes() {
   return res;
 }
 
+int test_CFBundle_info_keys() {
+  CFBundleRef bundle = CFBundleGetMainBundle();
+  CFStringRef name =
+      CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey);
+  CFStringRef ident =
+      CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleIdentifierKey);
+  if (name == NULL ||
+      ![(id)name isEqualToString:[NSString stringWithUTF8String:"TestApp"]])
+    return -1;
+  if (ident == NULL ||
+      ![(id)ident
+          isEqualToString:[NSString
+                              stringWithUTF8String:"com.yourcompany.TestApp"]])
+    return -2;
+  return 0;
+}
+
 int test_CFBundleCopyResourceURLsOfType() {
 #ifdef DEFINE_ME_WHEN_BUILDING_ON_MACOS
   const char *app = path_test_app();
@@ -11234,6 +11251,7 @@ struct {
     FUNC_DEF(test_CFNumberCompare_extended),
     FUNC_DEF(test_memset_pattern),
     FUNC_DEF(test_CGGeometry),
+    FUNC_DEF(test_CFBundle_info_keys),
     FUNC_DEF(test_CFBundleCopyResourceURLsOfType),
     FUNC_DEF(test_CFURLHasDirectoryPath),
     FUNC_DEF(test_CGImage_JPEG),
