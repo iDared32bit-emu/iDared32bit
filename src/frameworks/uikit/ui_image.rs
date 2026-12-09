@@ -25,12 +25,12 @@ use crate::objc::{
 use crate::Environment;
 use std::collections::HashMap;
 
-const CACHE_SIZE: usize = 60;
-
 #[derive(Default)]
 pub struct State {
     /// Cache of images for `[UIImage imageNamed:]` method.
-    /// Images are explicitly retained.
+    /// Images are explicitly retained, and kept, as on iPhone OS until a
+    /// memory warning (which we never send): games keep their CGImages.
+    /// TODO: free them on memory warnings, if those are ever sent.
     cached_images: HashMap<String, id>,
 }
 impl State {
@@ -109,14 +109,6 @@ pub const CLASSES: ClassExports = objc_classes! {
     if path == nil {
         log!("Warning: [UIImage imageNamed:{:?}] => nil", name_str);
         return nil;
-    }
-    // TODO: find a better eviction policy
-    if State::get(env).cached_images.len() > CACHE_SIZE {
-        let cache = std::mem::take(&mut State::get_mut(env).cached_images);
-        log_dbg!("Evicting {} images from UIImage cache.", cache.len());
-        for (_, img) in cache {
-            release(env, img);
-        }
     }
     if !State::get(env).cached_images.contains_key(&name_str) {
         let img = msg![env; this imageWithContentsOfFile:path];
