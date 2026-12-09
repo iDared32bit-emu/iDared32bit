@@ -40,6 +40,8 @@ impl State {
 
 pub struct ExtAudioFileHostObject {
     guest_audio_file: AudioFileID,
+    /// False for a wrapped file, which its caller closes.
+    owns_audio_file: bool,
     client_data_format: Option<AudioStreamBasicDescription>,
     current_bytes_read: i64,
 }
@@ -91,18 +93,45 @@ fn ExtAudioFileOpenURL(
 
     let host_object = ExtAudioFileHostObject {
         guest_audio_file,
+        owns_audio_file: true,
         client_data_format: None,
         current_bytes_read: 0,
     };
+    new_ext_audio_file(env, host_object, out_ext_audio_file);
 
+    0 // success
+}
+
+fn ExtAudioFileWrapAudioFileID(
+    env: &mut Environment,
+    in_file_id: AudioFileID,
+    in_for_writing: bool,
+    out_ext_audio_file: MutPtr<ExtAudioFileRef>,
+) -> OSStatus {
+    return_if_null!(in_file_id);
+    // TODO: writing
+    assert!(!in_for_writing, "ExtAudioFile writing is unimplemented");
+    let host_object = ExtAudioFileHostObject {
+        guest_audio_file: in_file_id,
+        owns_audio_file: false,
+        client_data_format: None,
+        current_bytes_read: 0,
+    };
+    new_ext_audio_file(env, host_object, out_ext_audio_file);
+    0 // success
+}
+
+fn new_ext_audio_file(
+    env: &mut Environment,
+    host_object: ExtAudioFileHostObject,
+    out_ext_audio_file: MutPtr<ExtAudioFileRef>,
+) {
     let guest_extended_audio_file = env.mem.alloc_and_write(OpaqueExtAudioFile { _filler: 0 });
     State::get(&mut env.framework_state)
         .extended_audio_files
         .insert(guest_extended_audio_file, host_object);
 
     env.mem.write(out_ext_audio_file, guest_extended_audio_file);
-
-    0 // success
 }
 
 fn ExtAudioFileGetProperty(
@@ -423,8 +452,10 @@ fn ExtAudioFileDispose(env: &mut Environment, in_ext_audio_file: ExtAudioFileRef
         .get(&in_ext_audio_file)
         .unwrap();
 
-    let res = AudioFileClose(env, host_object.guest_audio_file);
-    assert_eq!(res, 0); // success
+    if host_object.owns_audio_file {
+        let res = AudioFileClose(env, host_object.guest_audio_file);
+        assert_eq!(res, 0); // success
+    }
 
     let _host_object = env
         .framework_state
@@ -498,6 +529,7 @@ fn convert_samples(
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(ExtAudioFileOpenURL(_, _)),
+    export_c_func!(ExtAudioFileWrapAudioFileID(_, _, _)),
     export_c_func!(ExtAudioFileGetProperty(_, _, _, _)),
     export_c_func!(ExtAudioFileSetProperty(_, _, _, _)),
     export_c_func!(ExtAudioFileRead(_, _, _)),
