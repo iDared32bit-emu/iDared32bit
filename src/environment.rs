@@ -2006,8 +2006,13 @@ impl Environment {
             // Try to find a new thread to execute, starting with the thread
             // following the one currently executing.
             let mut next_awakening: Option<Instant> = None;
-            for i in 0..self.threads.len() {
-                let thread_id = (self.current_thread + 1 + i) % self.threads.len();
+            // While quitting, the main thread goes first when it can run, as
+            // its higher priority on iPhone OS lets it finish
+            // applicationWillTerminate: before the app's threads go on.
+            let main_first = self.quit_deadline.map(|_| 0);
+            let (current, count) = (self.current_thread, self.threads.len());
+            let others = (0..count).map(|i| (current + 1 + i) % count);
+            for thread_id in main_first.into_iter().chain(others) {
                 let candidate = &mut self.threads[thread_id];
 
                 if !candidate.is_running() {
