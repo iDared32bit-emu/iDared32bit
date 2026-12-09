@@ -11,6 +11,8 @@ use crate::Environment;
 use std::collections::HashMap;
 
 const RTLD_DEFAULT: MutVoidPtr = Ptr::from_bits(-2 as _);
+/// Only the main executable (Darwin's own, iPhone OS 3.0+).
+const RTLD_MAIN_ONLY: MutVoidPtr = Ptr::from_bits(-5 as _);
 
 #[derive(Default)]
 pub struct State {
@@ -52,11 +54,23 @@ fn dlopen(env: &mut Environment, path: ConstPtr<u8>, _mode: i32) -> MutVoidPtr {
 }
 
 fn dlsym(env: &mut Environment, handle: MutVoidPtr, symbol: ConstPtr<u8>) -> MutVoidPtr {
+    // For some reason, the symbols passed to dlsym() don't have the leading _.
+    let symbol_str = format!("_{}", env.mem.cstr_at_utf8(symbol).unwrap());
+    if handle == RTLD_MAIN_ONLY {
+        if let Some(&addr) = env.bins[0].exported_symbols.get(&symbol_str) {
+            return Ptr::from_bits(addr);
+        }
+        log!(
+            "dlsym(RTLD_MAIN_ONLY): no symbol {}, returning NULL",
+            symbol_str
+        );
+        env.libc_state.dlfcn.error = Some(format!("dlsym: symbol not found: {symbol_str}"));
+        return Ptr::null();
+    }
     assert!(
         handle == RTLD_DEFAULT || is_known_library(env.mem.cstr_at_utf8(handle.cast()).unwrap())
     );
-    // For some reason, the symbols passed to dlsym() don't have the leading _.
-    let symbol = format!("_{}", env.mem.cstr_at_utf8(symbol).unwrap());
+    let symbol = symbol_str;
     // RTLD_DEFAULT searches the app's own binaries first, as on iOS. A
     // handle is one of our system libraries, so only finds those: games look
     // up the system's version of a function they also define themselves.

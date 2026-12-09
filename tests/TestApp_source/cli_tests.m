@@ -16,6 +16,7 @@
 #include <CoreFoundation/CFURL.h>
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <fenv.h>
@@ -2558,6 +2559,18 @@ int test_gethostbyname() {
   }
   h_errno = 0;
   if (gethostbyname("example.invalid") != NULL || h_errno != HOST_NOT_FOUND) {
+    return -2;
+  }
+  return 0;
+}
+
+int test_dlsym_main_only() {
+  // Only the main executable: this function is there, malloc isn't.
+  if (dlsym(RTLD_MAIN_ONLY, "test_dlsym_main_only") !=
+      (void *)test_dlsym_main_only) {
+    return -1;
+  }
+  if (dlsym(RTLD_MAIN_ONLY, "malloc") != NULL || dlerror() == NULL) {
     return -2;
   }
   return 0;
@@ -11280,6 +11293,7 @@ struct {
     FUNC_DEF(test_getpeername),
     FUNC_DEF(test_connect_udp),
     FUNC_DEF(test_gethostbyname),
+    FUNC_DEF(test_dlsym_main_only),
     FUNC_DEF(test_recvfrom_blocking),
     FUNC_DEF(test_wcstol),
     FUNC_DEF(test_dirent),
