@@ -76,6 +76,8 @@ pub(super) struct CALayerHostObject {
     pub(super) contents: id,
     /// The part of `contents` to show, in unit co-ordinates.
     pub(super) contents_rect: CGRect,
+    /// `NSDictionary*`, keys to actions; `NSNull` turns one off.
+    actions: id,
     /// For CAEAGLLayer only
     pub(super) drawable_properties: id,
     /// For CAGradientLayer only
@@ -419,6 +421,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             origin: CGPoint { x: 0.0, y: 0.0 },
             size: CGSize { width: 1.0, height: 1.0 }
         },
+        actions: nil,
         drawable_properties: nil,
         gradient: None,
         presented_pixels: None,
@@ -443,6 +446,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())dealloc {
     let &mut CALayerHostObject {
+        actions,
         drawable_properties,
         contents,
         superlayer,
@@ -460,6 +464,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     if drawable_properties != nil {
         release(env, drawable_properties);
     }
+    release(env, actions);
 
     if contents != nil {
         release(env, contents);
@@ -652,6 +657,16 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     () = msg![env; this setAffineTransform:(transform.affine_part())];
 }
+- (id)actions {
+    env.objc.borrow::<CALayerHostObject>(this).actions
+}
+- (())setActions:(id)actions { // NSDictionary*
+    let actions: id = msg![env; actions copy];
+    let host_object = env.objc.borrow_mut::<CALayerHostObject>(this);
+    let old = std::mem::replace(&mut host_object.actions, actions);
+    release(env, old);
+}
+
 // Not animated implicitly, unlike on iOS.
 - (CATransform3D)sublayerTransform {
     env.objc.borrow::<CALayerHostObject>(this).sublayer_transform
@@ -1275,6 +1290,18 @@ fn add_default_implied_basic_animation(
     from_value: id,
     to_value: id,
 ) {
+    let actions = env.objc.borrow::<CALayerHostObject>(layer).actions;
+    if actions != nil {
+        let key = get_static_str(env, key_path);
+        let action: id = msg![env; actions objectForKey:key];
+        let null: id = msg_class![env; NSNull null];
+        if action == null {
+            return;
+        }
+        if action != nil {
+            log!("TODO: layer action {action:?} for {key_path}, using default");
+        }
+    }
     let from_value = if begins_from_current_state(env, layer) {
         current_value(env, layer, key_path).unwrap_or(from_value)
     } else {
