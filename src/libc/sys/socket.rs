@@ -1142,6 +1142,10 @@ fn recvfrom(
                         }
                         continue;
                     }
+                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                        set_errno(env, ECONNREFUSED);
+                        return -1;
+                    }
                     Err(e) => panic!("recvfrom: UDP socket {socket} encountered IO error: {e}"),
                 };
                 if !address.is_null() {
@@ -1251,6 +1255,11 @@ fn send(
                 }
                 Err(ref e) if e.kind() == io::ErrorKind::NotConnected => {
                     set_errno(env, EDESTADDRREQ);
+                    return -1;
+                }
+                // An earlier datagram found nothing listening there.
+                Err(ref e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                    set_errno(env, ECONNREFUSED);
                     return -1;
                 }
                 Err(e) => panic!("send: Socket {socket} encountered IO error: {e}"),
