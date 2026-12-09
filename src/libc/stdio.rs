@@ -196,6 +196,7 @@ fn fread(
         .libc_state
         .stdio
         .get_file_host_obj_mut(&mut env.mem, file_ptr);
+    let FILE { fd } = env.mem.read(file_ptr);
     let already_read = if !pushbacks.is_empty() {
         let to_copy = pushbacks.len().min(total_size as usize);
         let offset = pushbacks.len() - to_copy;
@@ -206,6 +207,9 @@ fn fread(
             .bytes_at_mut(buffer.cast(), to_copy)
             .copy_from_slice(&pushbacks[offset..]);
         pushbacks.truncate(offset);
+        // ungetc() moved the file back, as fgetc() does, skip those bytes.
+        let new_offset = posix_io::lseek(env, fd, to_copy.into(), SEEK_CUR);
+        assert!(new_offset > 0); // TODO: handle error
 
         if total_size == to_copy {
             return total_size;
@@ -217,7 +221,6 @@ fn fread(
     } else {
         0
     };
-    let FILE { fd } = env.mem.read(file_ptr);
     match posix_io::read(env, fd, buffer, total_size) {
         // TODO: ferror() support.
         -1 => already_read / item_size,

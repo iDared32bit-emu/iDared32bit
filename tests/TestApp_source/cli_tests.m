@@ -4622,7 +4622,8 @@ int test_ungetc() {
   if (read != 3) {
     return -4;
   }
-  if (strcmp(buf, "baa") != 0) {
+  // The pushed back byte replaces the 'a', it isn't read twice.
+  if (strcmp(buf, "bbc") != 0) {
     return -5;
   }
   return 0;
