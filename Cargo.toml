@@ -89,6 +89,7 @@ ecb = { version = "0.1.2", features = ["alloc"] }
 aes = "0.8.4"
 hmac = "0.12.1"
 cbc = { version = "0.1.2", features = ["alloc"] }
+regex-lite = "0.1.9"
 
 [patch.crates-io]
 cmake = { git = 'https://github.com/iDared32bit-emu/cmake-rs', branch = "fix-iphone-build" }

@@ -10907,6 +10907,13 @@ int test_NSPredicate() {
                predicateWithFormat:[NSString stringWithUTF8String:"SELF == 3"]]
                evaluateWithObject:[NSNumber numberWithInt:3]])
     res = -7;
+  else if (count_matching(games, "name MATCHES %@",
+                          [NSString stringWithUTF8String:"M[a-z]+g"]) != 1 ||
+           count_matching(games, "name MATCHES %@",
+                          [NSString stringWithUTF8String:"Mah"]) != 0 ||
+           count_matching(games, "name MATCHES[c] %@",
+                          [NSString stringWithUTF8String:"nin.*"]) != 1)
+    res = -8;
   [pool drain];
   return res;
 }

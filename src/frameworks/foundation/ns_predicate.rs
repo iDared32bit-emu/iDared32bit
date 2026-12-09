@@ -6,10 +6,10 @@
 //! `NSPredicate`.
 //!
 //! Formats with comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `CONTAINS`,
-//! `BEGINSWITH`, `ENDSWITH`, `IN`, with `[c]`), `AND`, `OR`, `NOT`,
+//! `BEGINSWITH`, `ENDSWITH`, `MATCHES`, `IN`, with `[c]`), `AND`, `OR`, `NOT`,
 //! brackets, `TRUEPREDICATE` and `FALSEPREDICATE`. Values are key paths,
 //! `SELF`, numbers, quoted strings, `YES`/`NO`, `nil` and the arguments
-//! `%@`, `%K`, `%d`/`%i` and `%f`. No `LIKE`, `MATCHES`, aggregates or
+//! `%@`, `%K`, `%d`/`%i` and `%f`. No `LIKE`, aggregates or
 //! functions yet.
 
 use super::ns_string::{from_rust_string, to_rust_string};
@@ -40,6 +40,7 @@ enum Op {
     Contains,
     BeginsWith,
     EndsWith,
+    Matches,
     In,
 }
 
@@ -177,6 +178,7 @@ impl Parser<'_> {
             ("CONTAINS", Op::Contains),
             ("BEGINSWITH", Op::BeginsWith),
             ("ENDSWITH", Op::EndsWith),
+            ("MATCHES", Op::Matches),
             ("IN", Op::In),
         ] {
             if self.take(s) {
@@ -379,6 +381,20 @@ fn compare(env: &mut Environment, left: id, op: Op, right: id, ci: bool) -> bool
                 Op::Contains => l.contains(&r),
                 Op::BeginsWith => l.starts_with(&r),
                 _ => l.ends_with(&r),
+            }
+        }
+        Op::Matches => {
+            let (Some(l), Some(r)) = (string(env, left, false), string(env, right, false)) else {
+                return false;
+            };
+            // ICU syntax, mostly the same. The whole string must match.
+            let flags = if ci { "(?i)" } else { "" };
+            match regex_lite::Regex::new(&format!("{flags}^(?:{r})$")) {
+                Ok(regex) => regex.is_match(&l),
+                Err(e) => {
+                    log!("NSPredicate: bad MATCHES pattern {r:?}: {e}");
+                    false
+                }
             }
         }
         Op::In => {
