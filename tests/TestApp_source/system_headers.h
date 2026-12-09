@@ -243,6 +243,7 @@ typedef enum {
 - (NSString *)stringByReplacingCharactersInRange:(NSRange)range
                                       withString:(NSString *)replacement;
 - (instancetype)initWithData:(id)data encoding:(NSUInteger)encoding;
+- (id)dataUsingEncoding:(NSUInteger)encoding allowLossyConversion:(BOOL)lossy;
 - (instancetype)initWithCString:(const char *)string
                        encoding:(NSUInteger)encoding;
 - (instancetype)initWithCharactersNoCopy:(unsigned short *)characters
@@ -456,6 +457,8 @@ typedef enum {
 + (id)dataWithContentsOfURL:(NSURL *)url;
 + (instancetype)dataWithBytes:(const void *)bytes length:(NSUInteger)length;
 - (NSString *)description;
+- (const void *)bytes;
+- (NSUInteger)length;
 @end
 
 @interface NSPropertyListSerialization : NSObject

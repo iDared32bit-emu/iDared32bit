@@ -9160,6 +9160,33 @@ int test_NSString_initWithData_nil() {
   return res;
 }
 
+int test_NSString_dataUsingEncoding() {
+  unsigned short chars[] = {'h', 0xe9};
+  NSString *str = [[NSString alloc] initWithCharactersNoCopy:chars
+                                                      length:2
+                                                freeWhenDone:NO];
+  int res = 0;
+  // UTF-16LE: no byte order mark, no terminator in the length.
+  NSData *data = [str dataUsingEncoding:0x94000100 allowLossyConversion:YES];
+  if ([data length] != 4 || memcmp([data bytes], "h\0\xe9\0", 4) != 0)
+    res = -1;
+  // Plain UTF-16: a byte order mark first.
+  data = [str dataUsingEncoding:10 allowLossyConversion:NO];
+  if ([data length] != 6 || memcmp([data bytes], "\xff\xfeh\0\xe9\0", 6))
+    res = -2;
+  data = [str dataUsingEncoding:4 allowLossyConversion:NO];
+  if ([data length] != 3 || memcmp([data bytes], "h\xc3\xa9", 3) != 0)
+    res = -3;
+  // ASCII can't hold the e acute: nil, or '?' if lossy.
+  if ([str dataUsingEncoding:1 allowLossyConversion:NO] != nil)
+    res = -4;
+  data = [str dataUsingEncoding:1 allowLossyConversion:YES];
+  if ([data length] != 2 || memcmp([data bytes], "h?", 2) != 0)
+    res = -5;
+  [str release];
+  return res;
+}
+
 int test_NSString_initWithCharactersNoCopy() {
   unsigned short *chars = malloc(4);
   chars[0] = 'h';
@@ -11313,6 +11340,7 @@ struct {
     FUNC_DEF(test_CGFontCreateWithFontName),
     FUNC_DEF(test_CGContextGetTextPosition),
     FUNC_DEF(test_NSString_initWithData_nil),
+    FUNC_DEF(test_NSString_dataUsingEncoding),
     FUNC_DEF(test_NSString_initWithCString_ShiftJIS),
     FUNC_DEF(test_NSString_initWithCharactersNoCopy),
     FUNC_DEF(test_strftime),

@@ -2132,24 +2132,23 @@ fn data_using_encoding_lossy_inner(
     encoding: NSStringEncoding,
     lossy: bool,
 ) -> id {
-    if lossy {
-        log!(
-            "Warning: ignoring allowLossyConversion for '{}'",
-            to_rust_string(env, this)
-        );
-    }
-    assert!(
-        encoding == NSUTF8StringEncoding
-            || encoding == NSASCIIStringEncoding
-            || encoding == NSISOLatin1StringEncoding
-    );
-
     let string = to_rust_string(env, this);
-    if encoding == NSASCIIStringEncoding || encoding == NSISOLatin1StringEncoding {
-        assert!(string.as_bytes().iter().all(|byte| byte.is_ascii()));
+    // Plain UTF-16 and UTF-32 start with a byte order mark, as on iOS.
+    let mut bytes = match encoding {
+        NSUTF16StringEncoding | NSUTF32StringEncoding => encode_char('\u{FEFF}', encoding).unwrap(),
+        _ => Vec::new(),
+    };
+    for c in string.chars() {
+        match encode_char(c, encoding) {
+            Some(encoded) => bytes.extend(encoded),
+            None if lossy => bytes.extend(encode_char('?', encoding).unwrap()),
+            None => return nil,
+        }
     }
-    let c_string = env.mem.alloc_and_write_cstr(string.as_bytes());
-    let length: NSUInteger = (string.len() + 1).try_into().unwrap();
+    // The data doesn't include it, but a null byte follows, as some games
+    // may read the bytes as a C string.
+    let c_string = env.mem.alloc_and_write_cstr(&bytes);
+    let length: NSUInteger = bytes.len().try_into().unwrap();
 
     msg_class![env; NSData dataWithBytesNoCopy:(c_string.cast_void()) length:length]
 }
