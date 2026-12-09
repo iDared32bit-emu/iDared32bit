@@ -1315,6 +1315,30 @@ int test_CALayer_contentsScale() {
   return res;
 }
 
+int test_CALayer_sublayerTransform() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CALayer *layer = [[CALayer new] autorelease];
+  CALayer *sublayer = [[CALayer new] autorelease];
+  [layer setBounds:CGRectMake(0, 0, 100, 100)];
+  [sublayer setFrame:CGRectMake(0, 0, 10, 10)];
+  [layer addSublayer:sublayer];
+  int res = CATransform3DIsIdentity([layer sublayerTransform]) ? 0 : -1;
+  CATransform3D t = CATransform3DMakeScale(2, 2, 1);
+  t.m34 = -1.0 / 500;
+  [layer setSublayerTransform:t];
+  if (res == 0 && [layer sublayerTransform].m34 != t.m34)
+    res = -2;
+  // About the anchor point, the centre.
+  CGPoint p = [layer convertPoint:CGPointMake(0, 0) fromLayer:sublayer];
+  if (res == 0 && (p.x != -50 || p.y != -50))
+    res = -3;
+  p = [sublayer convertPoint:CGPointMake(50, 50) fromLayer:layer];
+  if (res == 0 && (p.x != 50 || p.y != 50))
+    res = -4;
+  [pool drain];
+  return res;
+}
+
 int test_CALayer_setNeedsDisplayInRect() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   CountingLayer *layer = [[CountingLayer new] autorelease];
@@ -11034,6 +11058,7 @@ struct {
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_border),
     FUNC_DEF(test_CALayer_contentsScale),
+    FUNC_DEF(test_CALayer_sublayerTransform),
     FUNC_DEF(test_UIScreen_displayLink),
     FUNC_DEF(test_UITextField_leftView),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),

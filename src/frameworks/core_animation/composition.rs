@@ -1074,12 +1074,16 @@ unsafe fn composite_layer_recursive(
         let b = env.objc.borrow::<CALayerHostObject>(b).z_position;
         a.total_cmp(&b)
     });
+    let sublayer_transform = match host_obj.sublayer_transform_about_anchor() {
+        Some(t) => <Matrix<4> as From<_>>::from(t).multiply(&cumulative_transform),
+        None => cumulative_transform,
+    };
     for &child_layer in &sublayers {
         composite_layer_recursive(
             env,
             animation_state,
             child_layer,
-            cumulative_transform,
+            sublayer_transform,
             opacity,
             clip,
         )

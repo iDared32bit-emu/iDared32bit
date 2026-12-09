@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 //! `CATransform3D`. Layers only have 2D transforms here, so only the affine
-//! part of one is used.
+//! part of one is used, except in `sublayerTransform` when compositing.
 
 use crate::abi::{impl_GuestRet_for_large_struct, GuestArg};
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
@@ -12,6 +12,7 @@ use crate::frameworks::core_graphics::cg_affine_transform::{
     CGAffineTransform, CGAffineTransformIdentity,
 };
 use crate::frameworks::core_graphics::CGFloat;
+use crate::matrix::Matrix;
 use crate::mem::SafeRead;
 use crate::Environment;
 
@@ -48,6 +49,15 @@ impl From<CGAffineTransform> for CATransform3D {
             t.tx, t.ty, 0.0, 1.0,
         ];
         CATransform3D { m }
+    }
+}
+
+impl From<CATransform3D> for Matrix<4> {
+    fn from(t: CATransform3D) -> Self {
+        let m = t.m;
+        Matrix::from_columns(std::array::from_fn(|i| {
+            std::array::from_fn(|j| m[i * 4 + j])
+        }))
     }
 }
 
@@ -94,7 +104,7 @@ impl CATransform3D {
         t
     }
 
-    fn make_translation(tx: CGFloat, ty: CGFloat, tz: CGFloat) -> Self {
+    pub(super) fn make_translation(tx: CGFloat, ty: CGFloat, tz: CGFloat) -> Self {
         let mut t = CATransform3D::from(CGAffineTransformIdentity);
         (t.m[12], t.m[13], t.m[14]) = (tx, ty, tz);
         t

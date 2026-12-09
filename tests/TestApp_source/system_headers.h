@@ -1026,8 +1026,18 @@ CFTimeInterval CACurrentMediaTime();
 - (void)setFromValue:(id)value;
 - (void)setToValue:(id)value;
 @end
+typedef struct {
+  CGFloat m11, m12, m13, m14;
+  CGFloat m21, m22, m23, m24;
+  CGFloat m31, m32, m33, m34;
+  CGFloat m41, m42, m43, m44;
+} CATransform3D;
+bool CATransform3DIsIdentity(CATransform3D t);
+CATransform3D CATransform3DMakeScale(CGFloat sx, CGFloat sy, CGFloat sz);
 @interface CALayer : NSObject
 - (CGAffineTransform)affineTransform;
+- (CATransform3D)sublayerTransform;
+- (void)setSublayerTransform:(CATransform3D)transform;
 - (void)setAffineTransform:(CGAffineTransform)transform;
 - (void)setAnchorPoint:(CGPoint)point;
 - (void)setCornerRadius:(CGFloat)radius;

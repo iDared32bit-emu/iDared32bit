@@ -51,6 +51,8 @@ pub(super) struct CALayerHostObject {
     pub(super) position: CGPoint,
     pub(super) anchor_point: CGPoint,
     pub(super) affine_transform: CGAffineTransform,
+    /// Applied to the sublayers, about the anchor point.
+    pub(super) sublayer_transform: CATransform3D,
     pub(super) hidden: bool,
     pub(super) opaque: bool,
     pub(super) opacity: f32,
@@ -191,6 +193,22 @@ impl CALayerHostObject {
                 self.position.x,
                 self.position.y,
             ))
+    }
+
+    /// `sublayerTransform` about the anchor point, within the layer's own
+    /// co-ordinate space, or `None` for the identity.
+    pub(super) fn sublayer_transform_about_anchor(&self) -> Option<CATransform3D> {
+        if self.sublayer_transform == CGAffineTransformIdentity.into() {
+            return None;
+        }
+        let x = self.bounds.origin.x + self.bounds.size.width * self.anchor_point.x;
+        let y = self.bounds.origin.y + self.bounds.size.height * self.anchor_point.y;
+        let t = CATransform3D::make_translation(-x, -y, 0.0);
+        let t = CATransform3D::concat(t, self.sublayer_transform);
+        Some(CATransform3D::concat(
+            t,
+            CATransform3D::make_translation(x, y, 0.0),
+        ))
     }
 }
 
@@ -347,6 +365,16 @@ fn render_layer(env: &mut Environment, layer: id, context: CGContextRef, is_root
         let b = env.objc.borrow::<CALayerHostObject>(b).z_position;
         a.total_cmp(&b)
     });
+    let sublayer_transform = env
+        .objc
+        .borrow::<CALayerHostObject>(layer)
+        .sublayer_transform_about_anchor();
+    if let Some(transform) = sublayer_transform {
+        if !transform.is_affine() {
+            log_once!("TODO: renderInContext: draws sublayers without 3D");
+        }
+        CGContextConcatCTM(env, context, transform.affine_part());
+    }
     for sublayer in sublayers {
         render_layer(env, sublayer, context, /* is_root: */ false);
     }
@@ -371,6 +399,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         position: CGPoint { x: 0.0, y: 0.0 },
         anchor_point: CGPoint { x: 0.5, y: 0.5 },
         affine_transform: CGAffineTransformIdentity,
+        sublayer_transform: CGAffineTransformIdentity.into(),
         hidden: false,
         opaque: false,
         opacity: 1.0,
@@ -622,6 +651,13 @@ pub const CLASSES: ClassExports = objc_classes! {
         log_once!("Warning: only the 2D part of 3D layer transforms is supported.");
     }
     () = msg![env; this setAffineTransform:(transform.affine_part())];
+}
+// Not animated implicitly, unlike on iOS.
+- (CATransform3D)sublayerTransform {
+    env.objc.borrow::<CALayerHostObject>(this).sublayer_transform
+}
+- (())setSublayerTransform:(CATransform3D)transform {
+    env.objc.borrow_mut::<CALayerHostObject>(this).sublayer_transform = transform;
 }
 - (())setAffineTransform:(CGAffineTransform)affine_transform {
     let host_object = env.objc.borrow_mut::<CALayerHostObject>(this);
@@ -1128,6 +1164,21 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 };
 
+/// From a layer's co-ordinate space to its superlayer's, with the
+/// superlayer's `sublayerTransform` (only its 2D part).
+fn to_superlayer_transform(objc: &ObjC, layer: id) -> CGAffineTransform {
+    let host_obj: &CALayerHostObject = objc.borrow(layer);
+    let transform = host_obj.superlayer_to_layer_transform();
+    if host_obj.superlayer == nil {
+        return transform;
+    }
+    let superlayer: &CALayerHostObject = objc.borrow(host_obj.superlayer);
+    match superlayer.sublayer_transform_about_anchor() {
+        Some(sublayer_transform) => transform.concat(sublayer_transform.affine_part()),
+        None => transform,
+    }
+}
+
 pub fn remove_anonymous_animation(env: &mut Environment, layer: id, animation: id) {
     let removed = env
         .objc
@@ -1171,7 +1222,7 @@ fn transform_for_conversion(env: &mut Environment, this: id, other: id) -> CGAff
             let this_hostobj: &CALayerHostObject = env.objc.borrow(this_superlayer);
             let next = this_hostobj.superlayer;
             let next_transform =
-                this_transform.concat(this_hostobj.superlayer_to_layer_transform());
+                this_transform.concat(to_superlayer_transform(&env.objc, this_superlayer));
             if need_common_ancestor && next != nil {
                 if let Some(&other_transform) = other_map.get(&next) {
                     break (next, next_transform, other_transform);
@@ -1186,7 +1237,7 @@ fn transform_for_conversion(env: &mut Environment, this: id, other: id) -> CGAff
             let other_hostobj: &CALayerHostObject = env.objc.borrow(other_superlayer);
             let next = other_hostobj.superlayer;
             let next_transform =
-                other_transform.concat(other_hostobj.superlayer_to_layer_transform());
+                other_transform.concat(to_superlayer_transform(&env.objc, other_superlayer));
             if need_common_ancestor && next != nil {
                 if let Some(&this_transform) = this_map.get(&next) {
                     break (next, this_transform, next_transform);
