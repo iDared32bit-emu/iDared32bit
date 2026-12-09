@@ -1339,6 +1339,41 @@ int test_CALayer_sublayerTransform() {
   return res;
 }
 
+@interface DynamicLayer : CALayer
+@property(retain) NSString *label;
+@property(copy) NSString *copied;
+@end
+@implementation DynamicLayer
+@dynamic label, copied;
+@end
+
+int test_CALayer_dynamic_properties() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  DynamicLayer *layer = [[DynamicLayer new] autorelease];
+  int res = [layer copied] == nil ? 0 : -1;
+  if (res == 0 && ![layer respondsToSelector:@selector(setLabel:)])
+    res = -2;
+  NSString *a = [NSString stringWithUTF8String:"a"];
+  NSString *key = [NSString stringWithUTF8String:"position"];
+  NSMutableString *s = [NSMutableString stringWithCapacity:2];
+  [s appendString:a];
+  [layer setLabel:s];
+  [layer setCopied:s];
+  [s appendString:a];
+  if (res == 0 && [layer label] != s)
+    res = -3;
+  if (res == 0 && ![[layer copied] isEqualToString:a])
+    res = -4;
+  NSMutableDictionary *actions = [[NSMutableDictionary new] autorelease];
+  [actions setObject:[NSNull null] forKey:key];
+  [layer setActions:actions];
+  [actions removeAllObjects];
+  if (res == 0 && [[layer actions] objectForKey:key] != [NSNull null])
+    res = -5;
+  [pool drain];
+  return res;
+}
+
 int test_CALayer_setNeedsDisplayInRect() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   CountingLayer *layer = [[CountingLayer new] autorelease];
@@ -11059,6 +11094,7 @@ struct {
     FUNC_DEF(test_CALayer_border),
     FUNC_DEF(test_CALayer_contentsScale),
     FUNC_DEF(test_CALayer_sublayerTransform),
+    FUNC_DEF(test_CALayer_dynamic_properties),
     FUNC_DEF(test_UIScreen_displayLink),
     FUNC_DEF(test_UITextField_leftView),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),

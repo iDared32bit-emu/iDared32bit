@@ -1079,6 +1079,48 @@ impl ObjC {
         false
     }
 
+    /// The `@dynamic` property (one with no ivar) of `class` or its
+    /// superclasses whose getter or setter is `selector`: its name, its
+    /// attributes, and whether `selector` is the setter.
+    pub fn find_dynamic_property(
+        &self,
+        mem: &Mem,
+        class: Class,
+        selector: &str,
+    ) -> Option<(String, String, bool)> {
+        let mut class = class;
+        while class != nil {
+            let host_object: &ClassHostObject = self.borrow(class);
+            for &property in &host_object.properties {
+                let objc_property { name, attributes } = mem.read(property);
+                let name = mem.cstr_at_utf8(name).unwrap();
+                let attributes = mem.cstr_at_utf8(attributes).unwrap();
+                let attribute = |c| attributes.split(',').find_map(|a| a.strip_prefix(c));
+                if attribute('V').is_some() {
+                    continue;
+                }
+                let getter = attribute('G').unwrap_or(name);
+                let setter = attribute('S').map_or_else(
+                    || format!("set{}{}:", name[..1].to_uppercase(), &name[1..]),
+                    str::to_string,
+                );
+                let is_setter = selector == setter && attribute('R').is_none();
+                if is_setter || selector == getter {
+                    return Some((name.to_string(), attributes.to_string(), is_setter));
+                }
+            }
+            class = host_object.superclass;
+        }
+        None
+    }
+
+    /// Adds a method to `class` itself, as `class_addMethod` does.
+    pub fn add_host_method(&mut self, class: Class, selector: SEL, types: &str, imp: IMP) {
+        let host_object: &mut ClassHostObject = self.borrow_mut(class);
+        let types = types.to_string();
+        host_object.methods.insert(selector, Method { types, imp });
+    }
+
     pub fn class_is_subclass_of(&self, class: Class, superclass: Class) -> bool {
         if class == superclass {
             return true;

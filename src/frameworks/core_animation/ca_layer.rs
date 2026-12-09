@@ -34,7 +34,7 @@ use crate::image::Image;
 use crate::mem::{GuestUSize, Ptr};
 use crate::objc::{
     autorelease, id, msg, msg_class, msg_super, nil, objc_classes, release, retain,
-    todo_objc_setter, ClassExports, HostObject, ObjC, IMP,
+    todo_objc_setter, Class, ClassExports, HostObject, ObjC, IMP, SEL,
 };
 use crate::Environment;
 use std::collections::{HashMap, HashSet};
@@ -78,6 +78,8 @@ pub(super) struct CALayerHostObject {
     pub(super) contents_rect: CGRect,
     /// `NSDictionary*`, keys to actions; `NSNull` turns one off.
     actions: id,
+    /// Values of subclasses' `@dynamic` properties (strong references).
+    dynamic_values: HashMap<String, id>,
     /// For CAEAGLLayer only
     pub(super) drawable_properties: id,
     /// For CAGradientLayer only
@@ -422,6 +424,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             size: CGSize { width: 1.0, height: 1.0 }
         },
         actions: nil,
+        dynamic_values: HashMap::new(),
         drawable_properties: nil,
         gradient: None,
         presented_pixels: None,
@@ -465,6 +468,12 @@ pub const CLASSES: ClassExports = objc_classes! {
         release(env, drawable_properties);
     }
     release(env, actions);
+    let dynamic_values = std::mem::take(
+        &mut env.objc.borrow_mut::<CALayerHostObject>(this).dynamic_values,
+    );
+    for (_, value) in dynamic_values {
+        release(env, value);
+    }
 
     if contents != nil {
         release(env, contents);
@@ -481,6 +490,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
 
     env.objc.dealloc_object(this, &mut env.mem)
+}
+
+- (bool)respondsToSelector:(SEL)selector {
+    let class = ObjC::read_isa(this, &env.mem);
+    msg_super![env; this respondsToSelector:selector]
+        || resolve_dynamic_property(env, class, selector).is_some()
 }
 
 - (id)delegate {
@@ -1281,6 +1296,64 @@ fn transform_for_conversion(env: &mut Environment, this: id, other: id) -> CGAff
     let other_to_this = other_transform.concat(this_transform.invert());
     log_dbg!("Transform from {other:?} to {this:?}: {other_to_this:?}");
     other_to_this
+}
+
+/// Like `+[CALayer resolveInstanceMethod:]`: a subclass's `@dynamic`
+/// properties get accessors that keep their values in the layer.
+pub fn resolve_dynamic_property(env: &mut Environment, class: Class, selector: SEL) -> Option<IMP> {
+    let ca_layer = env.objc.get_known_class("CALayer", &mut env.mem);
+    if !env.objc.class_is_subclass_of(class, ca_layer) {
+        return None;
+    }
+    let name = selector.as_str(&env.mem).to_string();
+    let (_, attributes, is_setter) = env.objc.find_dynamic_property(&env.mem, class, &name)?;
+    if !attributes.starts_with("T@") {
+        unimplemented!("CALayer @dynamic property {name} ({attributes})");
+    }
+    static GETTER: fn(&mut Environment, id, SEL) -> id = get_dynamic_property;
+    static SETTER: fn(&mut Environment, id, SEL, id) = set_dynamic_property;
+    let (types, imp) = if is_setter {
+        ("v12@0:4@8", IMP::Host(&SETTER))
+    } else {
+        ("@8@0:4", IMP::Host(&GETTER))
+    };
+    env.objc
+        .add_host_method(class, selector, types, imp.clone());
+    Some(imp)
+}
+
+fn dynamic_property(env: &mut Environment, this: id, selector: SEL) -> (String, String) {
+    let class = ObjC::read_isa(this, &env.mem);
+    let selector = selector.as_str(&env.mem).to_string();
+    let (name, attributes, _) = env
+        .objc
+        .find_dynamic_property(&env.mem, class, &selector)
+        .unwrap();
+    (name, attributes)
+}
+
+fn get_dynamic_property(env: &mut Environment, this: id, selector: SEL) -> id {
+    let (name, _) = dynamic_property(env, this, selector);
+    let host_object = env.objc.borrow::<CALayerHostObject>(this);
+    host_object
+        .dynamic_values
+        .get(&name)
+        .copied()
+        .unwrap_or(nil)
+}
+
+// Values are always kept, as in CALayer's own storage, and copied for
+// copy properties.
+fn set_dynamic_property(env: &mut Environment, this: id, selector: SEL, value: id) {
+    let (name, attributes) = dynamic_property(env, this, selector);
+    let value = if attributes.split(',').any(|a| a == "C") {
+        msg![env; value copy]
+    } else {
+        retain(env, value)
+    };
+    let host_object = env.objc.borrow_mut::<CALayerHostObject>(this);
+    let old = host_object.dynamic_values.insert(name, value);
+    release(env, old.unwrap_or(nil));
 }
 
 fn add_default_implied_basic_animation(

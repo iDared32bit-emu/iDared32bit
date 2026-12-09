@@ -198,6 +198,7 @@ typedef struct {
 @interface NSMutableDictionary<KeyType, ObjectType> : NSDictionary
 - (void)setObject:(ObjectType)anObject forKey:(KeyType)aKey;
 - (void)removeObjectsForKeys:(NSArray<KeyType> *)keys;
+- (void)removeAllObjects;
 @end
 
 @interface NSSet<ObjectType> : NSObject
@@ -1036,6 +1037,8 @@ bool CATransform3DIsIdentity(CATransform3D t);
 CATransform3D CATransform3DMakeScale(CGFloat sx, CGFloat sy, CGFloat sz);
 @interface CALayer : NSObject
 - (CGAffineTransform)affineTransform;
+- (NSDictionary *)actions;
+- (void)setActions:(NSDictionary *)actions;
 - (CATransform3D)sublayerTransform;
 - (void)setSublayerTransform:(CATransform3D)transform;
 - (void)setAffineTransform:(CGAffineTransform)transform;

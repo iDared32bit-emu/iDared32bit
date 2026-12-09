@@ -177,6 +177,12 @@ pub fn lookup_imp_for_class(
     loop {
         if class == nil {
             assert!(class != orig_class);
+            if receiver != nil {
+                use crate::frameworks::core_animation::ca_layer;
+                if let Some(imp) = ca_layer::resolve_dynamic_property(env, orig_class, selector) {
+                    return Some(imp);
+                }
+            }
 
             let class_host_object = env.objc.get_host_object(orig_class).unwrap();
             let &super::ClassHostObject {
