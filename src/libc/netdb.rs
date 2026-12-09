@@ -5,7 +5,7 @@
  */
 //! `netdb.h`
 
-use crate::dyld::FunctionExports;
+use crate::dyld::{ConstantExports, FunctionExports, HostConstant};
 use crate::export_c_func;
 use crate::libc::sys::socket::{sockaddr, AF_INET, SOCK_DGRAM, SOCK_STREAM};
 use crate::mem::{guest_size_of, ConstPtr, MutPtr, Ptr, SafeRead};
@@ -18,6 +18,8 @@ pub const IPPROTO_UDP: i32 = 17;
 
 const EAI_FAIL: i32 = 4;
 
+const HOST_NOT_FOUND: i32 = 1;
+
 #[allow(non_camel_case_types)]
 pub type socklen_t = u32;
 
@@ -26,6 +28,14 @@ pub struct State {
     /// Static storage for `gethostbyname`'s result, which the next call may
     /// overwrite: the [hostent] and what it points to.
     hostent_tmp: Option<MutPtr<u8>>,
+    /// The guest's `h_errno`, once the app has linked it.
+    h_errno: Option<MutPtr<i32>>,
+}
+
+fn set_h_errno(env: &mut Environment, value: i32) {
+    if let Some(ptr) = env.libc_state.netdb.h_errno {
+        env.mem.write(ptr, value);
+    }
 }
 
 #[repr(C, packed)]
@@ -125,7 +135,7 @@ fn gethostbyname(env: &mut Environment, name: ConstPtr<u8>) -> MutPtr<hostent> {
     // A numeric address needs no lookup, so it works even in airplane mode.
     let Ok(ip) = name_str.parse::<std::net::Ipv4Addr>() else {
         log!("TODO: gethostbyname({:?} \"{}\") => NULL", name, name_str);
-        // TODO: set h_errno
+        set_h_errno(env, HOST_NOT_FOUND);
         return Ptr::null();
     };
     let name_str = ip.to_string();
@@ -161,11 +171,20 @@ fn gethostbyname(env: &mut Environment, name: ConstPtr<u8>) -> MutPtr<hostent> {
     entry_ptr
 }
 
-fn gethostent(_env: &mut Environment) -> MutPtr<hostent> {
+fn gethostent(env: &mut Environment) -> MutPtr<hostent> {
     log!("TODO: gethostent() => NULL");
-    // TODO: set h_errno
+    set_h_errno(env, HOST_NOT_FOUND);
     Ptr::null()
 }
+
+pub const CONSTANTS: ConstantExports = &[(
+    "_h_errno",
+    HostConstant::Custom(|env| {
+        let ptr = env.mem.alloc_and_write(0i32);
+        env.libc_state.netdb.h_errno = Some(ptr);
+        ptr.cast().cast_const()
+    }),
+)];
 
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(getaddrinfo(_, _, _, _)),

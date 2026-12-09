@@ -27,6 +27,7 @@
 #include <mach/thread_info.h>
 #include <malloc/malloc.h>
 #include <math.h>
+#include <netdb.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <setjmp.h>
@@ -2543,6 +2544,14 @@ int test_getpeername() {
   close(s);
   if (res != -1 || err != ENOTCONN) {
     return -3;
+  }
+  return 0;
+}
+
+int test_gethostbyname() {
+  h_errno = 0;
+  if (gethostbyname("example.invalid") != NULL || h_errno != HOST_NOT_FOUND) {
+    return -2;
   }
   return 0;
 }
@@ -11263,6 +11272,7 @@ struct {
     FUNC_DEF(test_basename),
     FUNC_DEF(test_getpeername),
     FUNC_DEF(test_connect_udp),
+    FUNC_DEF(test_gethostbyname),
     FUNC_DEF(test_recvfrom_blocking),
     FUNC_DEF(test_wcstol),
     FUNC_DEF(test_dirent),

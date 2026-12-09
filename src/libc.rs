@@ -54,6 +54,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
         ctype::CONSTANTS,
         stdio::CONSTANTS,
         stdlib::CONSTANTS,
+        netdb::CONSTANTS,
         mach::init::CONSTANTS,
     ],
     function_exports: &[
