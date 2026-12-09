@@ -25,6 +25,8 @@ struct NSTimerHostObject {
     /// Strong reference
     user_info: id,
     repeats: bool,
+    /// The target is an `NSInvocation`, sent `invoke` with no arguments.
+    is_invocation: bool,
     due_by: Option<Instant>,
     /// If the timer is currently running its callback, this is set so that the
     /// re-entering the run loop from inside the callback doesn't cause an
@@ -60,6 +62,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         selector,
         user_info,
         repeats,
+        is_invocation: false,
         due_by: Some(Instant::now().checked_add(rust_interval).unwrap()),
         run_loop: nil,
         is_running_callback: false
@@ -94,6 +97,32 @@ pub const CLASSES: ClassExports = objc_classes! {
     let mode: id = ns_string::get_static_str(env, NSDefaultRunLoopMode);
     let _: () = msg![env; run_loop addTimer:timer forMode:mode];
 
+    timer
+}
+
+// The timer sends the invocation `invoke`, retaining it, as Apple's does.
++ (id)timerWithTimeInterval:(NSTimeInterval)interval
+                 invocation:(id)invocation // NSInvocation *
+                    repeats:(bool)repeats {
+    let invoke = env.objc.lookup_selector("invoke").unwrap();
+    let timer: id = msg![env; this timerWithTimeInterval:interval
+                                                  target:invocation
+                                                selector:invoke
+                                                userInfo:nil
+                                                 repeats:repeats];
+    env.objc.borrow_mut::<NSTimerHostObject>(timer).is_invocation = true;
+    timer
+}
+
++ (id)scheduledTimerWithTimeInterval:(NSTimeInterval)interval
+                          invocation:(id)invocation // NSInvocation *
+                             repeats:(bool)repeats {
+    let timer = msg![env; this timerWithTimeInterval:interval
+                                          invocation:invocation
+                                             repeats:repeats];
+    let run_loop: id = msg_class![env; NSRunLoop currentRunLoop];
+    let mode: id = ns_string::get_static_str(env, NSDefaultRunLoopMode);
+    let _: () = msg![env; run_loop addTimer:timer forMode:mode];
     timer
 }
 
@@ -134,17 +163,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())fire {
-    let &NSTimerHostObject {
-        target,
-        selector,
-        repeats,
-        ..
-    } = env.objc.borrow(this);
+    let repeats = env.objc.borrow::<NSTimerHostObject>(this).repeats;
 
     let pool: id = msg_class![env; NSAutoreleasePool new];
 
-    // Signature should be `- (void)timerDidFire:(NSTimer *)which`.
-    let _: () = msg_send(env, (target, selector, this));
+    send_action(env, this);
 
     release(env, pool);
 
@@ -159,6 +182,21 @@ pub const CLASSES: ClassExports = objc_classes! {
 @end
 
 };
+
+fn send_action(env: &mut Environment, timer: id) {
+    let &NSTimerHostObject {
+        target,
+        selector,
+        is_invocation,
+        ..
+    } = env.objc.borrow(timer);
+    if is_invocation {
+        () = msg![env; target invoke];
+    } else {
+        // Signature should be `- (void)timerDidFire:(NSTimer *)which`.
+        let _: () = msg_send(env, (target, selector, timer));
+    }
+}
 
 /// For use by `CADisplayLink`
 pub fn set_time_interval(env: &mut Environment, timer: id, interval: NSTimeInterval) {
@@ -261,8 +299,7 @@ pub(super) fn handle_timer(env: &mut Environment, timer: id) -> Option<Instant> 
 
     let pool: id = msg_class![env; NSAutoreleasePool new];
 
-    // Signature should be `- (void)timerDidFire:(NSTimer *)which`.
-    let _: () = msg_send(env, (target, selector, timer));
+    send_action(env, timer);
 
     env.objc
         .borrow_mut::<NSTimerHostObject>(timer)

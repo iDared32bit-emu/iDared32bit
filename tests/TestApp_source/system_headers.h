@@ -91,6 +91,7 @@ void (*method_getImplementation(Method m))(void);
 
 // Foundation
 
+@class NSInvocation;
 @class NSMethodSignature;
 @class NSError;
 @class NSString;
@@ -368,6 +369,10 @@ typedef double NSTimeInterval;
                                       selector:(SEL)selector
                                       userInfo:(id)user_info
                                        repeats:(BOOL)repeats;
++ (instancetype)scheduledTimerWithTimeInterval:(NSTimeInterval)interval
+                                    invocation:(NSInvocation *)invocation
+                                       repeats:(BOOL)repeats;
+- (void)fire;
 - (void)invalidate;
 - (BOOL)isValid;
 @end

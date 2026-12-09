@@ -9503,6 +9503,28 @@ int test_NSInvocation() {
   return 0;
 }
 
+int test_NSTimer_invocation() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  InvocationTarget *target = [[InvocationTarget new] autorelease];
+  SEL sel = NSSelectorFromString([NSString stringWithUTF8String:"storeValue:"]);
+  NSInvocation *inv = [NSInvocation
+      invocationWithMethodSignature:[target methodSignatureForSelector:sel]];
+  [inv setTarget:target];
+  [inv setSelector:sel];
+  NSObject *val = [[NSObject new] autorelease];
+  [inv setArgument:&val atIndex:2];
+  NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:60
+                                                invocation:inv
+                                                   repeats:YES];
+  [timer fire];
+  int res = target->receivedValue == val ? 0 : -1;
+  if (res == 0 && ![timer isValid])
+    res = -2;
+  [timer invalidate];
+  [pool drain];
+  return res;
+}
+
 int test_NSInvocation_scalarArguments() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
 
@@ -11306,6 +11328,7 @@ struct {
     FUNC_DEF(test_NSNumber_stringValue),
     FUNC_DEF(test_NSMethodSignature),
     FUNC_DEF(test_NSInvocation),
+    FUNC_DEF(test_NSTimer_invocation),
     FUNC_DEF(test_NSInvocation_scalarArguments),
     FUNC_DEF(test_NSInvocationOperation_invocation),
     FUNC_DEF(test_NSInvocation_invokeWithTarget),
