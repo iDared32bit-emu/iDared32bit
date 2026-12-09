@@ -288,6 +288,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())registerForRemoteNotificationTypes:(UIRemoteNotificationType)types {
     log!("TODO: ignoring registerForRemoteNotificationTypes:{}", types);
 }
+- (UIRemoteNotificationType)enabledRemoteNotificationTypes {
+    0 // UIRemoteNotificationTypeNone: registering never succeeds
+}
 
 - (NSInteger)applicationIconBadgeNumber {
     0 // default value
