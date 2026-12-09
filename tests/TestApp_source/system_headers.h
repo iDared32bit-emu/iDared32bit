@@ -461,6 +461,9 @@ typedef enum {
 - (NSUInteger)length;
 @end
 
+@interface NSMutableData : NSData
+@end
+
 @interface NSPropertyListSerialization : NSObject
 + (NSData *)dataFromPropertyList:(id)plist
                           format:(NSUInteger)format
