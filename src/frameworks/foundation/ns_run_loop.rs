@@ -63,6 +63,9 @@ struct NSRunLoopHostObject {
     timers: Vec<id>,
     /// Strong references to `NSPort*`, in the order they were added.
     ports: Vec<id>,
+    /// Strong references to `CFRunLoopSourceRef`s. Nothing can signal them
+    /// (no `CFRunLoopSourceSignal`), so like ports they only keep it running.
+    sources: Vec<id>,
     /// Set by `CFRunLoopStop`, cleared when the run loop stops.
     stopped: bool,
 }
@@ -185,6 +188,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let has_sources = env.current_thread == 0
         || !host_object.timers.is_empty()
         || !host_object.ports.is_empty()
+        || !host_object.sources.is_empty()
         || !host_object.selector_objects.is_empty()
         || !host_object.audio_queues.is_empty()
         || !host_object.audio_units.is_empty();
@@ -614,6 +618,25 @@ pub(super) fn run_loop_for_thread_id(env: &mut Environment, thread_id: ThreadId)
     run_loop_for_thread(env, class, thread_id)
 }
 
+/// For `CFRunLoopAddSource`.
+pub fn add_source(env: &mut Environment, run_loop: id, source: id) {
+    let sources = &env.objc.borrow::<NSRunLoopHostObject>(run_loop).sources;
+    if !sources.contains(&source) {
+        retain(env, source);
+        let host_object = env.objc.borrow_mut::<NSRunLoopHostObject>(run_loop);
+        host_object.sources.push(source);
+    }
+}
+
+/// For `CFRunLoopRemoveSource`.
+pub fn remove_source(env: &mut Environment, run_loop: id, source: id) {
+    let sources = &mut env.objc.borrow_mut::<NSRunLoopHostObject>(run_loop).sources;
+    if let Some(i) = sources.iter().position(|&s| s == source) {
+        sources.remove(i);
+        release(env, source);
+    }
+}
+
 /// Helper method for `mainRunLoop` and `currentRunLoop` NSThread class methods
 fn run_loop_for_thread(env: &mut Environment, this: Class, thread_id: ThreadId) -> id {
     if env.threads[thread_id]
@@ -629,6 +652,7 @@ fn run_loop_for_thread(env: &mut Environment, this: Class, thread_id: ThreadId) 
             selector_objects: VecDeque::new(),
             timers: Vec::new(),
             ports: Vec::new(),
+            sources: Vec::new(),
             stopped: false,
         });
         // TODO: is it OK to allocate static object for all threads,

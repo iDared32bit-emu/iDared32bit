@@ -9161,6 +9161,32 @@ int test_NSString_initWithData_nil() {
   return res;
 }
 
+static void *CFRunLoopSource_thread(void *result) {
+  CFRunLoopSourceContext context;
+  memset(&context, 0, sizeof(context));
+  CFRunLoopSourceRef source = CFRunLoopSourceCreate(NULL, 0, &context);
+  if (source == NULL) {
+    *(int *)result = -1;
+    return NULL;
+  }
+  // As ASIHTTPRequest's network thread does, so its run loop keeps running.
+  CFRunLoopRef loop = CFRunLoopGetCurrent();
+  CFRunLoopAddSource(loop, source, kCFRunLoopDefaultMode);
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+  CFRunLoopRemoveSource(loop, source, kCFRunLoopDefaultMode);
+  CFRelease(source);
+  *(int *)result = 0;
+  return NULL;
+}
+
+int test_CFRunLoopSource() {
+  int result = -2;
+  pthread_t thread;
+  pthread_create(&thread, NULL, CFRunLoopSource_thread, &result);
+  pthread_join(thread, NULL);
+  return result;
+}
+
 int test_NSString_dataUsingEncoding() {
   unsigned short chars[] = {'h', 0xe9};
   NSString *str = [[NSString alloc] initWithCharactersNoCopy:chars
@@ -11342,6 +11368,7 @@ struct {
     FUNC_DEF(test_CGContextGetTextPosition),
     FUNC_DEF(test_NSString_initWithData_nil),
     FUNC_DEF(test_NSString_dataUsingEncoding),
+    FUNC_DEF(test_CFRunLoopSource),
     FUNC_DEF(test_NSString_initWithCString_ShiftJIS),
     FUNC_DEF(test_NSString_initWithCharactersNoCopy),
     FUNC_DEF(test_strftime),
