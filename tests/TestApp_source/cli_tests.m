@@ -2549,6 +2549,13 @@ int test_getpeername() {
 }
 
 int test_gethostbyname() {
+  // localhost comes from /etc/hosts, so works offline.
+  struct hostent *h = gethostbyname("localhost");
+  if (h == NULL || h->h_addrtype != AF_INET || h->h_length != 4 ||
+      strcmp(h->h_name, "localhost") != 0 ||
+      *(in_addr_t *)h->h_addr_list[0] != htonl(INADDR_LOOPBACK)) {
+    return -1;
+  }
   h_errno = 0;
   if (gethostbyname("example.invalid") != NULL || h_errno != HOST_NOT_FOUND) {
     return -2;

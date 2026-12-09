@@ -132,13 +132,23 @@ fn freeaddrinfo(env: &mut Environment, addrinfo: MutPtr<addrinfo>) {
 
 fn gethostbyname(env: &mut Environment, name: ConstPtr<u8>) -> MutPtr<hostent> {
     let name_str = env.mem.cstr_at_utf8(name).unwrap();
-    // A numeric address needs no lookup, so it works even in airplane mode.
-    let Ok(ip) = name_str.parse::<std::net::Ipv4Addr>() else {
+    // A numeric address needs no lookup, so it works even in airplane mode,
+    // as does localhost (from /etc/hosts).
+    let ip = if name_str == "localhost" {
+        Ok(std::net::Ipv4Addr::LOCALHOST)
+    } else {
+        name_str.parse::<std::net::Ipv4Addr>()
+    };
+    let Ok(ip) = ip else {
         log!("TODO: gethostbyname({:?} \"{}\") => NULL", name, name_str);
         set_h_errno(env, HOST_NOT_FOUND);
         return Ptr::null();
     };
-    let name_str = ip.to_string();
+    let name_str = if name_str == "localhost" {
+        name_str.to_string()
+    } else {
+        ip.to_string()
+    };
 
     // The hostent, then: aliases (just NULL), addresses (one, then NULL),
     // the address, and the name (at most 16 bytes).
