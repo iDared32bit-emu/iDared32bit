@@ -27,12 +27,11 @@ Compatibility:
 - Fixed old screens and text staying visible in some games.
 - Fixed some games getting stuck on a black screen or between screens.
 - Added OpenGL ES features used by some 3D games.
-- Started on OpenGL ES 2.0, off by default (`--allow-opengl-es-2`, or "Experimental OpenGL ES 2.0" in the quick options): a few games that need it now run.
+- Started on OpenGL ES 2.0, off by default (`--allow-opengl-es-2`, or "Experimental OpenGL ES 2.0" in the quick options): a few games that need it now run. With it off, more of these games now say they need it instead of quitting or showing a black screen.
 - Fixed missing music and sound effects in some games, including games that mix their own audio.
 - Movies that a game plays inside its own screen are now shown there, not full screen.
 - Looping movies now loop, and games can pause and resume movies.
 - Fixed movies that kept playing after a game removed them or after returning to the app picker, and a crash when one movie follows another.
-- More games that need OpenGL ES 2.0 now say so instead of quitting or showing a black screen.
 - Fixed crashes in many games: when starting, moving between screens, opening options, saving, starting a battle or when a sound finishes, and in games that read dates, use the iPhone's locale, go online or use local Wi-Fi play.
 - Various small fixes.
 
