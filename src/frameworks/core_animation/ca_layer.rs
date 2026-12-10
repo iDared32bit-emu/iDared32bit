@@ -447,6 +447,43 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; new_layer init]
 }
 
+// A new copy as it's on screen now, mid-animation, of the same class. Not
+// in a layer tree: no superlayer or sublayers.
+- (id)presentationLayer {
+    let now = super::animation::State::current_presentation(env, this);
+    let class: id = msg![env; this class];
+    let copy: id = msg![env; class alloc];
+    if let Some(color) = &now.background_color {
+        retain(env, color.pattern);
+    }
+    retain(env, now.contents);
+    for &value in now.dynamic_values.values() {
+        retain(env, value);
+    }
+    let host = env.objc.borrow_mut::<CALayerHostObject>(copy);
+    host.delegate = now.delegate;
+    host.bounds = now.bounds;
+    host.position = now.position;
+    host.anchor_point = now.anchor_point;
+    host.affine_transform = now.affine_transform;
+    host.sublayer_transform = now.sublayer_transform;
+    host.hidden = now.hidden;
+    host.opaque = now.opaque;
+    host.opacity = now.opacity;
+    host.z_position = now.z_position;
+    host.background_color = now.background_color;
+    host.corner_radius = now.corner_radius;
+    host.border_width = now.border_width;
+    host.border_color = now.border_color;
+    host.contents_scale = now.contents_scale;
+    host.contents = now.contents;
+    host.contents_rect = now.contents_rect;
+    host.dynamic_values = now.dynamic_values;
+    host.contents_gravity = now.contents_gravity;
+    host.masks_to_bounds = now.masks_to_bounds;
+    autorelease(env, copy)
+}
+
 - (())dealloc {
     let &mut CALayerHostObject {
         actions,

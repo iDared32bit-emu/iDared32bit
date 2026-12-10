@@ -1300,6 +1300,28 @@ int test_CALayer_border() {
   return res;
 }
 
+// With no animations, the presentation layer is a copy of the layer.
+int test_CALayer_presentationLayer() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  CALayer *layer = [[CAGradientLayer new] autorelease];
+  CALayer *sublayer = [[CALayer new] autorelease];
+  [layer addSublayer:sublayer];
+  [layer setPosition:CGPointMake(10, 20)];
+  [layer setOpacity:0.5];
+  CALayer *copy = [layer presentationLayer];
+  int res = 0;
+  if (copy == layer || ![copy isKindOfClass:[CAGradientLayer class]])
+    res = -1;
+  else if ([copy position].x != 10 || [copy position].y != 20 ||
+           [copy opacity] != 0.5)
+    res = -2;
+  else if ([[copy sublayers] count] != 0 ||
+           [[sublayer presentationLayer] superlayer] != nil)
+    res = -3;
+  [pool drain];
+  return res;
+}
+
 // A view's content scale factor is its layer's contents scale.
 int test_CALayer_contentsScale() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -11268,6 +11290,7 @@ struct {
     FUNC_DEF(test_NSNumber_objCType),
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_border),
+    FUNC_DEF(test_CALayer_presentationLayer),
     FUNC_DEF(test_CALayer_contentsScale),
     FUNC_DEF(test_CALayer_sublayerTransform),
     FUNC_DEF(test_CALayer_dynamic_properties),

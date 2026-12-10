@@ -1084,6 +1084,13 @@ CATransform3D CATransform3DMakeScale(CGFloat sx, CGFloat sy, CGFloat sz);
 - (CGRect)convertRect:(CGRect)point toLayer:(CALayer *)layer;
 - (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key;
 - (void)removeAnimationForKey:(NSString *)key;
+- (id)presentationLayer;
+- (float)opacity;
+- (void)setOpacity:(float)opacity;
+- (NSArray *)sublayers;
+- (CALayer *)superlayer;
+@end
+@interface CAGradientLayer : CALayer
 @end
 @interface CATransaction : NSObject
 + (void)setValue:(id)value forKey:(NSString *)key;
