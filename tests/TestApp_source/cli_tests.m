@@ -4658,6 +4658,29 @@ int test_ungetc() {
   return 0;
 }
 
+int test_fread_after_fclose() {
+  FILE *file = fopen("test_ungetc", "r");
+  if (file == NULL) {
+    return -1;
+  }
+  fclose(file);
+  // Undefined, but on iPhone OS the FILE stays allocated and reads fail.
+  char buf[4];
+  if (fread(buf, 1, 3, file) != 0) {
+    return -2;
+  }
+  FILE *file2 = fopen("test_ungetc", "r");
+  if (file2 == NULL) {
+    return -3;
+  }
+  size_t read = fread(buf, 1, 3, file2);
+  fclose(file2);
+  if (read != 3 || buf[0] != 'a') {
+    return -4;
+  }
+  return 0;
+}
+
 int test_fscanf() {
   char str[256];
   int a;
@@ -11304,6 +11327,7 @@ struct {
     FUNC_DEF(test_swprintf),
     FUNC_DEF(test_realpath),
     FUNC_DEF(test_ungetc),
+    FUNC_DEF(test_fread_after_fclose),
     FUNC_DEF(test_fscanf),
     FUNC_DEF(test_fscanf_new),
     FUNC_DEF(test_fscanf_eof_before_match),

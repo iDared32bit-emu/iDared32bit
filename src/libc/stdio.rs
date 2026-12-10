@@ -11,7 +11,7 @@ use super::posix_io::{
 };
 use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant};
 use crate::fs::GuestPath;
-use crate::libc::errno::{get_errno, set_errno, EBUSY, EEXIST, EINVAL};
+use crate::libc::errno::{get_errno, set_errno, EBADF, EBUSY, EEXIST, EINVAL};
 use crate::libc::string::strlen;
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestUSize, Mem, MutPtr, MutVoidPtr, Ptr, SafeRead};
 use crate::Environment;
@@ -45,6 +45,9 @@ unsafe impl SafeRead for FILE {}
 #[derive(Default)]
 pub struct State {
     file_streams: HashMap<MutPtr<FILE>, FILEHostObject>,
+    /// Closed FILEs, kept for reuse as Darwin does, so that a FILE used
+    /// after `fclose` reads as closed instead of being freed memory.
+    closed_files: Vec<MutPtr<FILE>>,
 }
 impl State {
     fn get_mut(env: &mut Environment) -> &mut Self {
@@ -70,6 +73,28 @@ impl State {
             );
         }
         self.file_streams.get_mut(&file_ptr).unwrap()
+    }
+    fn new_file(env: &mut Environment, fd: posix_io::FileDescriptor) -> MutPtr<FILE> {
+        let res = match State::get_mut(env).closed_files.pop() {
+            Some(file_ptr) => {
+                env.mem.write(file_ptr, FILE { fd });
+                file_ptr
+            }
+            None => {
+                let res = env.mem.alloc_and_write(FILE { fd });
+                assert!(!State::get_mut(env).file_streams.contains_key(&res));
+                res
+            }
+        };
+        State::get_mut(env).file_streams.insert(
+            res,
+            FILEHostObject {
+                pushbacks: Vec::new(),
+                lock_count: 0,
+                owning_thread: None,
+            },
+        );
+        res
     }
     pub(crate) fn try_acquire_file_object_lock(
         &mut self,
@@ -154,19 +179,7 @@ fn fopen(env: &mut Environment, filename: ConstPtr<u8>, mode: ConstPtr<u8>) -> M
 
     match posix_io::open_direct(env, filename, flags) {
         -1 => Ptr::null(),
-        fd => {
-            let res = env.mem.alloc_and_write(FILE { fd });
-            assert!(!State::get_mut(env).file_streams.contains_key(&res));
-            State::get_mut(env).file_streams.insert(
-                res,
-                FILEHostObject {
-                    pushbacks: Vec::new(),
-                    lock_count: 0,
-                    owning_thread: None,
-                },
-            );
-            res
-        }
+        fd => State::new_file(env, fd),
     }
 }
 
@@ -464,6 +477,12 @@ fn fclose(env: &mut Environment, file_ptr: MutPtr<FILE>) -> i32 {
 
     _touchHLE_check_file_object_lock(env, file_ptr);
 
+    if env.mem.read(file_ptr).fd == -1 {
+        log!("Warning: fclose({:?}) of a closed FILE => EOF", file_ptr);
+        set_errno(env, EBADF);
+        return EOF;
+    }
+
     // This is needed in order to force lazy instantiation
     // of stdin-like host object.
     // Why the app may need to close stdin?
@@ -481,9 +500,15 @@ fn fclose(env: &mut Environment, file_ptr: MutPtr<FILE>) -> i32 {
             fd
         );
     }
-    assert!(State::get_mut(env).file_streams.remove(&file_ptr).is_some());
-
-    env.mem.free(file_ptr.cast());
+    // Like Darwin, keep the FILE for reuse: reading it now fails (EBADF).
+    let host_obj = State::get_mut(env).file_streams.get_mut(&file_ptr);
+    *host_obj.unwrap() = FILEHostObject {
+        pushbacks: Vec::new(),
+        lock_count: 0,
+        owning_thread: None,
+    };
+    env.mem.write(file_ptr, FILE { fd: -1 });
+    State::get_mut(env).closed_files.push(file_ptr);
 
     match posix_io::close(env, fd) {
         0 => 0,
@@ -666,19 +691,7 @@ fn tmpfile(env: &mut Environment) -> MutPtr<FILE> {
             assert!(get_errno(env) != EEXIST); // TODO
             Ptr::null()
         }
-        fd => {
-            let res = env.mem.alloc_and_write(FILE { fd });
-            assert!(!State::get_mut(env).file_streams.contains_key(&res));
-            State::get_mut(env).file_streams.insert(
-                res,
-                FILEHostObject {
-                    pushbacks: Vec::new(),
-                    lock_count: 0,
-                    owning_thread: None,
-                },
-            );
-            res
-        }
+        fd => State::new_file(env, fd),
     };
     assert!(!res.is_null());
     // Unlinking the file immediately.
