@@ -362,12 +362,6 @@ fn run_app(
         }
     }
 
-    if required_device_capabilities.contains(&"opengles-2")
-        || required_device_capabilities.contains(&"opengles-3")
-    {
-        echo!("Warning: app requires OpenGL ES 2.0+ support. Only OpenGL ES 1.1 is currently supported.");
-    }
-
     if just_info {
         return Ok(false);
     }
@@ -423,6 +417,13 @@ fn run_app(
     for option_arg in &option_args {
         let parse_result = options.parse_argument(option_arg);
         assert!(parse_result == Ok(true));
+    }
+
+    if (required_device_capabilities.contains(&"opengles-2")
+        || required_device_capabilities.contains(&"opengles-3"))
+        && !options.allow_gles2
+    {
+        echo!("Warning: app requires OpenGL ES 2.0+ support. Only OpenGL ES 1.1 is currently supported.");
     }
 
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
