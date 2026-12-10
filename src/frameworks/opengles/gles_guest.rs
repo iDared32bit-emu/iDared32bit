@@ -1913,6 +1913,19 @@ fn glGetUniformLocation(env: &mut Environment, program: GLuint, name: ConstPtr<u
 fn glUniform1i(env: &mut Environment, location: GLint, v0: GLint) {
     with_ctx_and_mem(env, |gles, _mem| unsafe { gles.Uniform1i(location, v0) })
 }
+fn glUniform4f(
+    env: &mut Environment,
+    location: GLint,
+    v0: GLfloat,
+    v1: GLfloat,
+    v2: GLfloat,
+    v3: GLfloat,
+) {
+    let v = [v0, v1, v2, v3];
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.Uniform4fv(location, 1, v.as_ptr())
+    })
+}
 fn glUniform1fv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLfloat>) {
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let value = mem.ptr_at(value, count.max(0) as GuestUSize);
@@ -2572,6 +2585,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glGetAttribLocation(_, _)),
     export_c_func!(glGetUniformLocation(_, _)),
     export_c_func!(glUniform1i(_, _)),
+    export_c_func!(glUniform4f(_, _, _, _, _)),
     export_c_func!(glUniform1fv(_, _, _)),
     export_c_func!(glUniform2fv(_, _, _)),
     export_c_func!(glUniform3fv(_, _, _)),
