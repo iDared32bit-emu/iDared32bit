@@ -22,8 +22,8 @@ use crate::frameworks::uikit::ui_view::ui_control::ui_text_field::{
     UITextAutocorrectionType,
 };
 use crate::frameworks::uikit::ui_view::ui_window::{
-    UIKeyboardDidHideNotification, UIKeyboardDidShowNotification, UIKeyboardWillHideNotification,
-    UIKeyboardWillShowNotification,
+    keyboard_user_info, UIKeyboardDidHideNotification, UIKeyboardDidShowNotification,
+    UIKeyboardWillHideNotification, UIKeyboardWillShowNotification,
 };
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_send, msg_super, nil, objc_classes,
@@ -442,9 +442,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 fn post(env: &mut Environment, this: id, name: &'static str) {
     let center: id = msg_class![env; NSNotificationCenter defaultCenter];
+    let info = keyboard_user_info(env, name);
     let name = get_static_str(env, name);
-    // TODO: userInfo
-    () = msg![env; center postNotificationName:name object:this userInfo:nil];
+    () = msg![env; center postNotificationName:name object:this userInfo:info];
 }
 
 fn delegate_sel(env: &mut Environment, this: id, name: &str) -> Option<(id, SEL)> {

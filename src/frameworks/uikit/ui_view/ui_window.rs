@@ -12,7 +12,7 @@
 use super::UIViewHostObject;
 use crate::dyld::{ConstantExports, HostConstant};
 use crate::frameworks::core_graphics::cg_affine_transform::CGAffineTransform;
-use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect};
+use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string;
 use crate::frameworks::uikit::ui_application::{
     UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight,
@@ -25,6 +25,8 @@ use crate::frameworks::uikit::ui_device::{
 use crate::objc::{
     id, msg, msg_class, msg_super, nil, objc_classes, release, retain, ClassExports,
 };
+use crate::window::DeviceOrientation;
+use crate::Environment;
 
 #[derive(Default)]
 pub struct State {
@@ -379,6 +381,88 @@ pub const UIKeyboardDidShowNotification: &str = "UIKeyboardDidShowNotification";
 pub const UIKeyboardWillHideNotification: &str = "UIKeyboardWillHideNotification";
 pub const UIKeyboardDidHideNotification: &str = "UIKeyboardDidHideNotification";
 pub const UIKeyboardBoundsUserInfoKey: &str = "UIKeyboardBoundsUserInfoKey";
+const UIKeyboardCenterBeginUserInfoKey: &str = "UIKeyboardCenterBeginUserInfoKey";
+const UIKeyboardCenterEndUserInfoKey: &str = "UIKeyboardCenterEndUserInfoKey";
+const UIKeyboardFrameBeginUserInfoKey: &str = "UIKeyboardFrameBeginUserInfoKey";
+const UIKeyboardFrameEndUserInfoKey: &str = "UIKeyboardFrameEndUserInfoKey";
+const UIKeyboardAnimationDurationUserInfoKey: &str = "UIKeyboardAnimationDurationUserInfoKey";
+const UIKeyboardAnimationCurveUserInfoKey: &str = "UIKeyboardAnimationCurveUserInfoKey";
+
+/// The `userInfo` of a keyboard notification, or nil for other names. Frames
+/// are iPhone OS's keyboard in screen coordinates (sliding in from the
+/// interface's bottom), not the host's own keyboard.
+pub fn keyboard_user_info(env: &mut Environment, name: &str) -> id {
+    let showing = match name {
+        UIKeyboardWillShowNotification | UIKeyboardDidShowNotification => true,
+        UIKeyboardWillHideNotification | UIKeyboardDidHideNotification => false,
+        _ => return nil,
+    };
+    let (w, h) = env.window().portrait_size();
+    let (w, h) = (w as CGFloat, h as CGFloat);
+    let ipad = w >= 768.0;
+    // (portrait height, landscape height)
+    let (kp, kl) = if ipad { (264.0, 352.0) } else { (216.0, 162.0) };
+    let rect = |x, y, width, height| CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize { width, height },
+    };
+    // (on screen, off screen)
+    let (on, off) = match env.window().current_rotation() {
+        DeviceOrientation::Portrait => (rect(0.0, h - kp, w, kp), rect(0.0, h, w, kp)),
+        DeviceOrientation::PortraitUpsideDown => (rect(0.0, 0.0, w, kp), rect(0.0, -kp, w, kp)),
+        // Home button on the right: the screen's left edge is at the bottom.
+        DeviceOrientation::LandscapeLeft => (rect(0.0, 0.0, kl, h), rect(-kl, 0.0, kl, h)),
+        DeviceOrientation::LandscapeRight => (rect(w - kl, 0.0, kl, h), rect(w, 0.0, kl, h)),
+    };
+    let (begin, end) = if showing { (off, on) } else { (on, off) };
+    let bounds = if on.size.width == w {
+        rect(0.0, 0.0, w, kp)
+    } else {
+        rect(0.0, 0.0, h, kl)
+    };
+    let center = |r: CGRect| CGPoint {
+        x: r.origin.x + r.size.width / 2.0,
+        y: r.origin.y + r.size.height / 2.0,
+    };
+
+    let dict: id = msg_class![env; NSMutableDictionary dictionary];
+    let values: [(&'static str, id); 7] = [
+        (
+            UIKeyboardBoundsUserInfoKey,
+            msg_class![env; NSValue valueWithCGRect:bounds],
+        ),
+        (
+            UIKeyboardCenterBeginUserInfoKey,
+            msg_class![env; NSValue valueWithCGPoint:(center(begin))],
+        ),
+        (
+            UIKeyboardCenterEndUserInfoKey,
+            msg_class![env; NSValue valueWithCGPoint:(center(end))],
+        ),
+        (
+            UIKeyboardFrameBeginUserInfoKey,
+            msg_class![env; NSValue valueWithCGRect:begin],
+        ),
+        (
+            UIKeyboardFrameEndUserInfoKey,
+            msg_class![env; NSValue valueWithCGRect:end],
+        ),
+        (
+            UIKeyboardAnimationDurationUserInfoKey,
+            msg_class![env; NSNumber numberWithDouble:0.3f64],
+        ),
+        // UIViewAnimationCurveEaseInOut
+        (
+            UIKeyboardAnimationCurveUserInfoKey,
+            msg_class![env; NSNumber numberWithInteger:0i32],
+        ),
+    ];
+    for (key, value) in values {
+        let key = ns_string::get_static_str(env, key);
+        () = msg![env; dict setObject:value forKey:key];
+    }
+    dict
+}
 
 pub const CONSTANTS: ConstantExports = &[
     (
@@ -406,8 +490,28 @@ pub const CONSTANTS: ConstantExports = &[
         HostConstant::NSString(UIKeyboardBoundsUserInfoKey),
     ),
     (
+        "_UIKeyboardCenterBeginUserInfoKey",
+        HostConstant::NSString(UIKeyboardCenterBeginUserInfoKey),
+    ),
+    (
+        "_UIKeyboardCenterEndUserInfoKey",
+        HostConstant::NSString(UIKeyboardCenterEndUserInfoKey),
+    ),
+    (
+        "_UIKeyboardFrameBeginUserInfoKey",
+        HostConstant::NSString(UIKeyboardFrameBeginUserInfoKey),
+    ),
+    (
         "_UIKeyboardFrameEndUserInfoKey",
-        HostConstant::NSString("UIKeyboardFrameEndUserInfoKey"),
+        HostConstant::NSString(UIKeyboardFrameEndUserInfoKey),
+    ),
+    (
+        "_UIKeyboardAnimationDurationUserInfoKey",
+        HostConstant::NSString(UIKeyboardAnimationDurationUserInfoKey),
+    ),
+    (
+        "_UIKeyboardAnimationCurveUserInfoKey",
+        HostConstant::NSString(UIKeyboardAnimationCurveUserInfoKey),
     ),
     (
         "_UIWindowLevelNormal",

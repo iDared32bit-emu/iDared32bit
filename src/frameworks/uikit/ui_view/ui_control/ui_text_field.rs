@@ -20,8 +20,8 @@ use crate::frameworks::uikit::ui_view::ui_toolbar::{
     draw_text_field_border, UITextBorderStyleLine, UITextBorderStyleNone,
 };
 use crate::frameworks::uikit::ui_view::ui_window::{
-    UIKeyboardDidHideNotification, UIKeyboardDidShowNotification, UIKeyboardWillHideNotification,
-    UIKeyboardWillShowNotification,
+    keyboard_user_info, UIKeyboardDidHideNotification, UIKeyboardDidShowNotification,
+    UIKeyboardWillHideNotification, UIKeyboardWillShowNotification,
 };
 use crate::impl_HostObject_with_superclass;
 use crate::objc::{
@@ -429,15 +429,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     let center: id = msg_class![env; NSNotificationCenter defaultCenter];
     let name = ns_string::get_static_str(env, UIKeyboardWillShowNotification);
-    // TODO: userInfo
-    let _: () = msg![env; center postNotificationName:name object:this userInfo:nil];
+    let info = keyboard_user_info(env, UIKeyboardWillShowNotification);
+    let _: () = msg![env; center postNotificationName:name object:this userInfo:info];
 
     env.framework_state.uikit.ui_responder.first_responder = this;
     env.on_parent_stack_in_coroutine(|window, _| window.start_text_input());
 
     let name = ns_string::get_static_str(env, UIKeyboardDidShowNotification);
-    // TODO: userInfo
-    let _: () = msg![env; center postNotificationName:name object:this userInfo:nil];
+    let info = keyboard_user_info(env, UIKeyboardDidShowNotification);
+    let _: () = msg![env; center postNotificationName:name object:this userInfo:info];
 
     // TODO: is it the right spot?
     env.objc.borrow_mut::<UITextFieldHostObject>(this).editing = true;
@@ -468,15 +468,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     let center: id = msg_class![env; NSNotificationCenter defaultCenter];
     let name = ns_string::get_static_str(env, UIKeyboardWillHideNotification);
-    // TODO: userInfo
-    let _: () = msg![env; center postNotificationName:name object:this userInfo:nil];
+    let info = keyboard_user_info(env, UIKeyboardWillHideNotification);
+    let _: () = msg![env; center postNotificationName:name object:this userInfo:info];
 
     env.framework_state.uikit.ui_responder.first_responder = nil;
     env.on_parent_stack_in_coroutine(|window, _| window.stop_text_input());
 
     let name = ns_string::get_static_str(env, UIKeyboardDidHideNotification);
-    // TODO: userInfo
-    let _: () = msg![env; center postNotificationName:name object:this userInfo:nil];
+    let info = keyboard_user_info(env, UIKeyboardDidHideNotification);
+    let _: () = msg![env; center postNotificationName:name object:this userInfo:info];
 
     // TODO: is it the right spot?
     env.objc.borrow_mut::<UITextFieldHostObject>(this).editing = false;
