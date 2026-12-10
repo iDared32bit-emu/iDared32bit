@@ -268,3 +268,5 @@ zombiegun3d: --allow-opengl-es-2
 com.doopop.ninjaslash: --allow-opengl-es-2
 # Warfare Inc. 1.2
 com.spiffcode.wi: --landscape-left
+# com.pjz.3dland
+com.pjz.3dland: --landscape-left
