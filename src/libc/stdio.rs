@@ -198,6 +198,12 @@ fn fread(
     if item_size == 0 {
         return 0;
     }
+    // A closed FILE (see `fclose`). Some games keep reading one, often.
+    if env.mem.read(file_ptr).fd == -1 {
+        log_dbg!("fread({:?}) of a closed FILE => 0", file_ptr);
+        set_errno(env, EBADF);
+        return 0;
+    }
 
     // Yes, the item_size/n_items split doesn't mean anything. The C standard
     // really does expect you to just multiply and divide like this, with no
