@@ -2211,6 +2211,10 @@ pub static UNSUPPORTED_FEATURE: std::sync::Mutex<Option<&str>> = std::sync::Mute
 pub static RETURN_TO_APP_PICKER_AFTER_ERROR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Set when a game crashed for lack of OpenGL ES 2.0.
+pub static RELAUNCH_WITH_GLES2: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Show an SDL messagebox for an error (typically after a panic).
 ///
 /// The window argument allows for passing in the parent window for the
@@ -2222,9 +2226,13 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
     let unsupported = UNSUPPORTED_FEATURE.lock().unwrap().take();
     let unsupported =
         unsupported.map(|f| format!("This game uses {f}, which is not supported yet"));
-    let error_message = if gles2_refused.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        "This game requires OpenGL ES 2.0, which is not supported yet"
-    } else if let Some(ref unsupported) = unsupported {
+    if gles2_refused.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        // It's run again with OpenGL ES 2.0 instead.
+        RELAUNCH_WITH_GLES2.store(true, std::sync::atomic::Ordering::Relaxed);
+        RETURN_TO_APP_PICKER_AFTER_ERROR.store(true, std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
+    let error_message = if let Some(ref unsupported) = unsupported {
         unsupported
     } else {
         error_message

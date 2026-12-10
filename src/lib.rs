@@ -221,7 +221,9 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
         return Ok(());
     }
 
+    let mut relaunch_args = None;
     loop {
+        let option_args = relaunch_args.take().unwrap_or_else(|| option_args.clone());
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_app(
                 bundle_path.clone(),
@@ -250,9 +252,41 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
         if options.headless {
             break Ok(());
         }
+        let launched = LAUNCHED.lock().unwrap().take();
+        let relaunch = &window::RELAUNCH_WITH_GLES2;
+        let relaunch = relaunch.swap(false, std::sync::atomic::Ordering::Relaxed);
+        if let Some((path, args, app_id)) = launched.filter(|_| relaunch) {
+            echo!("Running {} again with OpenGL ES 2.0.", app_id);
+            add_gles2_game(&app_id);
+            bundle_path = Some(path);
+            relaunch_args = Some(args);
+            continue;
+        }
         // Show the picker on the next iteration rather than relaunching the
         // directly-launched app.
         bundle_path = None;
+    }
+}
+
+/// The game being run: its path, options and bundle ID.
+static LAUNCHED: std::sync::Mutex<Option<(PathBuf, Vec<String>, String)>> =
+    std::sync::Mutex::new(None);
+
+fn is_gles2_game(app_id: &str) -> bool {
+    std::fs::read_to_string(paths::gles2_games_file())
+        .is_ok_and(|list| list.lines().any(|line| line == app_id))
+}
+
+fn add_gles2_game(app_id: &str) {
+    use std::io::Write;
+    let path = paths::gles2_games_file();
+    let res = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| writeln!(file, "{app_id}"));
+    if let Err(err) = res {
+        echo!("Warning: Could not write {}: {}", path.display(), err);
     }
 }
 
@@ -418,6 +452,13 @@ fn run_app(
         let parse_result = options.parse_argument(option_arg);
         assert!(parse_result == Ok(true));
     }
+
+    if !options.allow_gles2 && is_gles2_game(app_id) {
+        echo!("{} needed OpenGL ES 2.0 before, allowing it.", app_id);
+        options.allow_gles2 = true;
+    }
+    *LAUNCHED.lock().unwrap() =
+        Some((bundle_path.clone(), option_args.clone(), app_id.to_string()));
 
     if (required_device_capabilities.contains(&"opengles-2")
         || required_device_capabilities.contains(&"opengles-3"))

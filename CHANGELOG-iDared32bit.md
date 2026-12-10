@@ -27,7 +27,7 @@ Compatibility:
 - Fixed old screens and text staying visible in some games.
 - Fixed some games getting stuck on a black screen or between screens.
 - Added OpenGL ES features used by some 3D games.
-- Started on OpenGL ES 2.0, off by default (`--allow-opengl-es-2`, or "Experimental OpenGL ES 2.0" in the quick options): a few games that need it now run. With it off, more of these games now say they need it instead of quitting or showing a black screen.
+- Started on OpenGL ES 2.0, off by default (`--allow-opengl-es-2`, or "Experimental OpenGL ES 2.0" in the quick options): a few games that need it now run. Games that can only use OpenGL ES 2.0 now get it automatically: the first time one is found to need it, it restarts with it, and later launches use it straight away.
 - Fixed missing music and sound effects in some games, including games that mix their own audio.
 - Movies that a game plays inside its own screen are now shown there, not full screen.
 - Looping movies now loop, and games can pause and resume movies.

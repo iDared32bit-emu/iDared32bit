@@ -282,6 +282,17 @@ pub fn user_data_base_path() -> Cow<'static, Path> {
     }
 }
 
+/// Games found to need OpenGL ES 2.0, one bundle ID per line. Kept in
+/// Library on iOS, apart from the user's own files.
+pub fn gles2_games_file() -> PathBuf {
+    let base = user_data_base_path();
+    #[cfg(target_os = "ios")]
+    if let Some(parent) = base.parent() {
+        return parent.join("Library/OpenGLES2Games.txt");
+    }
+    base.join("OpenGLES2Games.txt")
+}
+
 /// Where files that can be rebuilt at any time are kept, out of sight of the
 /// user's own files. [None] if there's nowhere suitable.
 pub fn cache_dir() -> Option<PathBuf> {
