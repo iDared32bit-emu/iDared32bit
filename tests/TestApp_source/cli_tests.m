@@ -11196,6 +11196,27 @@ int test_NSFileManager_destinationOfSymbolicLink() {
   return res;
 }
 
+int test_NSValue_getValue() {
+  CGRect r = {{0, 0}, {0, 0}};
+  [[NSValue valueWithCGRect:CGRectMake(1, 2, 3, 4)] getValue:&r];
+  if (r.origin.x != 1 || r.origin.y != 2 || r.size.width != 3 ||
+      r.size.height != 4)
+    return -1;
+  CGPoint p = {0, 0};
+  [[NSValue valueWithCGPoint:CGPointMake(5, 6)] getValue:&p];
+  if (p.x != 5 || p.y != 6)
+    return -2;
+  int i = 0;
+  [[NSNumber numberWithInt:-7] getValue:&i];
+  if (i != -7)
+    return -3;
+  double d = 0;
+  [[NSNumber numberWithDouble:0.25] getValue:&d];
+  if (d != 0.25)
+    return -4;
+  return 0;
+}
+
 int test_NSValue_nonretainedObject() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   NSObject *obj = [NSObject new];
@@ -11510,6 +11531,7 @@ struct {
     FUNC_DEF(test_NSScanner_scanDouble),
     FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
     FUNC_DEF(test_NSValue_nonretainedObject),
+    FUNC_DEF(test_NSValue_getValue),
     FUNC_DEF(test_CGImageSource),
     FUNC_DEF(test_CFURLCreateAbsoluteURLWithBytes),
     FUNC_DEF(test_NSPredicate),

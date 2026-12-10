@@ -255,6 +255,38 @@ pub const CLASSES: ClassExports = objc_classes! {
             == env.objc.borrow::<NSValueHostObject>(other)
 }
 
+- (())getValue:(MutVoidPtr)buffer {
+    let mem = &mut env.mem;
+    if let Some(host) = env.objc.get_host_object(this) {
+        if let Some(value) = host.as_any().downcast_ref::<NSValueHostObject>() {
+            match *value {
+                NSValueHostObject::Object(o) => mem.write(buffer.cast(), o),
+                NSValueHostObject::CGPoint(v) => mem.write(buffer.cast(), v),
+                NSValueHostObject::CGSize(v) => mem.write(buffer.cast(), v),
+                NSValueHostObject::CGRect(v) => mem.write(buffer.cast(), v),
+                NSValueHostObject::CATransform3D(v) => mem.write(buffer.cast(), v),
+            }
+            return;
+        }
+        if let Some(number) = host.as_any().downcast_ref::<NSNumberHostObject>() {
+            match *number {
+                NSNumberHostObject::Bool(v) => mem.write(buffer.cast(), v as u8),
+                NSNumberHostObject::UnsignedLongLong(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::UnsignedInt(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::Int(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::LongLong(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::Float(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::Double(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::Short(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::UnsignedShort(v) => mem.write(buffer.cast(), v),
+                NSNumberHostObject::Char(v) => mem.write(buffer.cast(), v),
+            }
+            return;
+        }
+    }
+    unimplemented!("getValue: for {:?}", this);
+}
+
 - (MutVoidPtr)pointerValue {
     if let Some(NSValueHostObject::Object(object)) = env
         .objc
