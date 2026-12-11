@@ -496,6 +496,11 @@ const MOBCLIX_HELPERS: &[&str] = &[
     "MCSessionTracking",
 ];
 
+fn is_open_feint_class(name: &str) -> bool {
+    name.strip_prefix("OF")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()))
+}
+
 /// Decide whether a certain class/metaclass pair from the guest app should use
 /// fake class host objects and return the substitutions if so.
 ///
@@ -507,6 +512,7 @@ fn substitute_classes(
     mem: &Mem,
     class: Class,
     metaclass: Class,
+    has_open_feint: bool,
 ) -> Option<(Box<FakeClass>, Box<FakeClass>)> {
     let class_t { data, .. } = mem.read(class.cast());
     let class_rw_t { name, .. } = mem.read(data);
@@ -527,6 +533,9 @@ fn substitute_classes(
         || name.starts_with("Flurry")
         || name.starts_with("Mobclix")
         || name.starts_with("OpenFeint")
+        // OpenFeint's own classes, only where it's linked in: with OpenFeint
+        // faked, they'd look up controllers without its "OF" prefix.
+        || (has_open_feint && is_open_feint_class(name))
         || name.starts_with("FLStat")
         || name.starts_with("InMobi")
         || MOBCLIX_HELPERS.contains(&name)
@@ -715,6 +724,12 @@ impl ObjC {
 
         assert!(list.size % 4 == 0);
         let base: ConstPtr<Class> = Ptr::from_bits(list.addr);
+        let has_open_feint = (0..(list.size / 4)).any(|i| {
+            let class: Class = mem.read(base + i);
+            let class_t { data, .. } = mem.read(class.cast());
+            let class_rw_t { name, .. } = mem.read(data);
+            mem.cstr_at_utf8(name).unwrap() == "OpenFeint"
+        });
         for i in 0..(list.size / 4) {
             let class = mem.read(base + i);
             // Some linkers list a class twice (BackStab's GLLiveUtil).
@@ -723,30 +738,31 @@ impl ObjC {
             }
             let metaclass = Self::read_isa(class, mem);
 
-            let name = if let Some(fakes) = substitute_classes(mem, class, metaclass) {
-                let (class_host_object, metaclass_host_object) = fakes;
+            let name =
+                if let Some(fakes) = substitute_classes(mem, class, metaclass, has_open_feint) {
+                    let (class_host_object, metaclass_host_object) = fakes;
 
-                assert!(class_host_object.name == metaclass_host_object.name);
-                let name = class_host_object.name.clone();
+                    assert!(class_host_object.name == metaclass_host_object.name);
+                    let name = class_host_object.name.clone();
 
-                self.register_static_object(class, class_host_object);
-                self.register_static_object(metaclass, metaclass_host_object);
-                name
-            } else {
-                let class_host_object = Box::new(ClassHostObject::from_bin(
-                    class, /* is_metaclass: */ false, mem, self,
-                ));
-                let metaclass_host_object = Box::new(ClassHostObject::from_bin(
-                    metaclass, /* is_metaclass: */ true, mem, self,
-                ));
+                    self.register_static_object(class, class_host_object);
+                    self.register_static_object(metaclass, metaclass_host_object);
+                    name
+                } else {
+                    let class_host_object = Box::new(ClassHostObject::from_bin(
+                        class, /* is_metaclass: */ false, mem, self,
+                    ));
+                    let metaclass_host_object = Box::new(ClassHostObject::from_bin(
+                        metaclass, /* is_metaclass: */ true, mem, self,
+                    ));
 
-                assert!(class_host_object.name == metaclass_host_object.name);
-                let name = class_host_object.name.clone();
+                    assert!(class_host_object.name == metaclass_host_object.name);
+                    let name = class_host_object.name.clone();
 
-                self.register_static_object(class, class_host_object);
-                self.register_static_object(metaclass, metaclass_host_object);
-                name
-            };
+                    self.register_static_object(class, class_host_object);
+                    self.register_static_object(metaclass, metaclass_host_object);
+                    name
+                };
 
             self.classes.insert(name.to_string(), class);
         }
