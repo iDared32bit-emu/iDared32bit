@@ -498,6 +498,10 @@ pub trait GLES {
     unsafe fn Uniform2fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
     unsafe fn Uniform3fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
     unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat);
+    unsafe fn Uniform1iv(&mut self, location: GLint, count: GLsizei, value: *const GLint);
+    unsafe fn Uniform2iv(&mut self, location: GLint, count: GLsizei, value: *const GLint);
+    unsafe fn Uniform3iv(&mut self, location: GLint, count: GLsizei, value: *const GLint);
+    unsafe fn Uniform4iv(&mut self, location: GLint, count: GLsizei, value: *const GLint);
     unsafe fn UniformMatrix3fv(
         &mut self,
         location: GLint,
@@ -638,6 +642,18 @@ macro_rules! es2_passthrough {
         }
         unsafe fn Uniform4fv(&mut self, location: GLint, count: GLsizei, value: *const GLfloat) {
             $gl::Uniform4fv(location, count, value)
+        }
+        unsafe fn Uniform1iv(&mut self, location: GLint, count: GLsizei, value: *const GLint) {
+            $gl::Uniform1iv(location, count, value)
+        }
+        unsafe fn Uniform2iv(&mut self, location: GLint, count: GLsizei, value: *const GLint) {
+            $gl::Uniform2iv(location, count, value)
+        }
+        unsafe fn Uniform3iv(&mut self, location: GLint, count: GLsizei, value: *const GLint) {
+            $gl::Uniform3iv(location, count, value)
+        }
+        unsafe fn Uniform4iv(&mut self, location: GLint, count: GLsizei, value: *const GLint) {
+            $gl::Uniform4iv(location, count, value)
         }
         unsafe fn UniformMatrix3fv(
             &mut self,

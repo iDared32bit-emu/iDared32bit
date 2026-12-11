@@ -1983,6 +1983,35 @@ fn glUniform4fv(env: &mut Environment, location: GLint, count: GLsizei, value: C
         gles.Uniform4fv(location, count, value)
     })
 }
+fn glUniform1f(env: &mut Environment, location: GLint, v0: GLfloat) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.Uniform1fv(location, 1, &v0)
+    })
+}
+fn glUniform1iv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, count.max(0) as GuestUSize);
+        gles.Uniform1iv(location, count, value)
+    })
+}
+fn glUniform2iv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 2) as GuestUSize);
+        gles.Uniform2iv(location, count, value)
+    })
+}
+fn glUniform3iv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 3) as GuestUSize);
+        gles.Uniform3iv(location, count, value)
+    })
+}
+fn glUniform4iv(env: &mut Environment, location: GLint, count: GLsizei, value: ConstPtr<GLint>) {
+    with_ctx_and_mem(env, |gles, mem| unsafe {
+        let value = mem.ptr_at(value, (count.max(0) * 4) as GuestUSize);
+        gles.Uniform4iv(location, count, value)
+    })
+}
 fn glBindAttribLocation(env: &mut Environment, program: GLuint, index: GLuint, name: ConstPtr<u8>) {
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let name = mem.ptr_at(name, mem.cstr_at(name).len() as GuestUSize + 1);
@@ -2624,7 +2653,12 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glGetUniformLocation(_, _)),
     export_c_func!(glUniform1i(_, _)),
     export_c_func!(glUniform4f(_, _, _, _, _)),
+    export_c_func!(glUniform1f(_, _)),
     export_c_func!(glUniform1fv(_, _, _)),
+    export_c_func!(glUniform1iv(_, _, _)),
+    export_c_func!(glUniform2iv(_, _, _)),
+    export_c_func!(glUniform3iv(_, _, _)),
+    export_c_func!(glUniform4iv(_, _, _)),
     export_c_func!(glUniform2fv(_, _, _)),
     export_c_func!(glUniform3fv(_, _, _)),
     export_c_func!(glUniform4fv(_, _, _)),
