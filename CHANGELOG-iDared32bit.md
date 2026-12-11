@@ -7,31 +7,23 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 Usability:
 
 - Pickers and date pickers are now shown, and can be scrolled and tapped.
-- Text boxes that take several lines can now be typed into.
-- Lists that start a drag on a button or other item can now be scrolled.
-- Some games now support pinching with two fingers.
-- Fixed some games that stopped responding to taps.
-- Fixed the keyboard staying open after typing a name in some games.
+- Text boxes that take several lines can now be typed into, and lists can now be scrolled when a drag starts on a button or other item.
+- Some games now support pinching, rotating, dragging and tapping gestures.
+- Fixed some games that stopped responding to taps, and the keyboard staying open after typing a name in some games.
 - Fixed crashes and error messages in some games when pressing Home.
 - Games that stop on Game Center now say so, instead of showing a technical error.
 
 Compatibility:
 
-- Games now show the time and date in the device's time zone, not GMT.
-- Dates before 2001 and after 2037 now work in games.
+- Games now show the time and date in the device's time zone, not GMT, and dates before 2001 and after 2037 now work.
 - Games that ask for your location now act as if Location Services were off, instead of crashing.
 - More controls are now drawn: navigation bars with their titles and buttons, progress bars, info buttons, toolbar icons, text field borders and placeholders, and custom-coloured toolbars and segmented controls.
-- Fixed missing or upside-down pictures, text and shapes in some games.
-- Fixed missing text in some games that aren't in English.
-- Bold and italic text now stays bold and italic in more games.
-- Fixed old screens and text staying visible in some games.
+- Fixed missing, upside-down or leftover pictures, text and shapes in some games, including text in some games that aren't in English. Bold and italic text now stays bold and italic in more games.
 - Fixed some games getting stuck on a black screen or between screens.
 - Added OpenGL ES features used by some 3D games.
-- Started on OpenGL ES 2.0, off by default (`--allow-opengl-es-2`, or "Experimental OpenGL ES 2.0" in the quick options): a few games that need it now run. Games that can only use OpenGL ES 2.0 now get it automatically: the first time one is found to need it, it restarts with it, and later launches use it straight away.
+- Started on OpenGL ES 2.0. Games that can only use it now get it automatically: the first time one is found to need it, it restarts with it, and later launches use it straight away. It can also be turned on for other games with `--allow-opengl-es-2` or "Experimental OpenGL ES 2.0" in the quick options.
 - Fixed missing music and sound effects in some games, including games that mix their own audio.
-- Movies that a game plays inside its own screen are now shown there, not full screen.
-- Looping movies now loop, and games can pause and resume movies.
-- Fixed movies that kept playing after a game removed them or after returning to the app picker, and a crash when one movie follows another.
+- Movies that a game plays inside its own screen are now shown there, looping movies now loop, and games can pause and resume movies. Fixed movies that kept playing after a game removed them or after returning to the app picker, and a crash when one movie follows another.
 - Fixed crashes in many games: when starting, moving between screens, opening options, saving, starting a battle or when a sound finishes, and in games that read dates, use the iPhone's locale, go online or use local Wi-Fi play.
 - Various small fixes.
 
