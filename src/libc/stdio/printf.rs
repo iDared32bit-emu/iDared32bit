@@ -294,33 +294,29 @@ pub fn printf_inner<const NS_LOG: bool, F: Fn(&Mem, GuestUSize) -> u8>(
                     int.into()
                 };
 
+                // '+' does nothing for unsigned conversions.
+                let plus = prepend_sign && specifier != b'u' && int >= 0;
                 let int_with_precision = if precision.is_some_and(|value| value > 0) {
                     format!("{:01$}", int, precision.unwrap())
                 } else {
                     format!("{int}")
                 };
+                let int_with_precision = if plus {
+                    format!("+{int_with_precision}")
+                } else {
+                    int_with_precision
+                };
 
-                if pad_width > 0 {
-                    let pad_width = pad_width as usize;
-                    if pad_char == '0' && precision.is_none() {
-                        if prepend_sign {
-                            assert!(int != 0); // TODO
-                            assert!(pad_width > 0);
-                            if int > 0 {
-                                write!(&mut res, "+{:0>1$}", int, pad_width - 1).unwrap();
-                            } else {
-                                write!(&mut res, "-{:0>1$}", int.abs(), pad_width - 1).unwrap();
-                            }
-                        } else {
-                            write!(&mut res, "{int:0>pad_width$}").unwrap();
-                        }
+                let pad_width = pad_width as usize;
+                if pad_char == '0' && precision.is_none() {
+                    // Zeros go after the sign.
+                    if plus {
+                        write!(&mut res, "{int:+0pad_width$}").unwrap();
                     } else {
-                        assert!(!prepend_sign);
-                        write!(&mut res, "{int_with_precision:>pad_width$}").unwrap();
+                        write!(&mut res, "{int:0pad_width$}").unwrap();
                     }
                 } else {
-                    assert!(!prepend_sign);
-                    res.extend_from_slice(int_with_precision.as_bytes());
+                    write!(&mut res, "{int_with_precision:>pad_width$}").unwrap();
                 }
             }
             b'@' if NS_LOG => {

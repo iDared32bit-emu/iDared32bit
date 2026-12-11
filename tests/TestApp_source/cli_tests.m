@@ -452,6 +452,12 @@ int test_vsnprintf() {
     return -34;
   }
   free(str);
+  str = str_format("%+d|%+d|%+5d|%+u|%05d", 7, 0, -7, 7, -42);
+  if (strcmp(str, "+7|+0|   -7|7|-0042") != 0) {
+    free(str);
+    return -73;
+  }
+  free(str);
   // Test h length modifier (%hd, %hu, %hx, %ho)
   str = str_format("%hd", 42);
   if (strcmp(str, "42") != 0) {
