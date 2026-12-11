@@ -25,6 +25,9 @@ use touchHLE_stb_image_wrapper::*;
 pub struct Image {
     pixels: PixelStore,
     dimensions: (u32, u32),
+    /// Decoded from a file without alpha (e.g. JPEG, or PNG without
+    /// transparency), so every pixel is opaque.
+    opaque: bool,
 }
 
 enum PixelStore {
@@ -116,7 +119,7 @@ impl Image {
 
         let mut x: c_int = 0;
         let mut y: c_int = 0;
-        let mut _channels_in_file: c_int = 0;
+        let mut channels_in_file: c_int = 0;
 
         // TODO: we're currently assuming this is sRGB, can we check somehow?
 
@@ -135,7 +138,7 @@ impl Image {
                 len,
                 &mut x,
                 &mut y,
-                &mut _channels_in_file,
+                &mut channels_in_file,
                 4,
             )
         };
@@ -164,6 +167,8 @@ impl Image {
         Ok(Image {
             pixels: PixelStore::StbImage(pixels),
             dimensions: (width, height),
+            // Grey or RGB, without alpha or a transparent colour.
+            opaque: matches!(channels_in_file, 1 | 3),
         })
     }
 
@@ -174,7 +179,13 @@ impl Image {
         Image {
             pixels: PixelStore::Vec(pixels),
             dimensions,
+            opaque: false,
         }
+    }
+
+    /// See [Image::opaque].
+    pub fn is_opaque(&self) -> bool {
+        self.opaque
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
@@ -303,7 +314,9 @@ impl Clone for Image {
     fn clone(&self) -> Image {
         // Note: implicitly converts pixel storage from StbImage to Vec
         // (if needed)
-        Image::from_pixel_vec(self.pixels().to_vec(), self.dimensions)
+        let mut image = Image::from_pixel_vec(self.pixels().to_vec(), self.dimensions);
+        image.opaque = self.opaque;
+        image
     }
 }
 

@@ -386,11 +386,17 @@ fn CGImageCreateWithJPEGDataProvider(
     from_image(env, image)
 }
 
-fn CGImageGetAlphaInfo(_env: &mut Environment, _image: CGImageRef) -> CGImageAlphaInfo {
+fn CGImageGetAlphaInfo(env: &mut Environment, image: CGImageRef) -> CGImageAlphaInfo {
     // our Image type always returns premultiplied RGBA
     // (the premultiplied part must match what the real UIImage does, but
     // considering CgBI's design, maybe the order doesn't?)
-    kCGImageAlphaPremultipliedLast
+    // Files without alpha have none on iOS: some games make their own
+    // transparency then (a key colour). Our pixels still take 32 bits.
+    if borrow_image(&env.objc, image).is_opaque() {
+        kCGImageAlphaNoneSkipLast
+    } else {
+        kCGImageAlphaPremultipliedLast
+    }
 }
 
 fn CGImageGetColorSpace(env: &mut Environment, _image: CGImageRef) -> CGColorSpaceRef {

@@ -753,6 +753,7 @@ CGImageRef CGImageCreateWithJPEGDataProvider(CGDataProviderRef, const CGFloat *,
                                              bool, int);
 size_t CGImageGetWidth(CGImageRef);
 size_t CGImageGetHeight(CGImageRef);
+unsigned int CGImageGetAlphaInfo(CGImageRef);
 CGDataProviderRef CGImageGetDataProvider(CGImageRef);
 void CGImageRelease(CGImageRef image);
 CGImageRef CGImageMaskCreate(size_t, size_t, size_t, size_t, size_t,
@@ -802,6 +803,7 @@ typedef enum {
 } CGBlendMode;
 
 #define kCGImageAlphaPremultipliedLast 1
+#define kCGImageAlphaNoneSkipLast 5
 
 CGContextRef CGBitmapContextCreate(void *data, size_t width, size_t height,
                                    size_t bitsPerComponent, size_t bytesPerRow,

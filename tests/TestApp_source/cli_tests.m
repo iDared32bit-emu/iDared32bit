@@ -8707,6 +8707,18 @@ int test_UIImage_drawAsPatternInRect() {
   return res;
 }
 
+int test_CGImageGetAlphaInfo() {
+  // Files without alpha give images without alpha, as on iOS.
+  UIImage *jpeg =
+      [UIImage imageWithData:UIImageJPEGRepresentation(red_over_blue(), 1)];
+  if (CGImageGetAlphaInfo([jpeg CGImage]) != kCGImageAlphaNoneSkipLast)
+    return -1;
+  UIImage *png = [UIImage imageWithData:UIImagePNGRepresentation(jpeg)];
+  if (CGImageGetAlphaInfo([png CGImage]) != kCGImageAlphaPremultipliedLast)
+    return -2;
+  return 0;
+}
+
 int test_UIImagePNGRepresentation() {
   NSData *png = UIImagePNGRepresentation(red_over_blue());
   if ([png length] < 8 || memcmp([png bytes], "\x89PNG", 4) != 0)
@@ -11510,6 +11522,7 @@ struct {
     FUNC_DEF(test_NSString_drawAtPoint_baselineAdjustment),
     FUNC_DEF(test_UIImage_drawAsPatternInRect),
     FUNC_DEF(test_UIImagePNGRepresentation),
+    FUNC_DEF(test_CGImageGetAlphaInfo),
     FUNC_DEF(test_UIImageJPEGRepresentation),
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSPropertyListSerialization_unsigned),
