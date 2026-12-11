@@ -165,13 +165,11 @@ fn rmdir(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
 
 fn gethostname(env: &mut Environment, name: MutPtr<u8>, namelen: GuestUSize) -> i32 {
     // TODO: define unique hostname once networking is supported
-    let hostname = "iPhone";
+    let hostname = crate::libc::sysctl::hostname(env);
     let len: GuestUSize = hostname.len().try_into().unwrap();
     // TODO: check against HOST_NAME_MAX
     assert!(namelen > len);
-    env.mem
-        .bytes_at_mut(name, len)
-        .copy_from_slice(hostname.as_bytes());
+    env.mem.bytes_at_mut(name, len).copy_from_slice(hostname);
     env.mem.write(name + len, b'\0');
     0 // Success
 }

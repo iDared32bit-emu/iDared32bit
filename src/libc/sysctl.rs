@@ -110,7 +110,7 @@ static SYSCTL_VALUES: [(SysCtlNamePath, &str, SysInfoType); 30] = [
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSTYPE), "kern.ostype", SysInfoType::String(b"Darwin")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSRELEASE), "kern.osrelease", SysInfoType::String(b"10.0.0d3")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSREV), "kern.osrevision", SysInfoType::String(b"199506")),
-    (SysCtlNamePath::Length2(CTL_KERN, KERN_HOSTNAME), "kern.hostname", SysInfoType::String(b"iPhone")), // as UIDevice name
+    (SysCtlNamePath::Length2(CTL_KERN, KERN_HOSTNAME), "kern.hostname", SysInfoType::String(b"iPhone")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_VERSION), "kern.version", SysInfoType::String(b"Darwin Kernel Version 10.0.0d3: Wed May 13 22:11:58 PDT 2009; root:xnu-1357.2.89~4/RELEASE_ARM_S5L8900X")),
     (SysCtlNamePath::Length2(CTL_KERN, KERN_OSVERSION), "kern.osversion", SysInfoType::String(b"7A341")),
     // Last 0 here is an unnamed placeholder
@@ -149,10 +149,20 @@ pub fn hw_machine(env: &Environment) -> &'static [u8] {
     }
 }
 
+/// `kern.hostname`: the device's default name, as UIDevice `name` gives.
+pub fn hostname(env: &Environment) -> &'static [u8] {
+    if env.options.device_family == Some(DeviceFamily::iPad) {
+        b"iPad"
+    } else {
+        b"iPhone"
+    }
+}
+
 /// Values that differ for iPad apps, which run as if on the original iPad.
 fn for_device_family(env: &Environment, name: &str, val: SysInfoType) -> SysInfoType {
     match name {
         "hw.machine" => SysInfoType::String(hw_machine(env)),
+        "kern.hostname" => SysInfoType::String(hostname(env)),
         "hw.model" if env.options.device_family == Some(DeviceFamily::iPad) => {
             SysInfoType::String(b"K48AP")
         }

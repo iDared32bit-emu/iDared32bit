@@ -35,8 +35,9 @@ fn uname(env: &mut Environment, name: MutPtr<utsname>) -> i32 {
     let sysname = b"Darwin\0";
     uts_name.sysname[..sysname.len()].copy_from_slice(sysname);
     // Same as sysctlbyname 'kern.hostname'
-    let nodename = b"iPhone\0";
+    let nodename = crate::libc::sysctl::hostname(env);
     uts_name.nodename[..nodename.len()].copy_from_slice(nodename);
+    uts_name.nodename[nodename.len()] = 0;
     // Same as sysctlbyname 'kern.osrelease'
     let release = b"10.0.0d3\0";
     uts_name.release[..release.len()].copy_from_slice(release);

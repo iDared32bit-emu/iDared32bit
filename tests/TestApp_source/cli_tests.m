@@ -9162,6 +9162,14 @@ int test_uname() {
       strcmp(name.machine, machine) != 0) {
     return -2;
   }
+  // The same name from uname, gethostname and sysctlbyname.
+  char host[64], host2[64];
+  len = sizeof(host2);
+  if (gethostname(host, sizeof(host)) != 0 ||
+      sysctlbyname("kern.hostname", host2, &len, NULL, 0) != 0 ||
+      strcmp(name.nodename, host) != 0 || strcmp(host, host2) != 0) {
+    return -2;
+  }
 #ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
   // An ARM CPU has no x86 features.
   int has_sse2 = 0;
