@@ -2204,6 +2204,18 @@ fn glDisableVertexAttribArray(env: &mut Environment, index: GLuint) {
         gles.DisableVertexAttribArray(index)
     })
 }
+fn glVertexAttrib4f(
+    env: &mut Environment,
+    index: GLuint,
+    x: GLfloat,
+    y: GLfloat,
+    z: GLfloat,
+    w: GLfloat,
+) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.VertexAttrib4f(index, x, y, z, w)
+    })
+}
 fn glVertexAttribPointer(
     env: &mut Environment,
     index: GLuint,
@@ -2680,6 +2692,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glUniformMatrix4fv(_, _, _, _)),
     export_c_func!(glEnableVertexAttribArray(_)),
     export_c_func!(glDisableVertexAttribArray(_)),
+    export_c_func!(glVertexAttrib4f(_, _, _, _, _)),
     export_c_func!(glVertexAttribPointer(_, _, _, _, _, _)),
     // Clearing
     export_c_func!(glClear(_)),

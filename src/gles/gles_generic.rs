@@ -550,6 +550,14 @@ pub trait GLES {
         transpose: GLboolean,
         value: *const GLfloat,
     );
+    unsafe fn VertexAttrib4f(
+        &mut self,
+        index: GLuint,
+        x: GLfloat,
+        y: GLfloat,
+        z: GLfloat,
+        w: GLfloat,
+    );
     unsafe fn EnableVertexAttribArray(&mut self, index: GLuint);
     unsafe fn DisableVertexAttribArray(&mut self, index: GLuint);
     unsafe fn GetVertexAttribiv(&mut self, index: GLuint, pname: GLenum, params: *mut GLint);
@@ -737,6 +745,16 @@ macro_rules! es2_passthrough {
             value: *const GLfloat,
         ) {
             $gl::UniformMatrix4fv(location, count, transpose, value)
+        }
+        unsafe fn VertexAttrib4f(
+            &mut self,
+            index: GLuint,
+            x: GLfloat,
+            y: GLfloat,
+            z: GLfloat,
+            w: GLfloat,
+        ) {
+            $gl::VertexAttrib4f(index, x, y, z, w)
         }
         unsafe fn EnableVertexAttribArray(&mut self, index: GLuint) {
             $gl::EnableVertexAttribArray(index)
