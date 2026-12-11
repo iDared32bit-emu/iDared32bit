@@ -2164,6 +2164,34 @@ impl GLES for GLES1OnGL2<'_> {
             self.state.pending_error = Some(gl21::INVALID_ENUM);
         }
     }
+    unsafe fn CompressedTexSubImage2D(
+        &mut self,
+        _target: GLenum,
+        _level: GLint,
+        _xoffset: GLint,
+        _yoffset: GLint,
+        _width: GLsizei,
+        _height: GLsizei,
+        format: GLenum,
+        _image_size: GLsizei,
+        _data: *const GLvoid,
+    ) {
+        // An iPhone's formats (PVRTC and paletted) can't be partly replaced,
+        // and it has no others.
+        let iphone_format = matches!(
+            format,
+            gles11::COMPRESSED_RGB_PVRTC_4BPPV1_IMG
+                | gles11::COMPRESSED_RGBA_PVRTC_4BPPV1_IMG
+                | gles11::COMPRESSED_RGB_PVRTC_2BPPV1_IMG
+                | gles11::COMPRESSED_RGBA_PVRTC_2BPPV1_IMG
+        ) || PalettedTextureFormat::get_info(format).is_some();
+        log!("CompressedTexSubImage2D format {:#x}: refused", format);
+        self.state.pending_error = Some(if iphone_format {
+            gl21::INVALID_OPERATION
+        } else {
+            gl21::INVALID_ENUM
+        });
+    }
     unsafe fn CopyTexImage2D(
         &mut self,
         target: GLenum,

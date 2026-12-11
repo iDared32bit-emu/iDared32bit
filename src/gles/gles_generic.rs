@@ -319,6 +319,18 @@ pub trait GLES {
         image_size: GLsizei,
         data: *const GLvoid,
     );
+    unsafe fn CompressedTexSubImage2D(
+        &mut self,
+        target: GLenum,
+        level: GLint,
+        xoffset: GLint,
+        yoffset: GLint,
+        width: GLsizei,
+        height: GLsizei,
+        format: GLenum,
+        image_size: GLsizei,
+        data: *const GLvoid,
+    );
     unsafe fn CopyTexImage2D(
         &mut self,
         target: GLenum,
