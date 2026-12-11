@@ -253,8 +253,7 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     // view. On iOS each GL context/view has its own FBO and they are never
     // shared, so the composited frame must be drawn into this framebuffer for
     // SDL swapBuffers (which presents the current context's view renderbuffer)
-    // to show it. Queried after making the internal context current (which
-    // attaches its view to the window); 0 on desktop GL.
+    // to show it. 0 on desktop GL.
     let default_fb = window.internal_ctx_default_framebuffer();
     let mut gles = window.make_internal_gl_ctx_current();
 

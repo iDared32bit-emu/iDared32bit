@@ -1633,18 +1633,36 @@ impl Window {
     /// FBO/renderbuffer, and framebuffer objects are never shared between
     /// contexts, so the composite must be drawn into *this* framebuffer for
     /// SDL's `swapBuffers` (which presents the current context's view
-    /// renderbuffer) to show it. SDL reports the framebuffer of whichever view
-    /// is currently attached to the window, and making the internal context
-    /// current is what attaches its view — so this makes the internal context
-    /// current first, then reads the value. On desktop GL there is no such
+    /// renderbuffer) to show it. This makes the internal context current,
+    /// then asks its view. On desktop GL there is no such
     /// per-view framebuffer and 0 is the genuine default framebuffer.
     pub fn internal_ctx_default_framebuffer(&mut self) -> u32 {
         #[cfg(target_os = "ios")]
         {
-            // Attach the internal context's view (drops immediately; the SDL
-            // context stays current afterwards).
+            use std::os::raw::{c_char, c_void};
+
+            #[link(name = "objc")]
+            extern "C" {
+                fn sel_registerName(name: *const c_char) -> *mut c_void;
+                fn objc_msgSend();
+            }
+
+            // Drops immediately; the SDL context stays current afterwards.
             let _ = self.make_internal_gl_ctx_current();
-            self.get_sys_wm_info_ios().framebuffer
+            // SDL reports the on-screen view's framebuffer, which may be an
+            // app context's (a view only goes on screen when it swaps), so
+            // ask the current context's own view.
+            type Id = *mut c_void;
+            unsafe {
+                let send_id: unsafe extern "C" fn(Id, Id) -> Id =
+                    std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+                let send_u32: unsafe extern "C" fn(Id, Id) -> u32 =
+                    std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+                let sel = |name: &[u8]| sel_registerName(name.as_ptr() as *const _);
+                let context = sdl2_sys::SDL_GL_GetCurrentContext() as Id;
+                let view = send_id(context, sel(b"sdlView\0"));
+                send_u32(view, sel(b"drawableFramebuffer\0"))
+            }
         }
         #[cfg(not(target_os = "ios"))]
         0
