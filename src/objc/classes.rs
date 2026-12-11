@@ -717,6 +717,10 @@ impl ObjC {
         let base: ConstPtr<Class> = Ptr::from_bits(list.addr);
         for i in 0..(list.size / 4) {
             let class = mem.read(base + i);
+            // Some linkers list a class twice (BackStab's GLLiveUtil).
+            if self.objects.contains_key(&class) {
+                continue;
+            }
             let metaclass = Self::read_isa(class, mem);
 
             let name = if let Some(fakes) = substitute_classes(mem, class, metaclass) {
