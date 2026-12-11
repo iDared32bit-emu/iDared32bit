@@ -6302,6 +6302,16 @@ int test_class_cluster_subclasses() {
   return res;
 }
 
+int test_NSDictionary_objectsAndKeys_empty() {
+  NSDictionary *dict = [NSDictionary dictionaryWithObjectsAndKeys:nil];
+  if (!dict || [dict count] != 0)
+    return -1;
+  dict = [[NSDictionary alloc] initWithObjectsAndKeys:nil];
+  int res = (dict && [dict count] == 0) ? 0 : -2;
+  [dict release];
+  return res;
+}
+
 int test_NSDictionary_values() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   NSString *a = [NSString stringWithUTF8String:"a"];
@@ -11466,6 +11476,7 @@ struct {
     FUNC_DEF(test_NSMutableSet_addObjectsFromArray),
     FUNC_DEF(test_class_cluster_subclasses),
     FUNC_DEF(test_NSDictionary_values),
+    FUNC_DEF(test_NSDictionary_objectsAndKeys_empty),
     FUNC_DEF(test_CFMutableDictionary_NullCallbacks),
     FUNC_DEF(test_CFMutableDictionary_CustomCallbacks_PrimitiveTypes),
     FUNC_DEF(test_CFMutableDictionary_CustomCallbacks_CFTypes),

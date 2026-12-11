@@ -290,20 +290,15 @@ pub fn init_with_objects_and_keys(
     first_object: id,
     mut va_args: VaList,
 ) -> id {
-    let first_key: id = va_args.next(env);
-    assert!(first_key != nil); // TODO: raise proper exception
-
     let mut host_object = <DictionaryHostObject as Default>::default();
-    host_object.insert(env, first_key, first_object, /* copy_key: */ true);
 
-    loop {
-        let object: id = va_args.next(env);
-        if object == nil {
-            break;
-        }
+    // A nil first object ends the list at once: an empty dictionary.
+    let mut object = first_object;
+    while object != nil {
         let key: id = va_args.next(env);
         assert!(key != nil); // TODO: raise proper exception
         host_object.insert(env, key, object, /* copy_key: */ true);
+        object = va_args.next(env);
     }
 
     *env.objc.borrow_mut(this) = host_object;
