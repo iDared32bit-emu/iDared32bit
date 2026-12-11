@@ -270,3 +270,5 @@ com.doopop.ninjaslash: --allow-opengl-es-2
 com.spiffcode.wi: --landscape-left
 # com.pjz.3dland
 com.pjz.3dland: --landscape-left
+# Chess & Backgammon Classics
+com.gameloft.ChessAndBackgammonClassics: --landscape-left
