@@ -388,6 +388,9 @@ pub fn file_url_relative_to(env: &mut Environment, relative: &str, base: &str) -
 /// Shortcut for host code: the relative part of a file URL made relative to
 /// a base, if it is one.
 pub fn relative_path(env: &mut Environment, url: id) -> Option<id> {
+    if url == nil {
+        return None;
+    }
     match *env.objc.borrow(url) {
         NSURLHostObject::FileURL { relative, .. } if relative != nil => Some(relative),
         _ => None,
