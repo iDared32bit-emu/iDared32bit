@@ -18,6 +18,7 @@ use crate::objc::{
 };
 use crate::window::DeviceOrientation;
 use crate::Environment;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct State {
@@ -239,6 +240,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     notify_will_terminate(env);
     env.return_to_app_picker = true;
     true
+}
+
+// Private, but games use them to quit: the app is told it's quitting, then
+// ends, so neither returns.
+- (())terminateWithSuccess {
+    () = msg![env; this terminate];
+}
+- (())terminate {
+    if env.return_to_app_picker {
+        return;
+    }
+    echo!("App called terminate, returning to app picker.");
+    env.quit_deadline = Some(Instant::now() + Duration::from_secs(5));
+    notify_will_terminate(env);
+    env.return_to_app_picker = true;
+    env.yield_thread(crate::environment::ThreadBlock::NotBlocked);
 }
 
 // TODO: ignore touches
