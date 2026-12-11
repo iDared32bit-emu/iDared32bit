@@ -24,7 +24,12 @@ private final class MovieWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let view = super.hitTest(point, with: event)
         if passesTouches {
-            return nil
+            // Except our close button.
+            guard let close = Movie.controller?.close, let view,
+                  view.isDescendant(of: close) else {
+                return nil
+            }
+            return view
         }
         // In the game's view, only the movie's own controls take touches.
         if let controller = Movie.controller, controller.embedded != nil {
@@ -49,6 +54,9 @@ private final class MovieViewController: UIViewController {
     /// The game's orientations (SDL's view controller's).
     var allowed = UIInterfaceOrientationMask.all
     var controls = true
+    /// Also shown for full-screen movies without controls, so they can be
+    /// skipped, though iPhone OS had no way to.
+    var close: UIButton?
     /// The game's view's top-left, top-right and bottom-left corners, if
     /// the movie plays in it instead of full screen.
     var embedded: (CGPoint, CGPoint, CGPoint)? {
@@ -68,9 +76,6 @@ private final class MovieViewController: UIViewController {
         content.addSubview(player.view)
         player.didMove(toParent: self)
         player.showsPlaybackControls = controls
-        guard controls else {
-            return
-        }
         // AVKit only has its own close button when presented by itself.
         let close = UIButton(type: .close, primaryAction: UIAction { _ in
             idaredMovieStop()
@@ -84,10 +89,12 @@ private final class MovieViewController: UIViewController {
             ),
             close.topAnchor.constraint(equalTo: content.topAnchor, constant: 24),
         ])
+        self.close = close
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        close?.isHidden = !controls && embedded != nil
         if let corners = embedded {
             let (topLeft, topRight, bottomLeft) = corners
             let across = CGPoint(
