@@ -917,11 +917,10 @@ impl GLES for GLES1OnGL2<'_> {
             || cap == gl21::TEXTURE
         {
             log_dbg!("Tolerating glEnable({:#x})", cap);
-        } else {
-            assert!(
-                CAPABILITIES.contains(&cap),
-                "Unexpected capability for glEnable({cap:#x})"
-            );
+        } else if !CAPABILITIES.contains(&cap) {
+            log_dbg!("glEnable({:#x}): not a capability, GL_INVALID_ENUM", cap);
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
+            return;
         }
         gl21::Enable(cap);
     }
@@ -958,7 +957,9 @@ impl GLES for GLES1OnGL2<'_> {
         } else if GET_PARAMS.contains(cap) || UNSUPPORTED_GET_PARAMS.contains(cap) {
             log_dbg!("Tolerating glDisable({:#x}) of parameter", cap);
         } else {
-            panic!("Unexpected glDisable({cap:#x})");
+            log_dbg!("glDisable({:#x}): not a capability, GL_INVALID_ENUM", cap);
+            self.state.pending_error = Some(gl21::INVALID_ENUM);
+            return;
         }
         gl21::Disable(cap);
     }
