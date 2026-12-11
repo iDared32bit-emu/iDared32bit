@@ -6,6 +6,7 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 
 Usability:
 
+- The app picker on iPhone and iPad now has a search box for finding games by name.
 - Pickers and date pickers are now shown, and can be scrolled and tapped.
 - Text boxes that take several lines can now be typed into, and lists can now be scrolled when a drag starts on a button or other item.
 - Some games now support pinching, rotating, dragging and tapping gestures.

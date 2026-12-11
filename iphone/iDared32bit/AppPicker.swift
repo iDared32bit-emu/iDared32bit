@@ -213,6 +213,16 @@ final class PickerModel: ObservableObject {
 
     @Published var safeInsets = UIEdgeInsets.zero
     @Published var page = 0
+    /// Typed in the search box: only games whose names have it are shown.
+    @Published var search = "" {
+        didSet {
+            if oldValue.isEmpty && !search.isEmpty {
+                pageBeforeSearch = page
+            }
+            page = search.isEmpty ? pageBeforeSearch : 0
+        }
+    }
+    private var pageBeforeSearch = 0
     @Published var pressedApp: Int?
     @Published var showingSettings = false
     @Published var showingCopyright = false
@@ -503,8 +513,21 @@ final class PickerModel: ObservableObject {
         else {
             return
         }
-        let lines = ["reload", String(page)] + quickOptionValues.map(String.init)
+        let unfilteredPage = search.isEmpty ? page : pageBeforeSearch
+        let lines = ["reload", String(unfilteredPage)]
+            + quickOptionValues.map(String.init)
         result = lines.joined(separator: "\n")
+    }
+
+    /// The games shown, as indices into `input.apps`.
+    var shownApps: [Int] {
+        let search = search.trimmingCharacters(in: .whitespaces)
+        guard !search.isEmpty else {
+            return Array(input.apps.indices)
+        }
+        return input.apps.indices.filter {
+            input.apps[$0].name.localizedStandardContains(search)
+        }
     }
 
     /// Rust turns the quick option values into option arguments.
@@ -636,6 +659,8 @@ struct PickerLayout {
     let headerContent: CGRect
     let insets: UIEdgeInsets
     let bar: CGRect
+    /// The search box, under the header.
+    let search: CGRect
     let gridFrame: CGRect
     let pageControlFrame: CGRect
     let columns: Int
@@ -669,11 +694,18 @@ struct PickerLayout {
             height: 64
         )
         pageControlFrame = CGRect(x: 0, y: bar.minY - 30, width: size.width, height: 26)
+        let searchWidth = min(size.width - 32, 500)
+        search = CGRect(
+            x: (size.width - searchWidth) / 2,
+            y: header.maxY + 12,
+            width: searchWidth,
+            height: 36
+        )
         gridFrame = CGRect(
             x: 0,
-            y: header.maxY + 18,
+            y: search.maxY + 16,
             width: size.width,
-            height: pageControlFrame.minY - header.maxY - 18
+            height: pageControlFrame.minY - search.maxY - 16
         )
 
         // 4 columns on a phone, more on something wider.
@@ -908,6 +940,8 @@ struct PickerView: View {
                     .place(layout.gridFrame.insetBy(dx: 10, dy: 10))
                 } else {
                     IconGrid(model: model, layout: layout)
+                    SearchField(model: model)
+                        .place(layout.search)
                 }
                 Header(model: model, layout: layout)
                 ActionBar(model: model)
@@ -1114,27 +1148,37 @@ struct IconGrid: View {
     @State private var dragStart: CGPoint?
 
     private var pageCount: Int {
-        (model.input.apps.count + layout.appsPerPage - 1) / layout.appsPerPage
+        let count = model.shownApps.count
+        return max((count + layout.appsPerPage - 1) / layout.appsPerPage, 1)
     }
 
-    private var pageRange: Range<Int> {
+    /// The games on the current page, as indices into `input.apps`.
+    private var pageApps: [Int] {
+        let apps = model.shownApps
         let page = min(model.page, pageCount - 1)
         let start = page * layout.appsPerPage
-        return start..<min(start + layout.appsPerPage, model.input.apps.count)
+        return Array(apps[start..<min(start + layout.appsPerPage, apps.count)])
     }
 
     var body: some View {
-        let range = pageRange
+        let apps = pageApps
         let font = UIFont.systemFont(ofSize: labelFontSize, weight: .medium)
         // Empty slots still count as neighbours, with no name.
         let names = (0..<layout.appsPerPage).map { slot in
-            range.contains(range.lowerBound + slot) ? model.input.apps[range.lowerBound + slot].name : ""
+            slot < apps.count ? model.input.apps[apps[slot]].name : ""
         }
         let labels = layOutLabels(names: names, layout: layout, font: font)
 
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(range.enumerated()), id: \.element) { slot, app in
+            if apps.isEmpty {
+                Text("No Games Found")
+                    .font(.system(size: 17))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                    .place(layout.gridFrame)
+            }
+            ForEach(Array(apps.enumerated()), id: \.element) { slot, app in
                 let iconFrame = layout.iconFrame(slot: slot)
                 Image(uiImage: model.icons[app])
                     .resizable()
@@ -1174,8 +1218,7 @@ struct IconGrid: View {
     }
 
     private func app(at point: CGPoint) -> Int? {
-        let range = pageRange
-        for (slot, app) in range.enumerated() where layout.iconFrame(slot: slot).contains(point) {
+        for (slot, app) in pageApps.enumerated() where layout.iconFrame(slot: slot).contains(point) {
             return app
         }
         return nil
@@ -1190,6 +1233,7 @@ struct IconGrid: View {
                 return
             }
             dragStart = value.startLocation
+            hideKeyboard()
             model.pressedApp = app(at: value.startLocation)
         }
         if abs(value.location.x - value.startLocation.x) > 50 {
@@ -1218,6 +1262,47 @@ struct IconGrid: View {
         } else {
             model.pressedApp = nil
         }
+    }
+}
+
+private func hideKeyboard() {
+    UIApplication.shared.sendAction(
+        #selector(UIResponder.resignFirstResponder),
+        to: nil,
+        from: nil,
+        for: nil
+    )
+}
+
+/// Filters the games by name.
+struct SearchField: View {
+    @ObservedObject var model: PickerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.white.opacity(0.7))
+            TextField("Search", text: $model.search)
+                .foregroundColor(.white)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+            if !model.search.isEmpty {
+                Button {
+                    model.search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.white.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .font(.system(size: 17))
+        .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity)
+        .modifier(BarBackground())
+        .environment(\.colorScheme, .dark)
     }
 }
 
