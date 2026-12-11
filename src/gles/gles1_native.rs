@@ -15,12 +15,15 @@
 use super::gles11_raw as gles11;
 use super::gles11_raw::types::*;
 use super::gles20_raw as gles20;
+use super::gles30_raw as gles30;
 use super::gles_generic::GLES;
 use super::util::{try_decode_pvrtc, PalettedTextureFormat};
 use super::GLESContext;
 use crate::window::{GLContext, GLVersion, Window};
 use std::ffi::CStr;
 use std::marker::PhantomData;
+
+mod multisample;
 
 pub struct GLES1NativeContext {
     gl_ctx: GLContext,
@@ -39,21 +42,26 @@ impl GLES1NativeContext {
         })
     }
 }
-/// Loads the bindings for a context, ES 2.0 ones too for an ES 2.0 one.
+/// Loads the bindings for a context, ES 2.0 and 3.0 ones too for an ES 2.0
+/// one.
 fn load(es2: bool, loader: &mut dyn FnMut(&'static str) -> *const std::ffi::c_void) {
     if !es2 {
         gles11::load_with(loader);
         return;
     }
+    gles20::load_with(&mut *loader);
+    // Some drivers give pointers even for functions they lack.
+    let apple = unsafe { multisample::driver_has_extension() };
     gles11::load_with(|s| {
         // glFramebuffer*, glRenderbuffer*, glGenerateMipmap, glBlendEquation
         let core = s.contains("buffer") || s.contains("Mipmap") || s.contains("BlendEquation");
         match s.strip_suffix("OES") {
+            _ if !apple && s.contains("Multisample") && s.ends_with("APPLE") => std::ptr::null(),
             Some(name) if core => loader(name),
             _ => loader(s),
         }
     });
-    gles20::load_with(loader);
+    gles30::load_with(loader);
 }
 impl GLESContext for GLES1NativeContext {
     fn description() -> &'static str {
@@ -928,10 +936,10 @@ impl GLES for GLES1Native<'_> {
         width: GLsizei,
         height: GLsizei,
     ) {
-        gles11::RenderbufferStorageMultisampleAPPLE(target, samples, internalformat, width, height)
+        multisample::renderbuffer_storage(target, samples, internalformat, width, height)
     }
     unsafe fn ResolveMultisampleFramebufferAPPLE(&mut self) {
-        gles11::ResolveMultisampleFramebufferAPPLE()
+        multisample::resolve()
     }
     unsafe fn GetBufferParameteriv(&mut self, target: GLenum, pname: GLenum, params: *mut GLint) {
         gles11::GetBufferParameteriv(target, pname, params)

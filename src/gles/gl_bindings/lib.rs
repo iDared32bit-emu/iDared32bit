@@ -22,3 +22,7 @@ pub mod gles11 {
 pub mod gles20 {
     include!(concat!(env!("OUT_DIR"), "/gles20.rs"));
 }
+#[allow(warnings)]
+pub mod gles30 {
+    include!(concat!(env!("OUT_DIR"), "/gles30.rs"));
+}
