@@ -3,8 +3,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-//! `UIGestureRecognizer` (iPhone OS 3.2), `UIPinchGestureRecognizer` and
-//! `UIRotationGestureRecognizer`.
+//! `UIGestureRecognizer` (iPhone OS 3.2) and its pinch, rotation, pan and
+//! tap subclasses.
 //!
 //! Touches reach a view's recognizers (and its superviews') before the view
 //! itself, through [deliver], called by `ui_touch`.
@@ -32,6 +32,10 @@ pub const UIGestureRecognizerStateFailed: UIGestureRecognizerState = 5;
 const PINCH_THRESHOLD: CGFloat = 4.0;
 /// How far the two fingers must turn before a rotation begins, in radians.
 const ROTATION_THRESHOLD: CGFloat = 0.05;
+/// How far fingers must move before a pan begins, or a tap fails, in points.
+const MOVE_THRESHOLD: CGFloat = 10.0;
+/// The longest wait for the next tap of a multiple tap, in seconds.
+const TAP_INTERVAL: NSTimeInterval = 0.35;
 
 struct UIGestureRecognizerHostObject {
     /// Not retained, as on iOS.
@@ -60,6 +64,21 @@ struct UIGestureRecognizerHostObject {
     /// The angle between the two fingers last seen, and the rotation the
     /// gesture began from.
     rotation_start: Option<(CGFloat, CGFloat)>,
+    // UIPanGestureRecognizer (`pinch_time` too) and UITapGestureRecognizer
+    minimum_touches: NSUInteger,
+    maximum_touches: NSUInteger,
+    /// Where the touches' centroid started, in window space.
+    pan_start: Option<CGPoint>,
+    /// The centroid and touch count last seen.
+    pan_last: (CGPoint, usize),
+    pan_velocity: CGPoint,
+    taps_required: NSUInteger,
+    touches_required: NSUInteger,
+    /// Taps so far, and when the last one ended.
+    taps: NSUInteger,
+    tap_time: NSTimeInterval,
+    /// The most touches down at once in this tap.
+    tap_touches: usize,
 }
 impl HostObject for UIGestureRecognizerHostObject {}
 
@@ -137,6 +156,14 @@ fn cancel_or_fail(env: &mut Environment, this: id) {
     () = msg![env; this setState:new_state];
 }
 
+/// A point in window space, in `view`'s (the window's if nil).
+fn window_to_view(env: &mut Environment, view: id, point: CGPoint) -> CGPoint {
+    if view == nil {
+        return point;
+    }
+    msg![env; view convertPoint:point fromView:nil]
+}
+
 fn now(env: &mut Environment) -> NSTimeInterval {
     let process_info = msg_class![env; NSProcessInfo processInfo];
     msg![env; process_info systemUptime]
@@ -166,6 +193,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         pinch_time: 0.0,
         rotation: 0.0,
         rotation_start: None,
+        minimum_touches: 1,
+        maximum_touches: NSUInteger::MAX,
+        pan_start: None,
+        pan_last: (CGPoint { x: 0.0, y: 0.0 }, 0),
+        pan_velocity: CGPoint { x: 0.0, y: 0.0 },
+        taps_required: 1,
+        touches_required: 1,
+        taps: 0,
+        tap_time: 0.0,
+        tap_touches: 0,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -493,6 +530,220 @@ pub const CLASSES: ClassExports = objc_classes! {
     host.rotation = 0.0;
     host.velocity = 0.0;
     host.rotation_start = None;
+}
+
+@end
+
+@implementation UIPanGestureRecognizer: UIGestureRecognizer
+
+- (NSUInteger)minimumNumberOfTouches {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).minimum_touches
+}
+- (())setMinimumNumberOfTouches:(NSUInteger)count {
+    env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).minimum_touches = count;
+}
+- (NSUInteger)maximumNumberOfTouches {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).maximum_touches
+}
+- (())setMaximumNumberOfTouches:(NSUInteger)count {
+    env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).maximum_touches = count;
+}
+
+- (CGPoint)translationInView:(id)view {
+    let host = env.objc.borrow::<UIGestureRecognizerHostObject>(this);
+    let (Some(start), (last, _)) = (host.pan_start, host.pan_last) else {
+        return CGPoint { x: 0.0, y: 0.0 };
+    };
+    let start = window_to_view(env, view, start);
+    let last = window_to_view(env, view, last);
+    CGPoint { x: last.x - start.x, y: last.y - start.y }
+}
+// Measures from here on, so the gesture continues from the new translation.
+- (())setTranslation:(CGPoint)translation inView:(id)view {
+    let (last, _) = env.objc.borrow::<UIGestureRecognizerHostObject>(this).pan_last;
+    let last_in_view = window_to_view(env, view, last);
+    let start = CGPoint {
+        x: last_in_view.x - translation.x,
+        y: last_in_view.y - translation.y,
+    };
+    let start = if view == nil {
+        start
+    } else {
+        msg![env; view convertPoint:start toView:nil]
+    };
+    env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).pan_start = Some(start);
+}
+// Points per second.
+- (CGPoint)velocityInView:(id)view {
+    let host = env.objc.borrow::<UIGestureRecognizerHostObject>(this);
+    let ((last, _), velocity) = (host.pan_last, host.pan_velocity);
+    let a = window_to_view(env, view, last);
+    let b = CGPoint { x: last.x + velocity.x, y: last.y + velocity.y };
+    let b = window_to_view(env, view, b);
+    CGPoint { x: b.x - a.x, y: b.y - a.y }
+}
+
+- (())touchesBegan:(id)_touches withEvent:(id)_event {
+    let centroid: CGPoint = msg![env; this locationInView:nil];
+    let count: NSUInteger = msg![env; this numberOfTouches];
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    if host.state == UIGestureRecognizerStatePossible && count > host.maximum_touches {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+        return;
+    }
+    if host.pan_start.is_none() {
+        host.pan_start = Some(centroid);
+        host.pan_last = (centroid, count as usize);
+        host.pinch_time = time;
+    }
+}
+
+- (())touchesMoved:(id)_touches withEvent:(id)_event {
+    let centroid: CGPoint = msg![env; this locationInView:nil];
+    let count: NSUInteger = msg![env; this numberOfTouches];
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    let Some(mut start) = host.pan_start else {
+        return;
+    };
+    let (last, last_count) = host.pan_last;
+    if last_count != count as usize {
+        // A finger came or went: the centroid jumps, the translation doesn't.
+        start.x += centroid.x - last.x;
+        start.y += centroid.y - last.y;
+        host.pan_start = Some(start);
+        host.pan_last = (centroid, count as usize);
+        return;
+    }
+    let state = host.state;
+    let (dx, dy) = (centroid.x - start.x, centroid.y - start.y);
+    if state == UIGestureRecognizerStatePossible
+        && (dx.hypot(dy) < MOVE_THRESHOLD || count < host.minimum_touches)
+    {
+        host.pan_last = (centroid, count as usize);
+        return;
+    }
+    let elapsed = time - host.pinch_time;
+    if elapsed > 0.0 {
+        host.pan_velocity = CGPoint {
+            x: ((centroid.x - last.x) as NSTimeInterval / elapsed) as CGFloat,
+            y: ((centroid.y - last.y) as NSTimeInterval / elapsed) as CGFloat,
+        };
+    }
+    host.pan_last = (centroid, count as usize);
+    host.pinch_time = time;
+    let new_state = match state {
+        UIGestureRecognizerStatePossible => UIGestureRecognizerStateBegan,
+        s if is_active(s) => UIGestureRecognizerStateChanged,
+        _ => return,
+    };
+    () = msg![env; this setState:new_state];
+}
+
+- (())touchesEnded:(id)touches withEvent:(id)_event {
+    let ended: NSUInteger = msg![env; touches count];
+    let tracked: NSUInteger = msg![env; this numberOfTouches];
+    let left = tracked.saturating_sub(ended);
+    let host = env.objc.borrow::<UIGestureRecognizerHostObject>(this);
+    let (state, minimum) = (host.state, host.minimum_touches);
+    if is_active(state) && left < minimum.max(1) {
+        () = msg![env; this setState:UIGestureRecognizerStateEnded];
+    } else if state == UIGestureRecognizerStatePossible && left == 0 {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+    }
+}
+
+- (())touchesCancelled:(id)_touches withEvent:(id)_event {
+    cancel_or_fail(env, this);
+}
+
+- (())reset {
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    host.pan_start = None;
+    host.pan_velocity = CGPoint { x: 0.0, y: 0.0 };
+}
+
+@end
+
+@implementation UITapGestureRecognizer: UIGestureRecognizer
+
+- (NSUInteger)numberOfTapsRequired {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).taps_required
+}
+- (())setNumberOfTapsRequired:(NSUInteger)count {
+    env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).taps_required = count;
+}
+- (NSUInteger)numberOfTouchesRequired {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).touches_required
+}
+- (())setNumberOfTouchesRequired:(NSUInteger)count {
+    env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).touches_required = count;
+}
+
+- (())touchesBegan:(id)_touches withEvent:(id)_event {
+    let centroid: CGPoint = msg![env; this locationInView:nil];
+    let count: NSUInteger = msg![env; this numberOfTouches];
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    if host.pan_start.is_none() {
+        // The first finger of a tap: too late, or too far from the last
+        // tap, for a multiple tap.
+        let far = |p: CGPoint| (p.x - centroid.x).hypot(p.y - centroid.y) > MOVE_THRESHOLD * 4.0;
+        if host.taps > 0 && (time - host.tap_time > TAP_INTERVAL || far(host.pan_last.0)) {
+            host.taps = 0;
+        }
+        host.pan_start = Some(centroid);
+        host.tap_touches = 0;
+    }
+    host.tap_touches = host.tap_touches.max(count as usize);
+    if host.tap_touches > host.touches_required as usize {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+    }
+}
+
+- (())touchesMoved:(id)_touches withEvent:(id)_event {
+    let centroid: CGPoint = msg![env; this locationInView:nil];
+    let host = env.objc.borrow::<UIGestureRecognizerHostObject>(this);
+    let Some(start) = host.pan_start else {
+        return;
+    };
+    if (centroid.x - start.x).hypot(centroid.y - start.y) > MOVE_THRESHOLD {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+    }
+}
+
+- (())touchesEnded:(id)touches withEvent:(id)_event {
+    let ended: NSUInteger = msg![env; touches count];
+    let tracked: NSUInteger = msg![env; this numberOfTouches];
+    if tracked > ended || state(env, this) != UIGestureRecognizerStatePossible {
+        return;
+    }
+    // The last finger of a tap.
+    let centroid: CGPoint = msg![env; this locationInView:nil];
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    host.pan_start = None;
+    if host.tap_touches != host.touches_required as usize {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+        return;
+    }
+    host.taps += 1;
+    host.tap_time = time;
+    host.pan_last = (centroid, 0);
+    if host.taps >= host.taps_required {
+        () = msg![env; this setState:UIGestureRecognizerStateEnded];
+    }
+}
+
+- (())touchesCancelled:(id)_touches withEvent:(id)_event {
+    () = msg![env; this setState:UIGestureRecognizerStateFailed];
+}
+
+- (())reset {
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    host.pan_start = None;
+    host.taps = 0;
 }
 
 @end
