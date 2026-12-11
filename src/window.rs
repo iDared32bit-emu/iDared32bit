@@ -2203,10 +2203,6 @@ impl Window {
 /// never shown, and the app hangs.
 pub static START_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// A feature the game used that we don't have, named in the error message
-/// instead of the panic that followed.
-pub static UNSUPPORTED_FEATURE: std::sync::Mutex<Option<&str>> = std::sync::Mutex::new(None);
-
 /// Set when the user picks "Return to App Picker" in the error messagebox.
 pub static RETURN_TO_APP_PICKER_AFTER_ERROR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -2223,20 +2219,12 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
     let error_message = &crate::log::public_names(error_message.to_string());
     // Its crash is most likely just a result of that, so say so instead.
     let gles2_refused = &crate::frameworks::opengles::GLES2_REFUSED;
-    let unsupported = UNSUPPORTED_FEATURE.lock().unwrap().take();
-    let unsupported =
-        unsupported.map(|f| format!("This game uses {f}, which is not supported yet"));
     if gles2_refused.swap(false, std::sync::atomic::Ordering::Relaxed) {
         // It's run again with OpenGL ES 2.0 instead.
         RELAUNCH_WITH_GLES2.store(true, std::sync::atomic::Ordering::Relaxed);
         RETURN_TO_APP_PICKER_AFTER_ERROR.store(true, std::sync::atomic::Ordering::Relaxed);
         return;
     }
-    let error_message = if let Some(ref unsupported) = unsupported {
-        unsupported
-    } else {
-        error_message
-    };
     // On iOS, the app picker shows it instead, with an OK button, so the
     // game always returns there.
     if cfg!(target_os = "ios") {

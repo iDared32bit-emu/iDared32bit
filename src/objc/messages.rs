@@ -241,9 +241,6 @@ pub fn lookup_imp_for_class(
             is_metaclass,
         }) = host_object.as_any().downcast_ref()
         {
-            if name.starts_with("GK") {
-                *crate::window::UNSUPPORTED_FEATURE.lock().unwrap() = Some("Game Center");
-            }
             panic!(
                 "Class \"{}\" ({:?}) is unimplemented. Lookup to {} method \"{}\".",
                 name,

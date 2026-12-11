@@ -12,7 +12,6 @@ Usability:
 - Some games now support pinching, rotating, dragging and tapping gestures.
 - Fixed some games that stopped responding to taps, and the keyboard staying open after typing a name in some games.
 - Fixed crashes and error messages in some games when pressing Home.
-- Games that stop on Game Center now say so, instead of showing a technical error.
 - Full-screen movies without controls now have an X button to skip them.
 
 Compatibility:
