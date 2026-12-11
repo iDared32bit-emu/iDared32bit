@@ -1284,6 +1284,19 @@ typedef NSInteger UIDatePickerMode;
 - (void)setTitle:(NSString *)title forState:(UIControlState)state;
 @end
 
+@interface GKSession : NSObject
+- (id)initWithSessionID:(NSString *)sessionID
+            displayName:(NSString *)name
+            sessionMode:(int)mode;
+- (NSString *)peerID;
+- (BOOL)isAvailable;
+- (NSString *)displayNameForPeer:(NSString *)peerID;
+- (NSArray *)peersWithConnectionState:(int)state;
+- (BOOL)sendDataToAllPeers:(NSData *)data
+              withDataMode:(int)mode
+                     error:(NSError **)error;
+@end
+
 int UIApplicationMain(int, char **, NSString *, NSString *);
 
 NSString *NSStringFromCGPoint(CGPoint);

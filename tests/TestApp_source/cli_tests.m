@@ -1279,6 +1279,32 @@ int test_UIScreen_displayLink() {
   return res;
 }
 
+// No other device is ever found, so nothing can be sent.
+int test_GKSession() {
+  NSAutoreleasePool *pool = [NSAutoreleasePool new];
+  NSString *me = [NSString stringWithUTF8String:"Me"];
+  Class cls = NSClassFromString([NSString stringWithUTF8String:"GKSession"]);
+  GKSession *session = [[[cls alloc] initWithSessionID:nil
+                                           displayName:me
+                                           sessionMode:2] autorelease];
+  int res = 0;
+  if ([session peerID] == nil || [session isAvailable])
+    res = -1;
+  else if (![[session displayNameForPeer:[session peerID]] isEqual:me])
+    res = -2;
+  else if ([[session peersWithConnectionState:2] count] != 0)
+    res = -3;
+  NSError *error = nil;
+  NSData *data = [NSData dataWithBytes:"x" length:1];
+  if (res == 0 && ([session sendDataToAllPeers:data
+                                  withDataMode:0
+                                         error:&error] ||
+                   [error code] != 30508))
+    res = -4;
+  [pool drain];
+  return res;
+}
+
 // A layer's border is 0 wide and opaque black until set.
 int test_CALayer_border() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -11324,6 +11350,7 @@ struct {
     FUNC_DEF(test_CALayer_sublayerTransform),
     FUNC_DEF(test_CALayer_dynamic_properties),
     FUNC_DEF(test_UIScreen_displayLink),
+    FUNC_DEF(test_GKSession),
     FUNC_DEF(test_UITextField_leftView),
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
