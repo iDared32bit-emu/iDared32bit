@@ -3,7 +3,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-//! `UIGestureRecognizer` (iPhone OS 3.2) and `UIPinchGestureRecognizer`.
+//! `UIGestureRecognizer` (iPhone OS 3.2), `UIPinchGestureRecognizer` and
+//! `UIRotationGestureRecognizer`.
 //!
 //! Touches reach a view's recognizers (and its superviews') before the view
 //! itself, through [deliver], called by `ui_touch`.
@@ -29,6 +30,8 @@ pub const UIGestureRecognizerStateFailed: UIGestureRecognizerState = 5;
 /// How far the two fingers must move apart or together before a pinch
 /// begins, in points.
 const PINCH_THRESHOLD: CGFloat = 4.0;
+/// How far the two fingers must turn before a rotation begins, in radians.
+const ROTATION_THRESHOLD: CGFloat = 0.05;
 
 struct UIGestureRecognizerHostObject {
     /// Not retained, as on iOS.
@@ -52,6 +55,11 @@ struct UIGestureRecognizerHostObject {
     /// The distance and scale `scale` is measured from.
     pinch_start: Option<(CGFloat, CGFloat)>,
     pinch_time: NSTimeInterval,
+    // UIRotationGestureRecognizer (`velocity` and `pinch_time` too)
+    rotation: CGFloat,
+    /// The angle between the two fingers last seen, and the rotation the
+    /// gesture began from.
+    rotation_start: Option<(CGFloat, CGFloat)>,
 }
 impl HostObject for UIGestureRecognizerHostObject {}
 
@@ -91,6 +99,44 @@ fn pinch_distance(env: &mut Environment, this: id) -> Option<CGFloat> {
     Some((a.x - b.x).hypot(a.y - b.y))
 }
 
+/// The angle from the first tracked touch to the second, in window space.
+fn rotation_angle(env: &mut Environment, this: id) -> Option<CGFloat> {
+    let touches = &env
+        .objc
+        .borrow::<UIGestureRecognizerHostObject>(this)
+        .touches;
+    let (&a, &b) = (touches.first()?, touches.get(1)?);
+    let a: CGPoint = msg![env; a locationInView:nil];
+    let b: CGPoint = msg![env; b locationInView:nil];
+    Some((b.y - a.y).atan2(b.x - a.x))
+}
+
+/// Ends or fails a two-finger gesture once fewer than two fingers are left,
+/// or forgets where it started so it can start again.
+fn two_touches_ended(env: &mut Environment, this: id, touches: id) -> bool {
+    let ended: NSUInteger = msg![env; touches count];
+    let tracked: NSUInteger = msg![env; this numberOfTouches];
+    let left = tracked.saturating_sub(ended);
+    let state = state(env, this);
+    if is_active(state) && left < 2 {
+        () = msg![env; this setState:UIGestureRecognizerStateEnded];
+    } else if state == UIGestureRecognizerStatePossible && left == 0 {
+        () = msg![env; this setState:UIGestureRecognizerStateFailed];
+    } else if state == UIGestureRecognizerStatePossible && left < 2 {
+        return true;
+    }
+    false
+}
+
+fn cancel_or_fail(env: &mut Environment, this: id) {
+    let new_state = if is_active(state(env, this)) {
+        UIGestureRecognizerStateCancelled
+    } else {
+        UIGestureRecognizerStateFailed
+    };
+    () = msg![env; this setState:new_state];
+}
+
 fn now(env: &mut Environment) -> NSTimeInterval {
     let process_info = msg_class![env; NSProcessInfo processInfo];
     msg![env; process_info systemUptime]
@@ -118,6 +164,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         velocity: 0.0,
         pinch_start: None,
         pinch_time: 0.0,
+        rotation: 0.0,
+        rotation_start: None,
     });
     env.objc.alloc_object(this, host_object, &mut env.mem)
 }
@@ -342,26 +390,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())touchesEnded:(id)touches withEvent:(id)_event {
-    let ended: NSUInteger = msg![env; touches count];
-    let tracked: NSUInteger = msg![env; this numberOfTouches];
-    let left = tracked.saturating_sub(ended);
-    let state = state(env, this);
-    if is_active(state) && left < 2 {
-        () = msg![env; this setState:UIGestureRecognizerStateEnded];
-    } else if state == UIGestureRecognizerStatePossible && left == 0 {
-        () = msg![env; this setState:UIGestureRecognizerStateFailed];
-    } else if state == UIGestureRecognizerStatePossible && left < 2 {
+    if two_touches_ended(env, this, touches) {
         env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).pinch_start = None;
     }
 }
 
 - (())touchesCancelled:(id)_touches withEvent:(id)_event {
-    let new_state = if is_active(state(env, this)) {
-        UIGestureRecognizerStateCancelled
-    } else {
-        UIGestureRecognizerStateFailed
-    };
-    () = msg![env; this setState:new_state];
+    cancel_or_fail(env, this);
 }
 
 - (())reset {
@@ -369,6 +404,95 @@ pub const CLASSES: ClassExports = objc_classes! {
     host.scale = 1.0;
     host.velocity = 0.0;
     host.pinch_start = None;
+}
+
+@end
+
+@implementation UIRotationGestureRecognizer: UIGestureRecognizer
+
+// In radians, clockwise on screen.
+- (CGFloat)rotation {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).rotation
+}
+// Measures from here on, so the gesture continues from the new rotation.
+- (())setRotation:(CGFloat)rotation {
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    host.rotation = rotation;
+    if let Some((angle, _)) = host.rotation_start {
+        host.rotation_start = Some((angle, rotation));
+    }
+}
+// Radians per second.
+- (CGFloat)velocity {
+    env.objc.borrow::<UIGestureRecognizerHostObject>(this).velocity
+}
+
+- (())touchesBegan:(id)_touches withEvent:(id)_event {
+    let angle = rotation_angle(env, this);
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    if host.rotation_start.is_none() {
+        host.rotation_start = angle.map(|a| (a, host.rotation));
+        host.pinch_time = time;
+    }
+}
+
+- (())touchesMoved:(id)_touches withEvent:(id)_event {
+    let Some(angle) = rotation_angle(env, this) else {
+        return;
+    };
+    let time = now(env);
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    let Some((last_angle, start_rotation)) = host.rotation_start else {
+        return;
+    };
+    // The turn since the last move, the short way round.
+    let pi: CGFloat = std::f32::consts::PI;
+    let mut turn = angle - last_angle;
+    if turn > pi {
+        turn -= 2.0 * pi;
+    } else if turn < -pi {
+        turn += 2.0 * pi;
+    }
+    let rotation = host.rotation + turn;
+    host.rotation_start = Some((angle, start_rotation));
+    let state = host.state;
+    if state == UIGestureRecognizerStatePossible
+        && (rotation - start_rotation).abs() < ROTATION_THRESHOLD
+    {
+        // Not a rotation yet: keep measuring from where it started.
+        host.rotation_start = Some((last_angle, start_rotation));
+        return;
+    }
+    let elapsed = time - host.pinch_time;
+    if elapsed > 0.0 {
+        host.velocity = ((rotation - host.rotation) as NSTimeInterval / elapsed) as CGFloat;
+    }
+    host.rotation = rotation;
+    host.pinch_time = time;
+    let new_state = match state {
+        UIGestureRecognizerStatePossible => UIGestureRecognizerStateBegan,
+        s if is_active(s) => UIGestureRecognizerStateChanged,
+        _ => return,
+    };
+    () = msg![env; this setState:new_state];
+}
+
+- (())touchesEnded:(id)touches withEvent:(id)_event {
+    if two_touches_ended(env, this, touches) {
+        env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this).rotation_start = None;
+    }
+}
+
+- (())touchesCancelled:(id)_touches withEvent:(id)_event {
+    cancel_or_fail(env, this);
+}
+
+- (())reset {
+    let host = env.objc.borrow_mut::<UIGestureRecognizerHostObject>(this);
+    host.rotation = 0.0;
+    host.velocity = 0.0;
+    host.rotation_start = None;
 }
 
 @end
