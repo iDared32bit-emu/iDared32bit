@@ -29,7 +29,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
 pub struct State {
     /// Current EAGLContext for each thread
     current_ctxs: std::collections::HashMap<crate::ThreadId, Option<crate::objc::id>>,
-    strings_cache: std::collections::HashMap<GLenum, ConstPtr<u8>>,
+    strings_cache: std::collections::HashMap<(GLenum, bool), ConstPtr<u8>>,
 }
 impl State {
     fn current_ctx_for_thread(&mut self, thread: crate::ThreadId) -> &mut Option<crate::objc::id> {

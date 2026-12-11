@@ -364,12 +364,25 @@ fn glFlush(env: &mut Environment) {
     with_ctx_and_mem(env, |gles, _mem| unsafe { gles.Flush() })
 }
 fn glGetString(env: &mut Environment, name: GLenum) -> ConstPtr<GLubyte> {
-    let res = if let Some(&str) = env.framework_state.opengles.strings_cache.get(&name) {
+    let es2 = is_es2(env);
+    let key = (name, es2);
+    let res = if let Some(&str) = env.framework_state.opengles.strings_cache.get(&key) {
         str
     } else {
         let new_str = with_ctx_and_mem(env, |_gles, mem| {
             // Those values are extracted from the iPod touch 2nd gen, iOS 4.2.1
             let s: &[u8] = match name {
+                // An SGX GPU's, as of iOS 4 (from memory). Games check the
+                // version to pick their OpenGL ES 2.0 renderer. Extensions
+                // are the ES 1.1 ones that ES 2.0 still has.
+                gles11::RENDERER if es2 => b"PowerVR SGX 535",
+                gles11::VERSION if es2 => b"OpenGL ES 2.0 IMGSGX535-63.24",
+                gles20::SHADING_LANGUAGE_VERSION if es2 => {
+                    b"OpenGL ES GLSL ES 1.00"
+                }
+                gles11::EXTENSIONS if es2 => {
+                    b"GL_APPLE_framebuffer_multisample GL_APPLE_texture_max_level GL_EXT_discard_framebuffer GL_EXT_texture_filter_anisotropic GL_EXT_texture_lod_bias GL_IMG_read_format GL_IMG_texture_compression_pvrtc GL_IMG_texture_format_BGRA8888 GL_OES_depth24 GL_OES_mapbuffer GL_OES_rgb8_rgba8 GL_OES_vertex_array_object "
+                }
                 gles11::VENDOR => {
                     b"Imagination Technologies"
                 }
@@ -389,7 +402,7 @@ fn glGetString(env: &mut Environment, name: GLenum) -> ConstPtr<GLubyte> {
         env.framework_state
             .opengles
             .strings_cache
-            .insert(name, new_str);
+            .insert(key, new_str);
         new_str
     };
     log_dbg!("glGetString({}) => {:?}", name, res);
