@@ -7,7 +7,7 @@
 //!
 //! [Audio Unit Programming Guide](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/AudioUnitProgrammingGuide/TheAudioUnit/TheAudioUnit.html)
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::audio::openal::al_types::{ALuint, ALvoid};
 use crate::audio::openal::{AL_BUFFERS_PROCESSED, AL_PLAYING, AL_SOURCE_STATE};
@@ -1118,6 +1118,7 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
 
     let al_source = audio_unit_host_object.al_source.unwrap();
     let mut al_buffers = Vec::new();
+    let mut al_source_state = 0;
     unsafe {
         let mut buffers_processed = 0;
         context.GetSourcei(al_source, AL_BUFFERS_PROCESSED, &mut buffers_processed);
@@ -1127,19 +1128,27 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
             al_buffers.push(al_buffer);
             context.GetSourcei(al_source, AL_BUFFERS_PROCESSED, &mut buffers_processed);
         }
+        context.GetSourcei(al_source, AL_SOURCE_STATE, &mut al_source_state);
         assert_eq!(context.GetError(), 0);
     }
 
     let now = Instant::now();
 
     // Calculate number of frames by checking how much time passed since
-    // the last render. Limit to 100ms to prevent delay from adding up
+    // the last render. Limit to 250ms to prevent delay from adding up
     // if it's been too long since the last render.
     // Ace Combat Xi relies on it being 2048 frames (at 48000Hz, 42ms) or under
     // If it's higher, flawed game logic causes it to call memset in a loop for
     // every frame over 2048 until it reaches the provided frame number.
     // TODO: Verify if this behavior is right
-    let elapsed_time = now.duration_since(audio_unit_host_object.last_render_time.unwrap());
+    // Time past that is rendered by calling the callback again, below.
+    // A stopped source (start, or ran dry) gets 50ms extra, queued ahead
+    // so a slow frame doesn't leave a gap.
+    let mut elapsed_time = now.duration_since(audio_unit_host_object.last_render_time.unwrap());
+    if al_source_state != AL_PLAYING {
+        elapsed_time += Duration::from_millis(50);
+    }
+    let elapsed_time = elapsed_time.min(Duration::from_millis(250));
     let number_frames = ((elapsed_time.as_secs_f64() * sample_rate) as u32).min(2048);
 
     let bytes_per_channel = stream_format.bits_per_channel / 8;
@@ -1302,9 +1311,15 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         .unwrap();
     // Reborrow as mutable to update the last render time
 
-    audio_unit_host_object.last_render_time = Some(now);
+    let rendered = Duration::from_secs_f64(f64::from(number_frames) / sample_rate);
+    let render_start = now.checked_sub(elapsed_time).unwrap_or(now);
+    audio_unit_host_object.last_render_time = Some(render_start + rendered);
     audio_unit_host_object.frames_rendered += u64::from(number_frames);
     audio_unit_host_object.is_running_handler = false;
+
+    if number_frames == 2048 {
+        render_audio_unit(env, audio_unit);
+    }
 }
 
 pub const FUNCTIONS: FunctionExports = &[
