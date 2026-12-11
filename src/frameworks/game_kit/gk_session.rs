@@ -177,10 +177,13 @@ pub const CLASSES: ClassExports = objc_classes! {
     if delegate == nil {
         return;
     }
-    let sel = env
+    // The app might never have used the selector.
+    let Some(sel) = env
         .objc
         .lookup_selector("session:connectionWithPeerFailed:withError:")
-        .unwrap();
+    else {
+        return;
+    };
     if !env.objc.object_has_method(&env.mem, delegate, sel) {
         return;
     }
