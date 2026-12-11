@@ -2612,6 +2612,51 @@ impl GLES for GLES1OnGL2<'_> {
     unsafe fn GenerateMipmapOES(&mut self, target: GLenum) {
         gl21::GenerateMipmapEXT(target)
     }
+    unsafe fn RenderbufferStorageMultisampleAPPLE(
+        &mut self,
+        target: GLenum,
+        samples: GLsizei,
+        internalformat: GLenum,
+        width: GLsizei,
+        height: GLsizei,
+    ) {
+        gl21::RenderbufferStorageMultisampleEXT(target, samples, internalformat, width, height)
+    }
+    unsafe fn ResolveMultisampleFramebufferAPPLE(&mut self) {
+        // The whole draw framebuffer, from the read one (the same targets
+        // as EXT_framebuffer_blit's), with the scissor test applied.
+        let size = |pname| {
+            let (mut kind, mut name, mut value) = (0, 0, 0);
+            let (target, attachment) = (gl21::DRAW_FRAMEBUFFER_EXT, gl21::COLOR_ATTACHMENT0_EXT);
+            let kind_pname = gl21::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT;
+            let name_pname = gl21::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT;
+            gl21::GetFramebufferAttachmentParameterivEXT(target, attachment, kind_pname, &mut kind);
+            gl21::GetFramebufferAttachmentParameterivEXT(target, attachment, name_pname, &mut name);
+            if kind as GLenum != gl21::RENDERBUFFER_EXT {
+                return 0;
+            }
+            let mut old = 0;
+            gl21::GetIntegerv(gl21::RENDERBUFFER_BINDING_EXT, &mut old);
+            gl21::BindRenderbufferEXT(gl21::RENDERBUFFER_EXT, name as GLuint);
+            gl21::GetRenderbufferParameterivEXT(gl21::RENDERBUFFER_EXT, pname, &mut value);
+            gl21::BindRenderbufferEXT(gl21::RENDERBUFFER_EXT, old as GLuint);
+            value
+        };
+        let width = size(gl21::RENDERBUFFER_WIDTH_EXT);
+        let height = size(gl21::RENDERBUFFER_HEIGHT_EXT);
+        gl21::BlitFramebufferEXT(
+            0,
+            0,
+            width,
+            height,
+            0,
+            0,
+            width,
+            height,
+            gl21::COLOR_BUFFER_BIT,
+            gl21::NEAREST,
+        )
+    }
     unsafe fn GetBufferParameteriv(&mut self, target: GLenum, pname: GLenum, params: *mut GLint) {
         gl21::GetBufferParameteriv(target, pname, params)
     }
