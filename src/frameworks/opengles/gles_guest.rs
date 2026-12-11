@@ -2000,6 +2000,11 @@ fn glBlendFuncSeparate(
         gles.BlendFuncSeparate(src_rgb, dst_rgb, src_alpha, dst_alpha)
     })
 }
+fn glBlendEquation(env: &mut Environment, mode: GLenum) {
+    with_ctx_and_mem(env, |gles, _mem| unsafe {
+        gles.BlendEquationSeparate(mode, mode)
+    })
+}
 fn glBlendEquationSeparate(env: &mut Environment, mode_rgb: GLenum, mode_alpha: GLenum) {
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.BlendEquationSeparate(mode_rgb, mode_alpha)
@@ -2626,6 +2631,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(glBindAttribLocation(_, _, _)),
     export_c_func!(glBlendColor(_, _, _, _)),
     export_c_func!(glBlendFuncSeparate(_, _, _, _)),
+    export_c_func!(glBlendEquation(_)),
     export_c_func!(glBlendEquationSeparate(_, _)),
     export_c_func!(glStencilFuncSeparate(_, _, _, _)),
     export_c_func!(glStencilOpSeparate(_, _, _, _)),
