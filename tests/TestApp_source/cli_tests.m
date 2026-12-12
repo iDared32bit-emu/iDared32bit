@@ -2641,11 +2641,14 @@ int test_dlsym_main_only() {
 int test_connect_udp() {
   // Learning one's own address: offline, a broadcast is unreachable.
   // sin_len is left unset, which iOS ignores.
-  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  int s;
   struct sockaddr_in addr;
   memset(&addr, 0, sizeof(addr));
   addr.sin_len = 0xab;
   addr.sin_family = AF_INET;
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+  // A Mac running this is online.
+  s = socket(AF_INET, SOCK_DGRAM, 0);
   addr.sin_port = htons(80);
   addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
   int res = connect(s, (struct sockaddr *)&addr, sizeof(addr));
@@ -2654,6 +2657,7 @@ int test_connect_udp() {
   if (res != -1 || err != ENETUNREACH) {
     return -1;
   }
+#endif
   // A receiver on this machine, then a socket connected to it.
   int r = socket(AF_INET, SOCK_DGRAM, 0);
   addr.sin_port = 0;
@@ -5593,9 +5597,16 @@ int test_NSDate_descriptionWithCalendarFormat() {
   NSString *res = [date descriptionWithCalendarFormat:format
                                              timeZone:zone
                                                locale:nil];
+#ifdef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+  // TODO: macOS's %x, %X and %c differ from ours. Check iPhone OS's.
+  const char *expected = "Sat Saturday Jul July 04 4 185 07 09 2009 6|"
+                         "09:35:09.250 09 AM -0330|Sat Jul 04 2009 09:35:09 "
+                         "GMT-0330|Sat Jul 04 09:35:09 GMT-0330 2009|%";
+#else
   const char *expected = "Sat Saturday Jul July 04 4 185 07 09 2009 6|"
                          "09:35:09.250 09 AM -0330|07/04/09 09:35:09|"
                          "09:35:09 07/04/09|%";
+#endif
   if (![res isEqualToString:[NSString stringWithUTF8String:expected]]) {
     printf("%s\n", [res UTF8String]);
     return -1;
@@ -5663,11 +5674,13 @@ int test_mktime_range() {
   date.tm_mday = 1;
   if (mktime(&date) == -1)
     return -1;
-  // A 32-bit time_t ends in 2038, as on iPhone OS.
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+  // A 32-bit time_t ends in 2038, as on iPhone OS (not 64-bit macOS).
   date.tm_year = 2050 - 1900;
   errno = 0;
   if (mktime(&date) != -1 || errno != EOVERFLOW)
     return -2;
+#endif
   return 0;
 }
 
