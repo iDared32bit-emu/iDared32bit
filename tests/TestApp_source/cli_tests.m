@@ -1004,6 +1004,7 @@ int test_NSNumber_objCType() {
   return 0;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 @interface MoveTestView : UIView {
 @public
   int moves, adds, removes;
@@ -1020,6 +1021,7 @@ int test_NSNumber_objCType() {
   removes++;
 }
 @end
+#endif
 
 // A game keeps a scheduled timer without retaining it, then invalidates it
 // twice. The run loop lets go of it later, so the second call is safe.
@@ -1072,6 +1074,7 @@ int test_NSDate_before_1970() {
   return [date timeIntervalSince1970] == -86400.5 ? 0 : -1;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 @interface PickerTestSource : NSObject
 @end
 @implementation PickerTestSource
@@ -1512,6 +1515,7 @@ int test_CALayer_setValue_forKeyPath() {
   [pool drain];
   return res;
 }
+#endif
 
 // Classes we have are found, others give nil, as on iOS.
 int test_NSClassFromString() {
@@ -5426,6 +5430,7 @@ int test_CFStringCreateWithCharacters() {
   return 0;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 static int render_callback_frames;
 
 static OSStatus half_amplitude(void *ref_con, uint32_t *flags,
@@ -5501,6 +5506,7 @@ int test_AudioUnit_mixer() {
   AudioComponentInstanceDispose(mixer);
   return res;
 }
+#endif
 
 int test_OSAtomic_bits_and_spin_lock() {
   // Bit 0 is the top bit of the first byte.
@@ -5523,6 +5529,7 @@ int test_OSAtomic_bits_and_spin_lock() {
   return 0;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 int test_CFHostStartInfoResolution() {
   CFStringRef name =
       CFStringCreateWithCString(NULL, "example.com", kCFStringEncodingUTF8);
@@ -5540,6 +5547,7 @@ int test_CFHostStartInfoResolution() {
   }
   return error.error == 8 ? 0 : -3;
 }
+#endif
 
 int test_CFStringGetBytes_wide() {
   // "Hi" and e acute, as UTF-8.
@@ -8435,6 +8443,7 @@ int test_CGImageMaskCreate() {
   return res;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 // UIKit's top-left origin: the top half filled is the image's first rows.
 int test_UIGraphicsImageContext() {
   UIGraphicsBeginImageContext(CGSizeMake(4, 4));
@@ -8460,6 +8469,7 @@ int test_UIGraphicsImageContext() {
   CFRelease(data);
   return res;
 }
+#endif
 
 int test_NSNumber_small_ints() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -8584,6 +8594,7 @@ int test_NSPropertyListSerialization_old_date() {
   return res;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 // Whether the top pixel of a 1x2 image is red (not blue).
 static int top_is_red(UIImage *image) {
   CFDataRef data =
@@ -8802,6 +8813,7 @@ int test_UIProgressView() {
   CFRelease(data);
   return res;
 }
+#endif
 
 // How many pixels a triangle's diagonal edge leaves partly covered.
 static int triangle_edge_pixels(CGContextRef c, uint8_t *pixels) {
@@ -11305,6 +11317,7 @@ int test_NSValue_nonretainedObject() {
   return res;
 }
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 int test_CGImageSource() {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   NSURL *url = [NSURL
@@ -11343,6 +11356,7 @@ int test_CGImageSource() {
   [pool drain];
   return res;
 }
+#endif
 
 #define FUNC_DEF(func)                                                         \
   { &func, #func }
@@ -11371,6 +11385,7 @@ struct {
     FUNC_DEF(test_NSError),
     FUNC_DEF(test_NSURLConnection_offline),
     FUNC_DEF(test_NSNumber_objCType),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_CALayer_drawInContext),
     FUNC_DEF(test_CALayer_border),
     FUNC_DEF(test_CALayer_presentationLayer),
@@ -11383,14 +11398,17 @@ struct {
     FUNC_DEF(test_CALayer_setNeedsDisplayInRect),
     FUNC_DEF(test_CALayer_layoutSublayers),
     FUNC_DEF(test_UIView_move_notifications),
+#endif
     FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_NSDate_timeIntervalSinceDate),
     FUNC_DEF(test_NSURLRequest_HTTPShouldHandleCookies),
     FUNC_DEF(test_NSTimer_invalidate_twice),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_UIDatePicker),
     FUNC_DEF(test_CALayer_renderInContext),
     FUNC_DEF(test_CALayer_setValue_forKeyPath),
+#endif
     FUNC_DEF(test_NSClassFromString),
     FUNC_DEF(test_setValue_forKeyPath),
     FUNC_DEF(test_valueForKey),
@@ -11451,9 +11469,13 @@ struct {
     FUNC_DEF(test_CFGetTypeID),
     FUNC_DEF(test_NSDate_descriptionWithCalendarFormat),
     FUNC_DEF(test_CFStringGetBytes_wide),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_CFHostStartInfoResolution),
+#endif
     FUNC_DEF(test_OSAtomic_bits_and_spin_lock),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_AudioUnit_mixer),
+#endif
     FUNC_DEF(test_mbstowcs),
     FUNC_DEF(test_CFMutableString),
     FUNC_DEF(test_fwrite),
@@ -11521,6 +11543,7 @@ struct {
     FUNC_DEF(test_CGContext_paths),
     FUNC_DEF(test_CGContext_shouldAntialias),
     FUNC_DEF(test_CGContext_zero_line_width),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_UIGraphicsImageContext),
     FUNC_DEF(test_UIProgressView),
     FUNC_DEF(test_UIImage_drawAtPoint),
@@ -11530,6 +11553,7 @@ struct {
     FUNC_DEF(test_UIImagePNGRepresentation),
     FUNC_DEF(test_CGImageGetAlphaInfo),
     FUNC_DEF(test_UIImageJPEGRepresentation),
+#endif
     FUNC_DEF(test_NSPropertyListSerialization),
     FUNC_DEF(test_NSPropertyListSerialization_unsigned),
     FUNC_DEF(test_NSPropertyListSerialization_mutable_data),
@@ -11597,7 +11621,9 @@ struct {
     FUNC_DEF(test_NSFileManager_destinationOfSymbolicLink),
     FUNC_DEF(test_NSValue_nonretainedObject),
     FUNC_DEF(test_NSValue_getValue),
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
     FUNC_DEF(test_CGImageSource),
+#endif
     FUNC_DEF(test_CFURLCreateAbsoluteURLWithBytes),
     FUNC_DEF(test_NSPredicate),
 };
