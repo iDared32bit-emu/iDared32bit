@@ -830,6 +830,7 @@ void CGContextClosePath(CGContextRef c);
 void CGContextAddLineToPoint(CGContextRef c, CGFloat x, CGFloat y);
 void CGContextSetShouldAntialias(CGContextRef c, bool should);
 void CGContextFillPath(CGContextRef c);
+void CGContextStrokePath(CGContextRef c);
 void CGContextSetRGBStrokeColor(CGContextRef c, CGFloat r, CGFloat g, CGFloat b,
                                 CGFloat a);
 void CGContextSetLineWidth(CGContextRef c, CGFloat width);
@@ -898,6 +899,7 @@ void CGContextSetTextPosition(CGContextRef c, CGFloat x, CGFloat y);
 CGPoint CGContextGetTextPosition(CGContextRef c);
 void CGContextShowGlyphsAtPoint(CGContextRef c, CGFloat x, CGFloat y,
                                 const CGGlyph *glyphs, size_t count);
+void CGContextShowGlyphs(CGContextRef c, const CGGlyph *glyphs, size_t count);
 
 // `UIGraphics.h`
 
