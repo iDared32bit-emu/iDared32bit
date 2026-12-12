@@ -1023,6 +1023,7 @@ int test_NSNumber_objCType() {
 @end
 #endif
 
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
 // A game keeps a scheduled timer without retaining it, then invalidates it
 // twice. The run loop lets go of it later, so the second call is safe.
 int test_NSTimer_invalidate_twice() {
@@ -1043,6 +1044,7 @@ int test_NSTimer_invalidate_twice() {
   [pool drain];
   return res;
 }
+#endif
 
 int test_NSURLRequest_HTTPShouldHandleCookies() {
   NSURL *url =
@@ -1063,9 +1065,11 @@ int test_NSDate_timeIntervalSinceDate() {
   NSDate *b = [NSDate dateWithTimeIntervalSinceReferenceDate:40];
   if ([a timeIntervalSinceDate:b] != 60.5)
     return -1;
-  // nil counts as the reference date, as on iOS.
+#ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+  // nil counts as the reference date, as on iPhone OS (not macOS now).
   if ([a timeIntervalSinceDate:nil] != 100.5)
     return -2;
+#endif
   return 0;
 }
 
@@ -11402,8 +11406,8 @@ struct {
     FUNC_DEF(test_NSDate_before_1970),
     FUNC_DEF(test_NSDate_timeIntervalSinceDate),
     FUNC_DEF(test_NSURLRequest_HTTPShouldHandleCookies),
-    FUNC_DEF(test_NSTimer_invalidate_twice),
 #ifndef DEFINE_ME_WHEN_BUILDING_ON_MACOS
+    FUNC_DEF(test_NSTimer_invalidate_twice),
     FUNC_DEF(test_UIPickerView_rows),
     FUNC_DEF(test_UIDatePicker),
     FUNC_DEF(test_CALayer_renderInContext),
