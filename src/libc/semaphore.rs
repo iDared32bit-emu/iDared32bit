@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::errno::EINVAL;
+use super::errno::{EEXIST, EINVAL};
 
 // SEM_FAILED is defined as -1 while having a type of sem_t *
 pub const SEM_FAILED: MutPtr<sem_t> = MutPtr::from_bits(u32::MAX);
@@ -92,8 +92,8 @@ pub fn sem_open(
     let sem_name_str = sem_name.to_string();
     let host_sem_rc =
         if let Some(existing_host_sem_rc) = State::get(env).named_semaphores.get(sem_name) {
-            if (oflag & O_EXCL) == 0 {
-                // TODO: set errno
+            if (oflag & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL) {
+                set_errno(env, EEXIST);
                 return SEM_FAILED;
             }
             let existing_host_sem = (*existing_host_sem_rc).borrow();

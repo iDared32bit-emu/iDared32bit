@@ -2918,6 +2918,28 @@ int test_sem() {
   return 0;
 }
 
+int test_sem_open_excl() {
+  sem_t *a = sem_open("sem_excl_test", O_CREAT | O_EXCL, 0600, 0);
+  if (a == SEM_FAILED) {
+    return -1;
+  }
+  // FMOD retries with a new name when this fails.
+  errno = 0;
+  sem_t *b = sem_open("sem_excl_test", O_CREAT | O_EXCL, 0600, 0);
+  if (b != SEM_FAILED || errno != EEXIST) {
+    return -2;
+  }
+  sem_close(a);
+  // Without O_EXCL, the existing one opens.
+  sem_t *c = sem_open("sem_excl_test", O_CREAT, 0600, 0);
+  if (c == SEM_FAILED) {
+    return -3;
+  }
+  sem_close(c);
+  sem_unlink("sem_excl_test");
+  return 0;
+}
+
 sem_t *mt_semaphore;
 
 void mtsem_thread() {
@@ -11454,6 +11476,7 @@ struct {
     FUNC_DEF(test_atof),
     FUNC_DEF(test_strtof),
     FUNC_DEF(test_sem),
+    FUNC_DEF(test_sem_open_excl),
     FUNC_DEF(test_mtsem),
     FUNC_DEF(test_sem_wait_cancel),
     FUNC_DEF(test_pthread_cleanup_push),
