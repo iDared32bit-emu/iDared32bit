@@ -31,6 +31,21 @@ struct PickerInput: Decodable {
         let footer: String
         let choices: [String]?
         let defaultValue: Int
+        let persist: Persist
+    }
+    /// Whether an option's value is kept for later games: never, always, or
+    /// while the switch with this label is on.
+    enum Persist: Decodable, Equatable {
+        case no, always, ifSwitchedOn(String)
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let label = try? container.decode(String.self) {
+                self = .ifSwitchedOn(label)
+            } else {
+                self = try container.decode(Bool.self) ? .always : .no
+            }
+        }
     }
     let apps: [App]
     let error: String?
@@ -231,7 +246,18 @@ final class PickerModel: ObservableObject {
     var copyrightPages: [String] = []
 
     /// The value of each of the quick options.
-    @Published var quickOptionValues: [Int]
+    @Published var quickOptionValues: [Int] {
+        didSet {
+            saveQuickOptions()
+        }
+    }
+
+    /// Whether each quick option's value is kept for later games.
+    @Published var persisting: [Bool] {
+        didSet {
+            saveQuickOptions()
+        }
+    }
 
     @Published var headerColor = HeaderColor.saved {
         didSet {
@@ -275,7 +301,25 @@ final class PickerModel: ObservableObject {
     init(input: PickerInput, icons: [UIImage]) {
         self.input = input
         self.icons = icons
-        quickOptionValues = input.quickOptions.map(\.defaultValue)
+        var values = input.quickOptions.map(\.defaultValue)
+        let persisting = input.quickOptions.map { option in
+            switch option.persist {
+            case .no: false
+            case .always: true
+            case .ifSwitchedOn:
+                UserDefaults.standard.bool(forKey: PickerModel.persistKey(option))
+            }
+        }
+        for (i, option) in input.quickOptions.enumerated() where persisting[i] {
+            let count = option.choices?.count ?? 2
+            if let saved = UserDefaults.standard.object(
+                forKey: PickerModel.valueKey(option)
+            ) as? Int, (0..<count).contains(saved) {
+                values[i] = saved
+            }
+        }
+        quickOptionValues = values
+        self.persisting = persisting
         showingStartError = input.startError != nil
         wallpaper = input.wallpaperPath.flatMap { UIImage(contentsOfFile: $0) }
         if let values = input.initialQuickOptionValues,
@@ -527,6 +571,28 @@ final class PickerModel: ObservableObject {
         }
         return input.apps.indices.filter {
             input.apps[$0].name.localizedStandardContains(search)
+        }
+    }
+
+    private static func valueKey(_ option: PickerInput.QuickOption) -> String {
+        "AppPickerQuickOption \(option.label)"
+    }
+
+    private static func persistKey(_ option: PickerInput.QuickOption) -> String {
+        "AppPickerPersistQuickOption \(option.label)"
+    }
+
+    private func saveQuickOptions() {
+        let defaults = UserDefaults.standard
+        for (i, option) in input.quickOptions.enumerated() {
+            if case .ifSwitchedOn = option.persist {
+                defaults.set(persisting[i], forKey: Self.persistKey(option))
+            }
+            if persisting[i] {
+                defaults.set(quickOptionValues[i], forKey: Self.valueKey(option))
+            } else {
+                defaults.removeObject(forKey: Self.valueKey(option))
+            }
         }
     }
 
@@ -1410,11 +1476,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // Game options change every launch, so they come first;
+                // Game options change often, so they come first;
                 // themes are set once, so they're a tap away.
-                ForEach(model.input.quickOptions.indices, id: \.self) { i in
-                    section(i)
-                }
+                quickOptionGroup("Kept between games", persisting: true)
+                quickOptionGroup("Reset after each game", persisting: false)
                 Section {
                     NavigationLink {
                         page("Theme Options") {
@@ -1593,6 +1658,24 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private func quickOptionGroup(_ title: String, persisting: Bool) -> some View {
+        let options = model.input.quickOptions
+        let indices = options.indices.filter {
+            (options[$0].persist != .no) == persisting
+        }
+        if !indices.isEmpty {
+            Section {
+                EmptyView()
+            } header: {
+                Text(title).font(.headline)
+            }
+            ForEach(indices, id: \.self) { i in
+                section(i)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func section(_ i: Int) -> some View {
         let option = model.input.quickOptions[i]
         let value = $model.quickOptionValues[i]
@@ -1605,6 +1688,7 @@ struct SettingsView: View {
                 }
                 .modifier(ChoiceStyle(choices: choices))
                 .labelsHidden()
+                persistToggle(i)
             } header: {
                 Text(option.label)
             } footer: {
@@ -1614,11 +1698,27 @@ struct SettingsView: View {
             Section {
                 Toggle(option.label, isOn: Binding(
                     get: { value.wrappedValue != 0 },
-                    set: { value.wrappedValue = $0 ? 1 : 0 }
+                    set: {
+                        value.wrappedValue = $0 ? 1 : 0
+                        // Off, it stops persisting too.
+                        if !$0, case .ifSwitchedOn = option.persist {
+                            model.persisting[i] = false
+                        }
+                    }
                 ))
+                if value.wrappedValue != 0 {
+                    persistToggle(i)
+                }
             } footer: {
                 footer(option)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func persistToggle(_ i: Int) -> some View {
+        if case .ifSwitchedOn(let label) = model.input.quickOptions[i].persist {
+            Toggle(label, isOn: $model.persisting[i])
         }
     }
 

@@ -7,7 +7,7 @@
 //! (`iphone/iDared32bit/AppPicker.swift`) rather than drawn with our own
 //! UIKit.
 
-use super::{quick_option_args, quick_options, AppInfo, QuickOptionKind};
+use super::{quick_option_args, quick_options, AppInfo, Persist, QuickOptionKind};
 use crate::image::Image;
 use crate::paths;
 use std::ffi::{c_char, CStr, CString};
@@ -96,12 +96,20 @@ pub fn app_picker(
                 }
                 QuickOptionKind::Switch { .. } => "\"choices\":null".to_owned(),
             };
+            // "persist" is true, false, or the label of the switch for it.
+            let persist = match option.persist {
+                Persist::No => "false".to_owned(),
+                Persist::Always => "true".to_owned(),
+                Persist::IfSwitchedOn(label) => json_string(label),
+            };
             format!(
-                "{{\"label\":{},\"footer\":{},{},\"defaultValue\":{}}}",
+                "{{\"label\":{},\"footer\":{},{},\"defaultValue\":{},\
+                 \"persist\":{}}}",
                 json_string(option.label),
                 json_string(option.footer),
                 kind,
                 option.default_value(),
+                persist,
             )
         })
         .collect();

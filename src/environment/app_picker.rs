@@ -1702,8 +1702,20 @@ pub(super) struct QuickOption {
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     pub footer: &'static str,
     pub kind: QuickOptionKind,
+    /// Whether the SwiftUI picker keeps the value for later games.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub persist: Persist,
     /// Hidden on always-fullscreen platforms.
     pub desktop_only: bool,
+}
+
+pub(super) enum Persist {
+    No,
+    Always,
+    /// Only while a switch with this label is on (and, for a switch, while
+    /// the option itself is on).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    IfSwitchedOn(&'static str),
 }
 
 pub(super) enum QuickOptionKind {
@@ -1752,17 +1764,19 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             ("3×", Some("--scale-hack=3")),
             ("4×", Some("--scale-hack=4")),
         ]),
+        persist: Persist::IfSwitchedOn("Persist scale hack"),
         desktop_only: false,
     },
     QuickOption {
         label: "Orientation",
-        footer: "For games that are in the wrong orientation.",
+        footer: "For games that are in the wrong orientation. Resets to default after each game.",
         kind: QuickOptionKind::Choice(&[
             ("Default", None),
             ("←", Some("--landscape-left")),
             ("→", Some("--landscape-right")),
             ("↓", Some("--upside-down")),
         ]),
+        persist: Persist::No,
         desktop_only: false,
     },
     QuickOption {
@@ -1773,6 +1787,7 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             on: Some("--allow-network-access"),
             off: None,
         },
+        persist: Persist::No,
         desktop_only: false,
     },
     QuickOption {
@@ -1783,16 +1798,18 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             on: None,
             off: Some("--disable-analog-stick-tilt-controls"),
         },
+        persist: Persist::Always,
         desktop_only: false,
     },
     QuickOption {
         label: "Device",
-        footer: "Which version of a game made for both iPhone and iPad to run.",
+        footer: "Which version of a game made for both iPhone and iPad to run. Resets to default after each game.",
         kind: QuickOptionKind::Choice(&[
             ("Default", None),
             ("iPhone", Some("--device-family=iphone")),
             ("iPad", Some("--device-family=ipad")),
         ]),
+        persist: Persist::No,
         desktop_only: false,
     },
     QuickOption {
@@ -1803,6 +1820,7 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             on: Some("--allow-opengl-es-2"),
             off: None,
         },
+        persist: Persist::IfSwitchedOn("Persist OpenGL ES 2.0"),
         desktop_only: false,
     },
     QuickOption {
@@ -1813,6 +1831,7 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             on: Some("--fullscreen"),
             off: None,
         },
+        persist: Persist::No,
         desktop_only: true,
     },
 ];
