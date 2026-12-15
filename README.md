@@ -19,10 +19,8 @@ Website (including the privacy policy): <https://idared32bit-emu.com/>
 For reference only:
 
 - Upstream project: <https://github.com/touchHLE/touchHLE>
-- touchHLE's website: <https://touchhle.org/>
-- touchHLE app compatibility database: <https://appdb.touchhle.org/>
 
-These belong to touchHLE, not iDared 32bit. **Do not ask touchHLE for support with iDared 32bit, and do not submit iDared 32bit app compatibility results to touchHLE's website or its app compatibility database.** Please bring questions, problems and compatibility reports for iDared 32bit here instead.
+It belongs to touchHLE, not iDared 32bit. **Don't ask touchHLE for iDared 32bit support or send iDared 32bit compatibility results to touchHLE's website or database.** Bring questions, problems and compatibility reports here instead.
 
 The goal of this project is to run games from the early days of iOS:
 
@@ -30,7 +28,7 @@ The goal of this project is to run games from the early days of iOS:
 * Later: iOS 5.x and beyond.
 * [Never](https://github.com/touchHLE/touchHLE/issues/181#issuecomment-1777098259): 64-bit iOS.
 
-**This does not mean that all apps for these OS versions work.** The vast majority of iPhone OS 2.x, iPhone OS 3.x and iOS 4.x apps do not currently work in touchHLE or iDared 32bit, and the ones that do work are generally games (support for other apps isn't a priority: it's more complex and less fun). This improves gradually over time with contributions from various developers. touchHLE's app compatibility database tracks touchHLE only; it does not cover iDared 32bit. **We don't take requests, so please do not ask us to support your favourite game.**
+**This does not mean that all apps for these OS versions work.** The vast majority of iPhone OS 2.x, iPhone OS 3.x and iOS 4.x apps do not currently work in touchHLE or iDared 32bit, and the ones that do work are generally games (support for other apps isn't a priority: it's more complex and less fun). This improves gradually over time with contributions from various developers. touchHLE's app compatibility database tracks touchHLE only; iDared 32bit has its own [compatibility list](https://idared32bit-emu.com/compatibility.html). **We don't take requests, so please do not ask us to support your favourite game.**
 
 Because iDared 32bit uses a different CPU backend, SDL-based audio, iOS-specific changes, and additional maintainer changes that are not in upstream touchHLE, compatibility may differ from touchHLE. Some games that work in touchHLE may not work in iDared 32bit, and vice versa.
 
