@@ -2,8 +2,8 @@
 
 **iDared 32bit** runs classic 32-bit iPhone OS apps and games on modern iPhones and iPads.
 
-It is a fork of **[touchHLE](https://github.com/touchHLE/touchHLE)**, a high-level emulator for early iPhone OS apps, packaged as a native iOS app.
-The emulation is touchHLE's work; this fork adds the iOS host and the build-specific changes noted below.
+It is a fork of **[touchHLE](https://github.com/touchHLE/touchHLE)**, a high-level emulator for early iPhone OS apps, packaged as a native iOS app. It is not affiliated with or endorsed by touchHLE.
+This fork adds the iOS host, its own CPU core and audio, and the other changes noted below.
 
 Website (including the privacy policy): <https://idared32bit-emu.com/>
 
@@ -12,7 +12,7 @@ Website (including the privacy policy): <https://idared32bit-emu.com/>
 - **iOS host app** which runs as a native app on iPhone and iPad.
 - **An interpreter instead of Dynarmic** for CPU emulation. The CPU core is an ARM interpreter derived from [mGBA](https://github.com/mgba-emu/mgba)'s, extended from ARMv4T to ARMv7s, with Thumb-2, VFPv3/VFPv4 and NEON. The only code run by the [emulated CPU](vendor/mgba_arm/) is the app binary and [a handful of libraries](dylibs/).
 - **OpenAL via SDL Audio** for the guest-facing `OpenAL.framework` and Audio Toolbox playback, instead of the OpenAL Soft C library.
-- **Changes not in upstream touchHLE** — the maintainer ([@apexad](https://github.com/apexad)) contributed to touchHLE until this App Store release, which the touchHLE project did not want, and is no longer part of that project. This build includes changes, some originally written for touchHLE, that enable games not supported upstream.
+- **Compatibility updates** — the maintainer ([@apexad](https://github.com/apexad)) contributed to the upstream project until this App Store release and is no longer part of that project. This build includes changes that enable games not supported upstream.
 
 ## Based on touchHLE
 

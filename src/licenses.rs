@@ -6,22 +6,18 @@
 //! Prints copyright, authorship and license information.
 
 const IDARED_FORK_NOTICE: &str = "
-iDared 32bit is a fork of touchHLE, with a few differences in this build:
+iDared 32bit is a fork of touchHLE, but it is not endorsed by or affiliated
+with that project, and includes the changes below:
 
-  - CPU emulation uses an ARM interpreter derived from mGBA's (replaces
-    Dynarmic JIT)
-  - The guest-facing OpenAL uses SDL audio (replaces OpenAL Soft library)
+  - iOS: a native iPhone and iPad host, with a new app picker
+  - CPU: an ARM interpreter derived from mGBA's, in place of Dynarmic JIT
+  - Audio: the games' OpenAL uses SDL audio, in place of OpenAL Soft
+  - Compatibility changes that let more games run
 
-The maintainer (@apexad) contributed to touchHLE until this App Store
-release, which the touchHLE project did not want, and is no longer part of
-that project. This build includes changes that are not in touchHLE.
-iDared 32bit is not affiliated with or endorsed by the touchHLE project.
-Please don't ask touchHLE for support with iDared 32bit, or submit results
-to touchHLE's compatibility database. Contact support@idared32bit-emu.com
-instead.
+For support, contact support@idared32bit-emu.com.
 
-Source code for iDared 32bit, including the version of touchHLE it is based
-on, is available at <https://github.com/iDared32bit-emu/iDared32bit>.
+Source code for iDared 32bit, released under the Mozilla Public License 2.0,
+is available at <https://github.com/iDared32bit-emu/iDared32bit>.
 
 The copyright, authorship and license information below applies to iDared 32bit
 in full.
