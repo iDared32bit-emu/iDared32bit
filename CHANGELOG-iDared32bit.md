@@ -7,6 +7,7 @@ iDared 32bit is based on [touchHLE](https://touchhle.org/). This file lists only
 Usability:
 
 - The quick options on iPhone and iPad are now grouped into those kept between games and those reset after each game. Analog sticks for tilt controls are always kept, and the scale hack and OpenGL ES 2.0 can be kept too.
+- The game picker's page dots on iPhone and iPad are replaced by buttons for the first, previous, next and last page, with the page number between them.
 
 Compatibility:
 

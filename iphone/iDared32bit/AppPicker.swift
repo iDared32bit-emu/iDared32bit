@@ -759,7 +759,7 @@ struct PickerLayout {
             width: barWidth,
             height: 64
         )
-        pageControlFrame = CGRect(x: 0, y: bar.minY - 30, width: size.width, height: 26)
+        pageControlFrame = CGRect(x: 0, y: bar.minY - 36, width: size.width, height: 30)
         let searchWidth = min(size.width - 32, 500)
         search = CGRect(
             x: (size.width - searchWidth) / 2,
@@ -972,8 +972,8 @@ struct PickerView: View {
                         .position(x: area.midX, y: area.midY)
                 }
                 if model.footerBackground {
-                    // From the page dots, where the grid ends, to the
-                    // bottom edge. Behind the grid, which draws the dots.
+                    // From the page buttons, where the grid ends, to the
+                    // bottom edge. Behind the grid, which draws them.
                     let top = layout.pageControlFrame.minY
                     model.headerColor.color
                         .place(CGRect(
@@ -1395,47 +1395,54 @@ struct CrashBadge: View {
 struct PageControl: View {
     @ObservedObject var model: PickerModel
     let pageCount: Int
-    private let dotSpacing: CGFloat = 18
 
     var body: some View {
-        // Like UIPageControl's hidesForSinglePage: one dot says nothing.
+        // Like UIPageControl's hidesForSinglePage.
         if pageCount > 1 {
-            GeometryReader { geometry in
-                let startX = geometry.size.width / 2 - CGFloat(pageCount - 1) * dotSpacing / 2
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                    ForEach(0..<pageCount, id: \.self) { i in
-                        let current = i == model.page
-                        Circle()
-                            .fill(Color.white.opacity(current ? 1 : 0.5))
-                            .frame(width: current ? 9 : 7, height: current ? 9 : 7)
-                            .position(
-                                x: (startX + CGFloat(i) * dotSpacing).rounded(),
-                                y: (geometry.size.height / 2).rounded()
-                            )
-                    }
+            let page = min(model.page, pageCount - 1)
+            HStack(spacing: 0) {
+                button("chevron.left.2", "First Page", page > 0) {
+                    model.page = 0
                 }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onEnded { value in
-                    tapped(at: value.location.x, startX: startX)
-                })
+                button("chevron.left", "Previous Page", page > 0) {
+                    model.page = page - 1
+                }
+                Text("\(page + 1) / \(pageCount)")
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.white)
+                    .frame(minWidth: 56)
+                button("chevron.right", "Next Page", page < pageCount - 1) {
+                    model.page = page + 1
+                }
+                button("chevron.right.2", "Last Page", page < pageCount - 1) {
+                    model.page = pageCount - 1
+                }
             }
+            .padding(.horizontal, 6)
+            .frame(maxHeight: .infinity)
+            .modifier(BarBackground())
+            .environment(\.colorScheme, .dark)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    // A tap on a dot goes to its page. The dots are too small to hit
-    // reliably, so like UIPageControl, a tap anywhere else goes one page
-    // back or forward, depending on which side of the current dot it's on.
-    private func tapped(at x: CGFloat, startX: CGFloat) {
-        let nearest = ((x - startX) / dotSpacing).rounded()
-        if nearest >= 0 && Int(nearest) < pageCount
-            && abs(x - (startX + nearest * dotSpacing)) <= dotSpacing / 2 {
-            model.page = Int(nearest)
-        } else if x < startX + CGFloat(model.page) * dotSpacing {
-            model.page = max(model.page - 1, 0)
-        } else {
-            model.page = min(model.page + 1, pageCount - 1)
+    private func button(
+        _ symbol: String,
+        _ label: String,
+        _ enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.white.opacity(enabled ? 1 : 0.3))
+                .frame(width: 40)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 }
 
