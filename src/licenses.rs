@@ -14,7 +14,8 @@ with that project, and includes the changes below:
   - Audio: the games' OpenAL uses SDL audio, in place of OpenAL Soft
   - Compatibility changes that let more games run
 
-For support, contact support@idared32bit-emu.com.
+For support, contact support@idared32bit-emu.com. iDared 32bit's
+compatibility list is at <https://idared32bit-emu.com/compatibility.html>.
 
 Source code for iDared 32bit, released under the Mozilla Public License 2.0,
 is available at <https://github.com/iDared32bit-emu/iDared32bit>.
