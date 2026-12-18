@@ -49,6 +49,7 @@ android/keystore.properties
 # macOS
 
 .DS_Store
+._*
 
 # Default developer dump file
 
