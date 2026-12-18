@@ -238,7 +238,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastUpgradeCheck = 2640;
+				LastUpgradeCheck = 2730;
 				TargetAttributes = {
 					E3A46EC22DD1A44100619FED = {
 						CreatedOnToolsVersion = 16.3;
@@ -259,12 +259,12 @@
 			projectDirPath = "";
 			projectReferences = (
 				{
-					ProductGroup = E3A46EE02DD1A79A00619FED /* Products */;
-					ProjectRef = E3A46EDD2DD1A79A00619FED /* SDL.xcodeproj */;
-				},
-				{
 					ProductGroup = E36F8F732DD1AB1500950EF2 /* Products */;
 					ProjectRef = E36F8F702DD1AB1500950EF2 /* iDared32bitCore.xcodeproj */;
+				},
+				{
+					ProductGroup = E3A46EE02DD1A79A00619FED /* Products */;
+					ProjectRef = E3A46EDD2DD1A79A00619FED /* SDL.xcodeproj */;
 				},
 			);
 			projectRoot = "";
@@ -420,6 +420,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
