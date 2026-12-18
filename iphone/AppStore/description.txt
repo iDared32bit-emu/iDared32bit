@@ -12,7 +12,7 @@ FEATURES
 • Touch (including pinch and rotate gestures), virtual cursor, and game-controller input, with tilt and accelerometer simulation
 • Games' movies and cutscenes play, with an X to skip them, and vibration works, including rumble on game controllers
 • Game progress is saved between launches
-• Settings for sharper graphics (up to 4× resolution), orientation, fullscreen, network access, analog-stick tilt, and iPhone or iPad versions of universal games
+• Settings for sharper graphics (up to 4× resolution), orientation, fullscreen, network access, analog-stick tilt, and iPhone or iPad versions of universal games, some of which can be kept between games
 • Advanced per-game options in a text file
 
 THEME OPTIONS
@@ -32,7 +32,7 @@ Don’t have any games? Tap Settings in the game picker, then “iDared 32bit We
 
 COMPATIBILITY
 
-This is an actively developed emulator, not a finished product. Compatibility varies by title and improves over time through ongoing development. Support for games that require OpenGL ES 2.0 (made for iPhone 3GS and later) is new and experimental: they switch to it automatically, but many may not work yet.
+This is an actively developed emulator, not a finished product. Compatibility varies by title and improves over time through ongoing development. Support for games that require OpenGL ES 2.0 (made for iPhone 3GS and later) is new and experimental: they switch to it automatically, but many may not work yet. See which games are known to work at idared32bit-emu.com/compatibility.html
 
 ABOUT THIS PROJECT
 
