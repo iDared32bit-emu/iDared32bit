@@ -11,6 +11,7 @@ Usability:
 Compatibility:
 
 - Fixed some games that hung while starting.
+- Various small fixes.
 
 ## v1.6.0 (2026-12-11)
 
