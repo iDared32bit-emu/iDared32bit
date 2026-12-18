@@ -228,10 +228,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ADDITIONAL_SDKS = "";
-				"ADDITIONAL_SDKS[sdk=a*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=i*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=w*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=x*]" = iphoneos;
 				CARGO_XCODE_CARGO_DEP_FILE_NAME = libtouchHLE.d;
 				CARGO_XCODE_CARGO_FILE_NAME = libtouchHLE.a;
 				CLANG_ENABLE_OBJC_WEAK = YES;
@@ -248,10 +244,7 @@
 		CA01744F317355F3E78A354E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ADDITIONAL_SDKS[sdk=a*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=i*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=w*]" = iphoneos;
-				"ADDITIONAL_SDKS[sdk=x*]" = iphoneos;
+				ADDITIONAL_SDKS = "";
 				CARGO_XCODE_CARGO_DEP_FILE_NAME = libtouchHLE.d;
 				CARGO_XCODE_CARGO_FILE_NAME = libtouchHLE.a;
 				CLANG_ENABLE_OBJC_WEAK = YES;
@@ -270,10 +263,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ADDITIONAL_SDKS = "";
-				"ADDITIONAL_SDKS[sdk=a*]" = iphonesimulator;
-				"ADDITIONAL_SDKS[sdk=i*]" = iphonesimulator;
-				"ADDITIONAL_SDKS[sdk=w*]" = iphonesimulator;
-				"ADDITIONAL_SDKS[sdk=x*]" = iphonesimulator;
 				CARGO_XCODE_CARGO_DEP_FILE_NAME = libtouchHLE.d;
 				CARGO_XCODE_CARGO_FILE_NAME = libtouchHLE.a;
 				CLANG_ENABLE_OBJC_WEAK = YES;
