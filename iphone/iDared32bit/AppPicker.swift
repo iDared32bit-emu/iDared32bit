@@ -1667,8 +1667,11 @@ struct SettingsView: View {
     @ViewBuilder
     private func quickOptionGroup(_ title: String, persisting: Bool) -> some View {
         let options = model.input.quickOptions
+        // Options always kept come first.
         let indices = options.indices.filter {
             (options[$0].persist != .no) == persisting
+        }.sorted {
+            options[$0].persist == .always && options[$1].persist != .always
         }
         if !indices.isEmpty {
             Section {
