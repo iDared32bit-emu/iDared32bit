@@ -36,7 +36,7 @@ This is an actively developed emulator, not a finished product. Compatibility va
 
 ABOUT THIS PROJECT
 
-iDared 32bit is an open-source fork of touchHLE, licensed under the Mozilla Public License 2.0, and is not affiliated with or endorsed by the original project or its developers. Source code is available at:
+iDared 32bit is open source, licensed under the Mozilla Public License 2.0. Source code is available at:
 
 github.com/iDared32bit-emu/iDared32bit
 
