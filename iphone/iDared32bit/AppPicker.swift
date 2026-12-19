@@ -1691,14 +1691,25 @@ struct SettingsView: View {
         let value = $model.quickOptionValues[i]
         if let choices = option.choices {
             Section {
-                Picker(option.label, selection: value) {
+                Picker(option.label, selection: Binding(
+                    get: { value.wrappedValue },
+                    set: {
+                        value.wrappedValue = $0
+                        // Default, it stops persisting too.
+                        if $0 == 0, case .ifSwitchedOn = option.persist {
+                            model.persisting[i] = false
+                        }
+                    }
+                )) {
                     ForEach(choices.indices, id: \.self) { j in
                         Text(choices[j]).tag(j)
                     }
                 }
                 .modifier(ChoiceStyle(choices: choices))
                 .labelsHidden()
-                persistToggle(i)
+                if value.wrappedValue != 0 {
+                    persistToggle(i)
+                }
             } header: {
                 Text(option.label)
             } footer: {
