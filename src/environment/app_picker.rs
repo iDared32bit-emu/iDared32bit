@@ -1764,7 +1764,7 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             ("3×", Some("--scale-hack=3")),
             ("4×", Some("--scale-hack=4")),
         ]),
-        persist: Persist::IfSwitchedOn("Persist scale hack"),
+        persist: Persist::IfSwitchedOn("Keep Scale Hack"),
         desktop_only: false,
     },
     QuickOption {
@@ -1820,7 +1820,7 @@ const QUICK_OPTIONS: &[QuickOption] = &[
             on: Some("--allow-opengl-es-2"),
             off: None,
         },
-        persist: Persist::IfSwitchedOn("Persist OpenGL ES 2.0"),
+        persist: Persist::IfSwitchedOn("Keep OpenGL ES 2.0"),
         desktop_only: false,
     },
     QuickOption {
