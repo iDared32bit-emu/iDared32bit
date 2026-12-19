@@ -161,7 +161,7 @@ pub const ALC_DEVICE_SPECIFIER: ALCenum = 0x1005;
 pub const ALC_EXTENSIONS: ALCenum = 0x1006;
 
 /// Name reported for the (single, default) audio device.
-const DEVICE_SPECIFIER: &[u8] = b"touchHLE SDL audio\0";
+const DEVICE_SPECIFIER: &[u8] = b"iDared 32bit SDL audio\0";
 
 // === Mixer state (shared between guest and SDL audio threads) ===
 
