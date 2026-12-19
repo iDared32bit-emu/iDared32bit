@@ -29,10 +29,15 @@ pub fn module_name(path: &'static str) -> &'static str {
 
 /// Our private classes are named `_touchHLE_Foo` in the code. Logs and crash
 /// messages show them as `(private class)_Foo`: to find one, search the code
-/// for `_touchHLE_Foo`.
+/// for `_touchHLE_Foo`. Rust type paths lose the crate name, as modules do.
 pub fn public_names(message: String) -> String {
-    if message.contains("_touchHLE_") {
+    let message = if message.contains("_touchHLE_") {
         message.replace("_touchHLE_", "(private class)_")
+    } else {
+        message
+    };
+    if message.contains("touchHLE::") {
+        message.replace("touchHLE::", "")
     } else {
         message
     }
@@ -170,5 +175,8 @@ fn test_public_names() {
         public_names(r#"Object 0x1 (class "_touchHLE_NSArray")"#.to_string()),
         r#"Object 0x1 (class "(private class)_NSArray")"#,
     );
-    assert_eq!(public_names("touchHLE::x".to_string()), "touchHLE::x");
+    assert_eq!(
+        public_names(r#"type "touchHLE::objc::Foo""#.to_string()),
+        r#"type "objc::Foo""#,
+    );
 }
