@@ -298,14 +298,13 @@ fn divider(out: &mut String) -> Result<(), std::fmt::Error> {
 
 fn print(out: &mut String, resources_are_external_files: bool) -> Result<(), std::fmt::Error> {
     use std::fmt::Write;
-    writeln!(out, "{IDARED_FORK_NOTICE}")?;
+    write!(out, "{IDARED_FORK_NOTICE}")?;
+    writeln!(out, "{MAIN_COPYRIGHT}")?;
     divider(out)?;
     if resources_are_external_files {
         writeln!(out, "{EXTERNAL_FILES_CAVEAT}")?;
         divider(out)?;
     }
-    writeln!(out, "{MAIN_COPYRIGHT}")?;
-    divider(out)?;
     writeln!(out, "{MAIN_LICENSE}")?;
     divider(out)?;
     #[cfg(target_os = "android")]
