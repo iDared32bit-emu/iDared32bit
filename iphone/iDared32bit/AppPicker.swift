@@ -1677,7 +1677,12 @@ struct SettingsView: View {
             Section {
                 EmptyView()
             } header: {
-                Text(title).font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title3.weight(.semibold))
+                    if persisting {
+                        Text("Toggle Keep option if shown").font(.footnote)
+                    }
+                }
             }
             ForEach(indices, id: \.self) { i in
                 section(i)
